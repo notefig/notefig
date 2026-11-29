@@ -20,19 +20,6 @@ import {
   summonWidget,
 } from "./agent-helpers";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
-/** Fill the session's context as a harness's `usage_update` would. */
-async function fillContext(page: Page, used: number) {
-  await page.evaluate((used) => {
-    const { agentStore } = (window as any).__notefigCore;
-    const [task] = agentStore.tasks.toArray;
-    agentStore.tasks.update(task.taskId, (draft: any) => {
-      draft.usage = { ...draft.usage, context: { used, size: 200_000 } };
-    });
-  }, used);
-}
-
 const chip = (page: Page) => page.getByTestId("session-usage");
 const compactButton = (page: Page) => page.getByTestId("session-compact");
 const compacting = (page: Page) => page.getByTestId("agent-compacting");
@@ -54,13 +41,15 @@ test("a full context offers to compact, and compacting shows only while it runs"
   await expect(chip(page)).toHaveClass(/text-muted-foreground/);
   await expect(compactButton(page)).toHaveCount(0);
 
-  await fillContext(page, 150_000);
+  // The mock's `/fill` reports the context 75% full, as a long session would.
+  await sendAndSettle(page, "/fill 75");
+  await expect(chip(page)).toHaveText("150k / 200k");
   await expect(chip(page)).toHaveClass(/text-warning/);
   await compactButton(page).click();
 
   await expect(compacting(page)).toHaveText("Compacting…");
   await expect(compacting(page)).toHaveCount(0, { timeout: 10_000 });
-  await settled(page, 2);
+  await settled(page, 3);
   // The harness reported the freed context; nothing left to offer.
   await expect(chip(page)).toHaveText("4k / 200k");
   await expect(chip(page)).toHaveClass(/text-muted-foreground/);
@@ -85,7 +74,7 @@ test("a full context offers to compact, and compacting shows only while it runs"
   await page.keyboard.press("Enter");
   await expect(compacting(page)).toBeVisible();
   await expect(compacting(page)).toHaveCount(0, { timeout: 10_000 });
-  await settled(page, 3);
+  await settled(page, 4);
   await expect(divider).toHaveCount(2);
 
   // Gone after a reload: the line is the live session's, never stored.

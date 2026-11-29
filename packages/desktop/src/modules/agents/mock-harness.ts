@@ -553,6 +553,9 @@ export function longTranscript(
   };
 }
 
+/** The mock model's context window. */
+const MOCK_CONTEXT_WINDOW = 200_000;
+
 /** Each mock session's running usage, as a harness would keep it. */
 const echoMeters = new Map<string, { context: number; cost: number }>();
 
@@ -581,7 +584,7 @@ export function echo(): MockScenario {
     emit({
       sessionUpdate: "usage_update",
       used: context,
-      size: 200_000,
+      size: MOCK_CONTEXT_WINDOW,
       cost: { amount: meter.cost, currency: "USD" },
       // Account limits in Claude's shape, so the limits path runs too.
       _meta: {
@@ -738,6 +741,20 @@ const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: 
       return { stopReason: "max_tokens" };
     },
   },
+  fill: {
+    description: "Fill the context to N% of its window, to see the compact button",
+    hint: "percent full (default 85)",
+    // The command's number rides as `failures`, as every scenario's does.
+    play: (options) => async (ctx) => {
+      const percent = Math.min(100, Math.max(0, Number(options?.failures ?? 85)));
+      const meter = echoMeters.get(ctx.sessionId) ?? { context: 0, cost: 0 };
+      meter.context = Math.round((MOCK_CONTEXT_WINDOW * percent) / 100);
+      echoMeters.set(ctx.sessionId, meter);
+      await say(ctx, `The context is now ${percent}% full.`);
+      ctx.emit({ sessionUpdate: "usage_update", used: meter.context, size: MOCK_CONTEXT_WINDOW });
+      return { stopReason: "end_turn" };
+    },
+  },
   compact: {
     description: "Compact the conversation, as Claude does",
     play: () => async (ctx) => {
@@ -763,7 +780,7 @@ const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: 
       // What compaction freed: the context starts over from the summary.
       const meter = echoMeters.get(ctx.sessionId);
       if (meter) meter.context = 4_000;
-      ctx.emit({ sessionUpdate: "usage_update", used: 4_000, size: 200_000 });
+      ctx.emit({ sessionUpdate: "usage_update", used: 4_000, size: MOCK_CONTEXT_WINDOW });
       return { stopReason: "end_turn" };
     },
   },

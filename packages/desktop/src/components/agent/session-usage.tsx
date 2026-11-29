@@ -4,7 +4,8 @@
  * agent subsystem writes — the task row's `usage` (durable) and a turn's
  * `usage` (in memory, gone after a relaunch).
  */
-import { useState, type ReactNode, type RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
+import { FoldVertical } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "@notefig/ui/popover";
 import { cn } from "@notefig/ui/utils";
@@ -34,7 +35,7 @@ export type CompactionOffer = {
 /** Composer footer: tokens in context against the window's limit; a click
  *  opens what the session has spent. Before the harness reports a context
  *  window, the session's token total stands in. A context full enough to
- *  compact shows in color, with the compact button beside it. */
+ *  compact shows in color, with an icon button beside it that compacts. */
 export function SessionUsageChip({
   usage,
   composerRef,
@@ -58,27 +59,30 @@ export function SessionUsageChip({
         ? "text-warning"
         : "text-muted-foreground";
   const onCompact = compaction?.onCompact;
-  const compact = () => {
-    onCompact?.();
-    composerRef.current?.focus();
-  };
   return (
     <span className="flex items-center gap-0.5">
       {compaction?.suggested && onCompact && (
-        <button
-          type="button"
-          onClick={compact}
-          title={t("agentCompactHint", { percent: Math.round((fill ?? 0) * 100) })}
-          className={cn(
-            "flex h-4 items-center rounded px-1 text-[0.5625rem] leading-4 hover:bg-accent",
-            tone,
-          )}
-          data-testid="session-compact"
-        >
-          {t("agentCompact")}
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => {
+                onCompact();
+                composerRef.current?.focus();
+              }}
+              aria-label={t("agentCompact")}
+              className={cn("flex size-4 items-center justify-center rounded hover:bg-accent", tone)}
+              data-testid="session-compact"
+            >
+              <FoldVertical className="size-2.5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="max-w-[16rem] p-2 text-[0.6875rem]">
+            {t("agentCompactHint", { percent: Math.round((fill ?? 0) * 100) })}
+          </TooltipContent>
+        </Tooltip>
       )}
-      <UsagePopover usage={usage} composerRef={composerRef} label={label} tone={tone} onCompact={onCompact && compact} />
+      <UsagePopover usage={usage} composerRef={composerRef} label={label} tone={tone} />
     </span>
   );
 }
@@ -88,18 +92,15 @@ function UsagePopover({
   composerRef,
   label,
   tone,
-  onCompact,
 }: {
   usage: SessionUsage;
   composerRef: RefObject<PromptEditorHandle>;
   label: string;
   tone: string;
-  onCompact?: () => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   return (
-    <Popover modal open={open} onOpenChange={setOpen}>
+    <Popover modal>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -150,19 +151,6 @@ function UsagePopover({
             </>
           )}
         </StatGrid>
-        {onCompact && (
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              onCompact();
-            }}
-            className="mt-1.5 w-full rounded px-1 py-0.5 text-start text-[0.6875rem] text-foreground hover:bg-accent"
-            data-testid="session-usage-compact"
-          >
-            {t("agentCompact")}
-          </button>
-        )}
       </PopoverContent>
     </Popover>
   );

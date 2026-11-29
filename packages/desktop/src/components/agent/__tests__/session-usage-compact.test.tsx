@@ -9,6 +9,7 @@ vi.mock("react-i18next", () => ({
 
 import type { SessionUsage } from "@notefig/shared/agent";
 import type { PromptEditorHandle } from "@notefig/widgets";
+import { TooltipProvider } from "@notefig/ui/tooltip";
 import { SessionUsageChip, type CompactionOffer } from "../session-usage";
 
 const zero = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, thought: 0 };
@@ -34,11 +35,15 @@ function render(used: number, compaction: CompactionOffer) {
   root = createRoot(container);
   act(() =>
     root!.render(
-      createElement(SessionUsageChip, {
-        usage: usage(used),
-        composerRef: createRef<PromptEditorHandle>(),
-        compaction,
-      }),
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(SessionUsageChip, {
+          usage: usage(used),
+          composerRef: createRef<PromptEditorHandle>(),
+          compaction,
+        }),
+      ),
     ),
   );
   return {
@@ -54,10 +59,12 @@ describe("the context chip's compaction", () => {
     expect(compact).toBeNull();
   });
 
-  it("colors a full context and offers to compact it", () => {
+  it("colors a full context and offers to compact it, by an icon beside it", () => {
     const onCompact = vi.fn();
     const { chip, compact } = render(75_000, { fill: 0.75, suggested: true, onCompact });
     expect(chip.className).toContain("text-warning");
+    expect(compact!.textContent).toBe("");
+    expect(compact!.getAttribute("aria-label")).toBe("agentCompact");
     act(() => compact!.click());
     expect(onCompact).toHaveBeenCalledOnce();
   });
