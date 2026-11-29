@@ -80,6 +80,25 @@ describe("Markdown", () => {
     expect(writeText).toHaveBeenLastCalledWith("indented one");
   });
 
+  it("keeps the copy buttons through later renders, and as the reply grows", async () => {
+    const text = "```sh\nnpm ci\n```";
+    await renderResolved(text);
+    const buttons = () => container!.querySelectorAll('button[aria-label="Copy code"]');
+    expect(buttons()).toHaveLength(1);
+    // A re-render with the same text (a parent's state changed): the HTML
+    // stays as it is, buttons and all.
+    act(() =>
+      root!.render(createElement(CoreProvider, { core, children: createElement(Markdown, { text }) })),
+    );
+    expect(buttons()).toHaveLength(1);
+    // A streamed reply grows: new HTML, and a button in each block of it.
+    const grown = `${text}\n\nthen\n\n\`\`\`sh\nnpm test\n\`\`\``;
+    act(() =>
+      root!.render(createElement(CoreProvider, { core, children: createElement(Markdown, { text: grown }) })),
+    );
+    await expect.poll(() => buttons().length).toBe(2);
+  });
+
   it("leaves a drawn fence, a diagram, without a copy button", async () => {
     await renderResolved("```mermaid\ngraph TD; A-->B\n```");
     expect(container!.querySelector('button[aria-label="Copy code"]')).toBeNull();
