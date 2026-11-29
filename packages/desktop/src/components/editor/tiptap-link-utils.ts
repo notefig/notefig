@@ -67,7 +67,31 @@ export function pageLinkHref(
   relativePath: string,
 ): string {
   const target = pathutil.join(basePath, pathutil.fromTreePath(relativePath));
-  return relativeTreePath(getDirectoryPath(filePath), target) || relativePath;
+  return encodeHrefPath(
+    relativeTreePath(getDirectoryPath(filePath), target) || relativePath,
+  );
+}
+
+/**
+ * A path as an href writes it: "#" would start a heading anchor and "%" an
+ * escape, so both are percent-encoded ("notes#1.md" → "notes%231.md").
+ * Everything else stays readable in the markdown.
+ */
+export function encodeHrefPath(path: string): string {
+  return path.replace(/%/g, "%25").replace(/#/g, "%23");
+}
+
+/**
+ * The path an href's file part names: percent-decoded, so the links above
+ * and hand-written ones ("My%20Notes.md") both resolve. A malformed escape
+ * is kept as typed ("100%.md").
+ */
+export function decodeHrefPath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 /**

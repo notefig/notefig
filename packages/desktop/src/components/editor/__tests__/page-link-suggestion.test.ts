@@ -178,6 +178,16 @@ describe("page-link suggestion", () => {
 });
 
 describe("pageLinkHref", () => {
+  it("encodes the characters an href reserves, so # never reads as an anchor", () => {
+    expect(pageLinkHref("/ws/page.md", "/ws", "notes#draft.md")).toBe(
+      "notes%23draft.md",
+    );
+    expect(pageLinkHref("/ws/page.md", "/ws", "100%.md")).toBe("100%25.md");
+    expect(pageLinkHref("/ws/page.md", "/ws", "my notes.md")).toBe(
+      "my notes.md",
+    );
+  });
+
   it("is file-relative for targets under the file's directory", () => {
     expect(pageLinkHref("/ws/docs/page.md", "/ws", "docs/other.md")).toBe(
       "other.md",

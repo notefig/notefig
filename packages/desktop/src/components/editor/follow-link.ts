@@ -15,7 +15,11 @@ import type {
 } from "@/adapters/platform-adapter.interface";
 import type { EditorsApi } from "@/modules/editors";
 import { getDirectoryPath } from "@/utils/fs";
-import { isExternalUrl, buildInternalCandidates } from "./tiptap-link-utils";
+import {
+  isExternalUrl,
+  buildInternalCandidates,
+  decodeHrefPath,
+} from "./tiptap-link-utils";
 import { splitHref } from "./heading-anchors";
 
 /** What a link points at: outside the app, a heading of this document,
@@ -75,7 +79,7 @@ async function existingFile(
   path: string,
   dirs: { fileDir: string; basePath: string },
 ): Promise<string | undefined> {
-  const candidates = buildInternalCandidates(path, dirs);
+  const candidates = buildInternalCandidates(decodeHrefPath(path), dirs);
   const results = await fs.exists(candidates);
   return candidates.find((candidate) =>
     results.some(

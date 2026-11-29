@@ -89,4 +89,23 @@ describe("followLink", () => {
     expect(await followLink(core, "https://example.com", where)).toBe("followed");
     expect(core.ui.openExternal).toHaveBeenCalledWith("https://example.com");
   });
+
+  it("opens a file whose name holds a # or %, as the page picker writes it", async () => {
+    const core = follower(["/ws/docs/notes#draft.md", "/ws/docs/100%.md"]);
+    expect(await followLink(core, "notes%23draft.md", where)).toBe("followed");
+    expect(core.tabs.open).toHaveBeenCalledWith("/ws/docs/notes#draft.md", {
+      intent: "new-tab",
+    });
+    expect(core.editors.goTo).not.toHaveBeenCalled();
+    expect(await followLink(core, "100%25.md#top", where)).toBe("followed");
+    expect(core.editors.goTo).toHaveBeenCalledWith("/ws/docs/100%.md", {
+      heading: "top",
+    });
+  });
+
+  it("decodes hand-written escapes and keeps a malformed one as typed", async () => {
+    const core = follower(["/ws/docs/My Notes.md", "/ws/docs/50%.md"]);
+    expect(await followLink(core, "My%20Notes.md", where)).toBe("followed");
+    expect(await followLink(core, "50%.md", where)).toBe("followed");
+  });
 });
