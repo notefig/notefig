@@ -13,6 +13,7 @@ import { usePromptWidgetNavigation } from "./use-prompt-widget-navigation";
 import { TiptapToolbar } from "./tiptap-toolbar";
 import { PromptMentionMenu, PROMPT_DRAFT_NODE_NAME } from "@notefig/widgets";
 import { LinkBubbleMenu } from "./tiptap-link-menu";
+import { followLinkAndReport } from "./follow-link";
 import { TableMenu } from "./tiptap-table-menu";
 import { cn } from "@notefig/ui/utils";
 import { dropZoneProps } from "@/utils/drag-protocol";
@@ -51,6 +52,12 @@ export function TextEditor({
       basePath,
       prompts: promptWidgets,
       dictation,
+      followLink: (href) =>
+        void followLinkAndReport(
+          { fs, ui: platform.ui, tabs, editors },
+          href,
+          { filePath: file.path, basePath },
+        ),
     },
     fs,
   );

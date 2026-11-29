@@ -460,6 +460,8 @@ i18n
           removeLink: "Remove link",
           linkFileNotFound: "File not found: {{href}}",
           linkCannotOpenInEditor: '"{{href}}" can\'t be opened in the editor',
+          linkHeadingNotFound: "Heading not found: {{href}}",
+          goToHeading: "Go to heading",
 
           // Editor table bubble menu
           insertRowAfter: "Insert row after",
