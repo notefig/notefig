@@ -379,23 +379,22 @@ export class ReplayStage implements AgentEntryWriter {
     if (lastPrompt !== -1 && resent !== undefined && replayed[lastPrompt].text === resent) {
       for (const row of replayed.slice(lastPrompt)) this.rows.delete(row.id);
     }
-    const kept: AgentEntry[] = [];
-    for (const entry of this.store.entriesForTask(taskId)) {
-      if (keepTurnIds.has(entry.turnId)) kept.push(entry);
-      this.store.entries.delete(entry.id);
-    }
-    for (const turn of this.store.turnsForTask(taskId)) {
-      if (!keepTurnIds.has(turn.turnId)) {
-        this.store.turns.delete(turn.turnId);
-      }
-    }
+    // One write per collection, never one per row: each write is a
+    // transaction the collection re-derives its state over, so a long
+    // history written row by row cost time quadratic in its length.
+    const previous = this.store.entriesForTask(taskId);
+    const kept = previous.filter((entry) => keepTurnIds.has(entry.turnId));
+    const staleTurns = this.store
+      .turnsForTask(taskId)
+      .filter((turn) => !keepTurnIds.has(turn.turnId));
+    if (previous.length > 0) this.store.entries.delete(previous.map((entry) => entry.id));
+    if (staleTurns.length > 0) this.store.turns.delete(staleTurns.map((turn) => turn.turnId));
     this.store.turns.insert(replayTurn);
-    for (const row of this.rows.values()) {
-      this.store.entries.insert(row);
-    }
-    for (const entry of sortEntriesChronologically(kept)) {
-      this.store.entries.insert({ ...entry, id: newEventId() });
-    }
+    const inserted = [
+      ...this.rows.values(),
+      ...sortEntriesChronologically(kept).map((entry) => ({ ...entry, id: newEventId() })),
+    ];
+    if (inserted.length > 0) this.store.entries.insert(inserted);
   }
 }
 
