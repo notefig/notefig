@@ -56,7 +56,7 @@ import {
 } from "@/modules/editors";
 import { pageLinkHref } from "./tiptap-link-utils";
 import { findHeadingAnchor } from "./heading-anchors";
-import { modClickedHref } from "./follow-link";
+import { markModHeld, modClickedHref } from "./follow-link";
 import type { FileSystemSurface } from "@/adapters/platform-adapter.interface";
 import { getDirectoryPath } from "@/utils/fs";
 import {
@@ -391,6 +391,19 @@ function createMarkdownInstance(
       handlePaste: createImagePasteHandler(fs, getDirectoryPath(filePath)),
 
       handleDOMEvents: {
+        // Mod held over a document that follows links: a pointer on them.
+        mousemove: (view, event) => {
+          if (followLink) markModHeld(view.dom, event);
+          return false;
+        },
+        keydown: (view, event) => {
+          if (followLink) markModHeld(view.dom, event);
+          return false;
+        },
+        keyup: (view, event) => {
+          if (followLink) markModHeld(view.dom, event);
+          return false;
+        },
         // Layout re-parenting can silently drop DOM focus to <body> while
         // ProseMirror still believes it is focused. Clicking then focuses
         // the editor, and PM's on-focus selection restore clobbers the

@@ -104,6 +104,18 @@ export async function followLinkAndReport(
   }
 }
 
+/**
+ * Mark the editor root while Mod is held (`data-mod-held`), so its links
+ * show a pointer: the cue that a click follows them. Read from the event,
+ * so it is right on the next mouse move or key press either way.
+ */
+export function markModHeld(
+  dom: Element,
+  event: MouseEvent | KeyboardEvent,
+): void {
+  dom.toggleAttribute("data-mod-held", event.metaKey || event.ctrlKey);
+}
+
 /** The href of the link a primary Mod+click landed on, if any. */
 export function modClickedHref(event: MouseEvent): string | null {
   if (event.button !== 0 || !(event.metaKey || event.ctrlKey)) return null;

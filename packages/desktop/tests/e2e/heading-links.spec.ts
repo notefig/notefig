@@ -120,4 +120,19 @@ test.describe("heading links", () => {
       await page.evaluate(() => window.getSelection()?.isCollapsed),
     ).toBe(true);
   });
+
+  test("links show a pointer while Mod is held", async ({ page }) => {
+    await bootWorkspace(page, "heading-links-mod-cursor");
+    await openFileInTree(page, "guide.md");
+    const link = page.locator(".ProseMirror a", { hasText: "Power & Startup" });
+    const cursor = () => link.evaluate((el) => getComputedStyle(el).cursor);
+    await page.locator(".ProseMirror h1").click();
+    await link.hover();
+    expect(await cursor()).not.toBe("pointer");
+
+    await page.keyboard.down("ControlOrMeta");
+    await expect.poll(cursor).toBe("pointer");
+    await page.keyboard.up("ControlOrMeta");
+    await expect.poll(cursor).not.toBe("pointer");
+  });
 });
