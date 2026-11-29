@@ -168,7 +168,9 @@ function revealHeading(editor: Editor, anchor: string): boolean {
   const pos = findHeadingAnchor(editor.state.doc, anchor);
   if (pos === null) return false;
   editor.commands.setTextSelection(pos + 1);
-  editor.commands.focus(null, { scrollIntoView: false });
+  // Focus now, not on Tiptap's next frame: placing the caret on focus
+  // scrolls it into view instantly, which would cancel the smooth scroll.
+  editor.view.focus();
   const element = editor.view.nodeDOM(pos);
   if (element instanceof HTMLElement) {
     element.scrollIntoView({ behavior: "smooth", block: "start" });
