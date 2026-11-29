@@ -49,7 +49,7 @@ export type {
   AgentPermissionRequestRow,
 } from "@/modules/agents/agent-collections";
 import { APP_BUILT_IN_HARNESSES } from "./mock-mode";
-import { COMPACT_SUGGESTED_AT, contextFill, offersCompact } from "./compaction";
+import { COMPACT_SUGGESTED_AT, contextFill } from "./compaction";
 
 /** The task's collection row; undefined until it exists (or after deletion). */
 export function useTaskRow(taskId: string): AgentTaskRow | undefined {
@@ -77,7 +77,7 @@ export function useSessionCompaction(taskId: string): {
   const { harnessAdapters } = useCore();
   const row = useTaskRow(taskId);
   const fill = contextFill(row);
-  const offered = offersCompact(row, row ? harnessAdapters.compactCommand(row.harnessId) : null);
+  const offered = !!row && harnessAdapters.compactCommand(row.harnessId) !== null;
   return {
     fill,
     suggested: fill !== null && fill >= COMPACT_SUGGESTED_AT,

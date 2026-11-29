@@ -85,9 +85,7 @@ export function contextNamespace(sources: Sources): DirectiveNamespace {
   return {
     name: "context",
     candidates: (ctx) => {
-      const command = sources.adapters.compactCommand(ctx.harnessId);
-      const offered = offerOf(sources, ctx).commands.some(({ name }) => name === command);
-      return offered
+      return sources.adapters.compactCommand(ctx.harnessId) !== null
         ? [{ value: "compact", label: "compact", description: i18n.t("agentCompactDirective") }]
         : [];
     },

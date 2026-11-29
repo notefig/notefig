@@ -48,13 +48,14 @@ describe("the agents' directives", () => {
     ]);
   });
 
-  it("offers compaction as its own directive, not a skill, where the session compacts", () => {
+  it("offers compaction as its own directive, not a skill, wherever the harness compacts", () => {
     const own = sources({ commands: [{ name: "review", description: "" }, { name: "compact", description: "" }] });
     expect(skillNamespace(own).candidates(live).map((c) => c.value)).toEqual(["review"]);
     expect(contextNamespace(own).candidates(live).map((c) => c.value)).toEqual(["compact"]);
     expect(contextNamespace(own).resolve(["compact"], live)).toEqual({ compact: true });
-    // A session that doesn't offer the command, or a harness with none.
-    expect(contextNamespace(sources({ commands: [] })).candidates(live)).toEqual([]);
+    // Its adapter decides, not the commands a session last reported (a
+    // revived session reports none until the harness repeats them).
+    expect(contextNamespace(sources({ commands: [] })).candidates(live).map((c) => c.value)).toEqual(["compact"]);
     expect(contextNamespace(own).candidates({ ...live, harnessId: "gemini-cli" })).toEqual([]);
   });
 

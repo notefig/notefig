@@ -52,14 +52,6 @@ export function acpCompactionSignal(
   }
 }
 
-/** Whether the session offers `command`, its harness's compaction. */
-export function offersCompact(
-  row: Pick<AgentTaskRow, "commands"> | undefined,
-  command: string | null,
-): boolean {
-  return !!command && (row?.commands?.some(({ name }) => name === command) ?? false);
-}
-
 /** The share of the context window in use, 0–1; null before the harness
  *  reports a window. */
 export function contextFill(row: Pick<AgentTaskRow, "usage"> | undefined): number | null {
