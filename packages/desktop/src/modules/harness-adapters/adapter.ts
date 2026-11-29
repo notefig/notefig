@@ -189,6 +189,30 @@ export interface CatalogProbeIo {
   probeSession(): Promise<HarnessCatalog | null>;
 }
 
+/**
+ * Where a context compaction stands, as a harness reports it: ACP's own
+ * `compaction_update` (Claude, OpenCode), or a vendor notification its
+ * adapter reads (`HarnessAdapter.compaction`).
+ */
+export type CompactionSignal =
+  | { status: "in_progress" }
+  | { status: "completed" }
+  | { status: "cancelled" }
+  | { status: "failed"; error?: string };
+
+/** How a harness compacts its context. */
+export interface HarnessCompaction {
+  /** The command (of those it offers) that compacts on request. */
+  command: string;
+  /** The compaction a notification of its own reports, for a harness that
+   *  reports compaction outside ACP's `compaction_update`. */
+  fromNotification?(method: string, params: Record<string, unknown>): CompactionSignal | null;
+  /** Its compact command's turn ends before the compaction does, and a
+   *  prompt sent meanwhile cancels it: the prompts behind it wait until it
+   *  reports an end. */
+  outlivesTurn?: boolean;
+}
+
 export interface HarnessAdapter {
   /** Runs once per task, after the app-tools MCP endpoint is live and
    *  before the harness process spawns. */
@@ -230,6 +254,9 @@ export interface HarnessAdapter {
   /** Put a command's `/name` where this harness runs it from. None: at the
    *  start of the prompt's first text block, where most harnesses look. */
   placeCommand?(blocks: ContentBlock[], name: string): ContentBlock[];
+  /** How it compacts its context; none (a custom harness) offers no
+   *  compaction of its own. */
+  compaction?: HarnessCompaction;
   /** The file write a permission request's `rawInput` asks to make, for a
    *  harness that writes to disk itself: its path, and the text it would
    *  leave given the file's. Null when the request isn't a file write. */
@@ -255,7 +282,7 @@ export function placeCommands(
     : blocks;
   return adapter.placeCommand
     ? adapter.placeCommand(asked, first.name)
-    : withFirstText(asked, (text) => `/${first.name} ${text}`);
+    : withFirstText(asked, (text) => (text ? `/${first.name} ${text}` : `/${first.name}`));
 }
 
 /** The blocks with the first text block's text rewritten. */

@@ -60,6 +60,26 @@ describe("directives", () => {
     expect(api.resolve("@skill:review", ctx).text).toBe("");
   });
 
+  it("reads a leading /command as a slash namespace's value", () => {
+    const api = createDirectives();
+    api.register(model);
+    api.register({ ...skill, slash: true });
+
+    expect(api.resolve("/review the intro", ctx)).toEqual({
+      text: "the intro",
+      extras: { commands: [{ name: "review" }] },
+    });
+    expect(api.resolve("/review", ctx)).toEqual({
+      text: "",
+      extras: { commands: [{ name: "review" }] },
+    });
+    // Only a command the namespace offers, only at the start, only for a
+    // slash namespace.
+    expect(api.resolve("/deploy now", ctx).text).toBe("/deploy now");
+    expect(api.resolve("then /review", ctx).text).toBe("then /review");
+    expect(directives().resolve("/review", ctx).text).toBe("/review");
+  });
+
   it("hands the suggestion each namespace as a source bound to its context, and forgets one unregistered", () => {
     const api = createDirectives();
     const candidates = vi.fn(() => [{ value: "high", label: "High" }]);

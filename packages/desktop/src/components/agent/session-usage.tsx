@@ -4,9 +4,10 @@
  * agent subsystem writes — the task row's `usage` (durable) and a turn's
  * `usage` (in memory, gone after a relaunch).
  */
-import type { ReactNode, RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "@notefig/ui/popover";
+import { cn } from "@notefig/ui/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@notefig/ui/tooltip";
 import type { PromptEditorHandle } from "@notefig/widgets";
 import {
@@ -17,28 +18,95 @@ import {
 } from "@notefig/shared/agent";
 import { formatCost, formatTokens } from "@/utils/usage-format";
 
+/** Where the context fill turns from a suggestion to compact into a
+ *  warning that the window is nearly out. */
+const CONTEXT_NEARLY_FULL = 0.9;
+
+/** What the chip offers about compacting: how full the context is,
+ *  whether that is full enough to suggest it, and how to (none while the
+ *  session can't compact). */
+export type CompactionOffer = {
+  fill: number | null;
+  suggested: boolean;
+  onCompact?: () => void;
+};
+
 /** Composer footer: tokens in context against the window's limit; a click
  *  opens what the session has spent. Before the harness reports a context
- *  window, the session's token total stands in. */
+ *  window, the session's token total stands in. A context full enough to
+ *  compact shows in color, with the compact button beside it. */
 export function SessionUsageChip({
   usage,
   composerRef,
+  compaction,
 }: {
   usage: SessionUsage | undefined;
   /** Focus goes back here when the popover closes. */
   composerRef: RefObject<PromptEditorHandle>;
+  compaction?: CompactionOffer;
 }) {
   const { t } = useTranslation();
   if (!usage || (usage.turns === 0 && !usage.context)) return null;
   const label = usage.context
     ? `${formatTokens(usage.context.used)} / ${formatTokens(usage.context.size)}`
     : formatTokens(totalTokens(usage.total.tokens));
+  const fill = compaction?.fill ?? null;
+  const tone =
+    fill !== null && fill >= CONTEXT_NEARLY_FULL
+      ? "text-destructive"
+      : compaction?.suggested
+        ? "text-warning"
+        : "text-muted-foreground";
+  const onCompact = compaction?.onCompact;
+  const compact = () => {
+    onCompact?.();
+    composerRef.current?.focus();
+  };
   return (
-    <Popover modal>
+    <span className="flex items-center gap-0.5">
+      {compaction?.suggested && onCompact && (
+        <button
+          type="button"
+          onClick={compact}
+          title={t("agentCompactHint", { percent: Math.round((fill ?? 0) * 100) })}
+          className={cn(
+            "flex h-4 items-center rounded px-1 text-[0.5625rem] leading-4 hover:bg-accent",
+            tone,
+          )}
+          data-testid="session-compact"
+        >
+          {t("agentCompact")}
+        </button>
+      )}
+      <UsagePopover usage={usage} composerRef={composerRef} label={label} tone={tone} onCompact={onCompact && compact} />
+    </span>
+  );
+}
+
+function UsagePopover({
+  usage,
+  composerRef,
+  label,
+  tone,
+  onCompact,
+}: {
+  usage: SessionUsage;
+  composerRef: RefObject<PromptEditorHandle>;
+  label: string;
+  tone: string;
+  onCompact?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex h-4 items-center rounded px-1 text-[0.5625rem] leading-4 tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground"
+          className={cn(
+            "flex h-4 items-center rounded px-1 text-[0.5625rem] leading-4 tabular-nums hover:bg-accent hover:text-foreground",
+            tone,
+          )}
           aria-label={t("usageSessionTitle")}
           data-testid="session-usage"
         >
@@ -82,6 +150,19 @@ export function SessionUsageChip({
             </>
           )}
         </StatGrid>
+        {onCompact && (
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onCompact();
+            }}
+            className="mt-1.5 w-full rounded px-1 py-0.5 text-start text-[0.6875rem] text-foreground hover:bg-accent"
+            data-testid="session-usage-compact"
+          >
+            {t("agentCompact")}
+          </button>
+        )}
       </PopoverContent>
     </Popover>
   );

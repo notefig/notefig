@@ -58,6 +58,8 @@ export function settingNamespace(
 export function skillNamespace(sources: Sources): DirectiveNamespace {
   return {
     name: "skill",
+    // `/compact`, `/review`: typed as the harness itself takes them.
+    slash: true,
     candidates: (ctx) =>
       offerOf(sources, ctx).commands.map((command) => ({
         value: command.name,

@@ -49,6 +49,7 @@ export type {
   AgentPermissionRequestRow,
 } from "@/modules/agents/agent-collections";
 import { APP_BUILT_IN_HARNESSES } from "./mock-mode";
+import { COMPACT_SUGGESTED_AT, contextFill, offersCompact } from "./compaction";
 
 /** The task's collection row; undefined until it exists (or after deletion). */
 export function useTaskRow(taskId: string): AgentTaskRow | undefined {
@@ -61,6 +62,28 @@ export function useTaskRow(taskId: string): AgentTaskRow | undefined {
     [taskId],
   );
   return data[0];
+}
+
+/** A session's context compaction as its composer offers it: how full the
+ *  context is, whether that is full enough to suggest compacting, and
+ *  whether the session can compact now (its harness's command, offered by
+ *  the session, nothing compacting already). */
+export function useSessionCompaction(taskId: string): {
+  fill: number | null;
+  suggested: boolean;
+  canCompact: boolean;
+  compaction: AgentTaskRow["compaction"];
+} {
+  const { harnessAdapters } = useCore();
+  const row = useTaskRow(taskId);
+  const fill = contextFill(row);
+  const offered = offersCompact(row, row ? harnessAdapters.compactCommand(row.harnessId) : null);
+  return {
+    fill,
+    suggested: fill !== null && fill >= COMPACT_SUGGESTED_AT,
+    canCompact: offered && row?.compaction?.status !== "compacting",
+    compaction: row?.compaction,
+  };
 }
 
 /** Task rows for a set of ids (e.g. the open agent tabs). */

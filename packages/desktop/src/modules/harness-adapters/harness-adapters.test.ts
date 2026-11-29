@@ -12,6 +12,7 @@ import type {
 import { testHarnesses } from "@/testing/test-harnesses";
 import { createHarnessAdapters, harnessLogo } from "./harness-adapters";
 import { needsSignIn, placeCommands, toolCallTitle } from "./adapter";
+import { devinCompactionOf } from "./devin";
 
 const adapters = () =>
   createHarnessAdapters({ harnesses: testHarnesses() });
@@ -249,6 +250,31 @@ describe("harness adapters", () => {
   });
 });
 
+describe("compaction", () => {
+  it("knows each built-in's compact command, and none for a custom harness's own", () => {
+    const { compactCommand } = adapters();
+    expect(compactCommand("claude-code")).toBe("compact");
+    expect(compactCommand("opencode")).toBe("compact");
+    expect(compactCommand("devin")).toBe("compact");
+    expect(compactCommand("gemini-cli")).toBeNull();
+    expect(compactCommand("custom:gone")).toBeNull();
+  });
+
+  it("reads Devin's compaction notifications, and nothing else", () => {
+    const method = "_cognition.ai/compaction";
+    expect(devinCompactionOf(method, { status: "started" })).toEqual({ status: "in_progress" });
+    expect(devinCompactionOf(method, { status: "completed", summary: "s" })).toEqual({
+      status: "completed",
+    });
+    expect(devinCompactionOf(method, { status: "failed", error: "no" })).toEqual({
+      status: "failed",
+      error: "no",
+    });
+    expect(devinCompactionOf(method, { status: "later" })).toBeNull();
+    expect(devinCompactionOf("_cognition.ai/output", { status: "started" })).toBeNull();
+  });
+});
+
 describe("usage reporting", () => {
   it("knows what the built-ins report, and believes the data over the table", () => {
     const { reporting } = adapters();
@@ -469,6 +495,12 @@ describe("placeCommands", () => {
       type: "text",
       text: "/review > quote\n\nfix it",
     });
+  });
+
+  it("sends a command alone as just its name", () => {
+    expect(
+      placeCommands(adapterFor(opencode), [{ type: "text", text: "" }], [{ name: "compact" }]),
+    ).toEqual([{ type: "text", text: "/compact" }]);
   });
 
   it("asks for any further command in words", () => {

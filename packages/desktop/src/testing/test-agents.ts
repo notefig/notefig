@@ -113,6 +113,7 @@ export function testAgents(
     openAgentTab: () => {},
     isOpen: () => true,
     runtimeConnection: { connected: () => true, subscribe: () => () => {}, explain: () => {} },
+    compactCommand: (harnessId) => createHarnessAdapters({ harnesses }).compactCommand(harnessId),
     ...facade,
   });
   return { deps, hooks, store, runtime, agents };

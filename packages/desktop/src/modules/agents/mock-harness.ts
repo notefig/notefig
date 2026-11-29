@@ -738,6 +738,25 @@ const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: 
       return { stopReason: "max_tokens" };
     },
   },
+  compact: {
+    description: "Compact the conversation, as Claude does",
+    play: () => async (ctx) => {
+      ctx.emit({ sessionUpdate: "compaction_update", compactionId: "cmp_mock", status: "in_progress" });
+      await ctx.sleep(1_500);
+      if (ctx.signal.aborted) return { stopReason: "cancelled" };
+      ctx.emit({
+        sessionUpdate: "compaction_update",
+        compactionId: "cmp_mock",
+        status: "completed",
+        summary: [{ type: "text", text: "The conversation so far, summarized." }],
+      });
+      // What compaction freed: the context starts over from the summary.
+      const meter = echoMeters.get(ctx.sessionId);
+      if (meter) meter.context = 4_000;
+      ctx.emit({ sessionUpdate: "usage_update", used: 4_000, size: 200_000 });
+      return { stopReason: "end_turn" };
+    },
+  },
   evict: {
     description: "Forget this session: its next load fails",
     play: () => async (ctx) => {

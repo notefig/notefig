@@ -36,7 +36,7 @@ import {
   type PromptReview,
   type ReviewRangeStore,
 } from "./change-store";
-import type { RoundOutcome } from "./state";
+import { compactsRound, type RoundOutcome } from "./state";
 import {
   COMPOSING,
   transition,
@@ -263,6 +263,7 @@ function factsOf(snapshot: PromptRoundSnapshot): RoundFacts {
     pendingPermission: snapshot.hasPendingPermission,
     // What the round ended on is its record's, not its rows' (see `fold`).
     awaitingReply: false,
+    compacting: compactsRound(snapshot.task, snapshot.turn?.turnId),
   };
 }
 
@@ -586,6 +587,7 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
               authRequired: false,
               pendingPermission: false,
               awaitingReply: false,
+              compacting: false,
             };
         const turn = facts.turn
           ? roundStatus(recordOf(blobId)?.status, facts.turn, true)

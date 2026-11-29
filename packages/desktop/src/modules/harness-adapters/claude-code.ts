@@ -190,6 +190,9 @@ export const claudeCodeAdapter: HarnessAdapter = {
     sessionParams: gateWrites ? GATED_WRITES : {},
   }),
   pendingWrite: claudePendingWrite,
+  // `/compact` runs within its turn, reported as ACP `compaction_update`s
+  // to a client that takes them.
+  compaction: { command: "compact" },
   // Cost on `usage_update`; rate-limit windows in its `_meta`.
   reporting: { cost: true, limits: true },
   toolNamePrefixes: [CLAUDE_TOOL_PREFIX],

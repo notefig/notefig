@@ -23,6 +23,7 @@ import {
   type SessionConfigSelect,
   type PromptResponse,
   type SessionUsage,
+  type AgentTaskCompaction,
   addTurn,
   emptySummary,
 } from "@notefig/shared/agent";
@@ -44,6 +45,7 @@ import {
   type HarnessInvokeContext,
   type HarnessSpawnPrep,
   type UsageUpdate,
+  type CompactionSignal,
 } from "@/modules/harness-adapters";
 import { MarkdownJoiner } from "@/lib/markdown-joiner-transform";
 import { PermissionBroker } from "./permission-broker";
@@ -85,6 +87,7 @@ import { createMockAgentTransport, createMockMcpEndpoint } from "./mock-harness"
 import { MOCK_HARNESS_OFFERED, talksToMock } from "./mock-mode";
 import type { HarnessesApi } from "./harnesses";
 import { splitLeadingQuote, type AgentsApi } from "./agents";
+import { acpCompactionSignal, runsCompact } from "./compaction";
 
 /** KV namespace for agent state (sessionId per task, workspace trust flag). */
 const AGENT_KV_NAMESPACE = "agent";
@@ -700,6 +703,12 @@ export class AgentTask {
           this.handleSessionUpdate(notification);
         }
       },
+      // A harness that reports compaction its own way (Devin) does so in
+      // notifications of its own, which its adapter reads.
+      onExtNotification: (method, params) => {
+        const signal = this.adapter.compaction?.fromNotification?.(method, params);
+        if (signal) this.handleCompaction(signal);
+      },
       // Containment in front of the write path, not inside it: a
       // harness-supplied path is input from a process we do not control,
       // and `writeWorkspaceTextFile` only asserts absoluteness. Without
@@ -947,7 +956,8 @@ export class AgentTask {
       hasSession &&
       !this.currentTurn &&
       !this.draining &&
-      !this.authBlocked
+      !this.authBlocked &&
+      !this.compacting()
     ) {
       void this.drainQueue();
     }
@@ -1022,7 +1032,11 @@ export class AgentTask {
     if (this.draining) return;
     this.draining = true;
     try {
-      while (!this.disposed && this.pendingPrompts.length > 0) {
+      while (
+        !this.disposed &&
+        this.pendingPrompts.length > 0 &&
+        !this.compacting()
+      ) {
         const status = await this.runTurn(this.pendingPrompts.shift()!);
         // Don't march the rest of the queue through the same failure (e.g.
         // an auth block); remaining rows stay visibly queued and resume on
@@ -1079,6 +1093,7 @@ export class AgentTask {
     };
     this.turnUsageUpdates = [];
     this.setStatus("running");
+    this.startTurnCompaction(queued);
 
     try {
       // Tool steering rides the MCP server's own initialize.instructions
@@ -1416,6 +1431,71 @@ export class AgentTask {
     }
   }
 
+  /** Whether the session is compacting: its prompts wait meanwhile. */
+  private compacting(): boolean {
+    return this.store.tasks.get(this.taskId)?.compaction?.status === "compacting";
+  }
+
+  private writeCompaction(compaction: AgentTaskCompaction | undefined): void {
+    const row = this.store.tasks.get(this.taskId);
+    if (!row || (!compaction && !row.compaction)) return;
+    this.store.tasks.update(this.taskId, (draft) => {
+      draft.compaction = compaction;
+    });
+  }
+
+  /** A compaction that is running stops being told: it ended, or nothing
+   *  will report its end (its turn did, its process is gone). A failure
+   *  stays until the next prompt. */
+  private endCompaction(): void {
+    if (this.compacting()) this.writeCompaction(undefined);
+  }
+
+  /** A turn starting: a failed compaction is told until the next prompt,
+   *  and one this prompt asks for shows from the moment it is sent. */
+  private startTurnCompaction(queued: QueuedPrompt): void {
+    const asks = runsCompact(this.adapter.compaction?.command, queued.commands);
+    this.writeCompaction(asks ? { status: "compacting", turnId: queued.turnId } : undefined);
+  }
+
+  /** A turn settling: its compaction ends with it, unless the harness's
+   *  outlives it (Devin) — then the session stays busy until it reports an
+   *  end. The task's status after the turn. */
+  private settleTurnCompaction(turnStatus: AgentTurnStatus): AgentTaskStatus {
+    if (turnStatus === "error") {
+      this.endCompaction();
+      return "error";
+    }
+    const outlives = turnStatus === "completed" && this.adapter.compaction?.outlivesTurn === true;
+    if (!outlives) this.endCompaction();
+    return this.compacting() ? "running" : "idle";
+  }
+
+  /**
+   * What the harness says about a compaction — one it was asked for, or
+   * one it started itself mid-turn. It belongs to the turn it ran in, if
+   * any. Its end releases the prompts that waited on it.
+   */
+  private handleCompaction(signal: CompactionSignal): void {
+    const current = this.store.tasks.get(this.taskId)?.compaction;
+    const turnId = this.currentTurn?.turnId ?? current?.turnId;
+    const at = turnId ? { turnId } : {};
+    if (signal.status === "in_progress") {
+      if (current?.status !== "compacting") this.writeCompaction({ status: "compacting", ...at });
+      return;
+    }
+    this.writeCompaction(signal.status === "failed" ? { ...signal, ...at } : undefined);
+    this.releaseAfterCompaction();
+  }
+
+  /** A compaction past its turn has ended: the session is free again, and
+   *  the prompts that waited go. */
+  private releaseAfterCompaction(): void {
+    if (this.currentTurn || this.disposed) return;
+    if (this.status === "running") this.setStatus("idle");
+    if (this.client && this.sessionId && !this.authBlocked) void this.drainQueue();
+  }
+
   private finishTurn(
     stopReason: string | undefined,
     turnStatus: AgentTurnStatus,
@@ -1475,7 +1555,7 @@ export class AgentTask {
     );
 
     this.currentTurn = null;
-    this.setStatus(turnStatus === "error" ? "error" : "idle");
+    this.setStatus(this.settleTurnCompaction(turnStatus));
     if (turnStatus === "completed") {
       this.deps.hooks.emit("agent:turn-completed", {
         taskId: this.taskId,
@@ -1595,6 +1675,14 @@ export class AgentTask {
       this.writeCommands(update.availableCommands);
       return true;
     }
+    // Compaction is session state, never a transcript entry; the summary
+    // it streams is the harness's to keep.
+    if (update.sessionUpdate === "compaction_update") {
+      const signal = acpCompactionSignal(update);
+      if (signal) this.handleCompaction(signal);
+      return true;
+    }
+    if (update.sessionUpdate === "compaction_summary_chunk") return true;
     // Mode/config changes are session state the client already folded into
     // the task row (MET-81); they never become transcript entries.
     return isSessionConfigUpdate(update);
@@ -1884,6 +1972,15 @@ export class AgentTask {
       }
       this.finishTurn("cancelled", "cancelled");
       this.setStatus("cancelled");
+    } else if (this.client && this.sessionId && this.compacting() && !replaying) {
+      // A compaction past its turn (Devin) is what runs: stop it.
+      try {
+        await this.client.cancel(this.sessionId);
+      } catch {
+        // best-effort; the process may already be gone
+      }
+      this.endCompaction();
+      this.setStatus("cancelled");
     }
   }
 
@@ -2051,6 +2148,7 @@ export class AgentTask {
     if (this.disposed) return;
     this.exitedValue = true;
     this.permissionBroker.cancelAll();
+    this.endCompaction();
     // "agent process exited (code N)" / "terminated (signal)" from the
     // transport — the difference between a silent dead task and a real reason.
     this.warn("transport closed", error?.message ?? "transport closed");

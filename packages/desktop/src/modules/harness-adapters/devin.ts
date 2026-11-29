@@ -12,6 +12,7 @@ import {
   acpCostTotal,
   isStdioMcpServer,
   tokensFrom,
+  type CompactionSignal,
   type HarnessAdapter,
   type UsageReader,
   type UsageUpdate,
@@ -132,6 +133,39 @@ export const devinUsageByMeta: UsageReader = {
  *  (acp-usage-multistep-spike.md). */
 export const DEVIN_CLIENT_META = { "cognition.ai/subagentSupport": true };
 
+// ─── Compaction ─────────────────────────────────────────────────────────────
+//
+// Devin speaks no ACP `compaction_update`. Its `/compact` prompt answers
+// `end_turn` at once; the compaction then runs on its own, reported as
+// `_cognition.ai/compaction` notifications (`started`, then `completed` with
+// its summary). A prompt sent before it ends cancels it ("Compaction
+// canceled."), so the queue waits (probed on 3000.10.21, 2026-11-28).
+
+const DEVIN_COMPACTION_METHOD = "_cognition.ai/compaction";
+
+export function devinCompactionOf(
+  method: string,
+  params: Record<string, unknown>,
+): CompactionSignal | null {
+  if (method !== DEVIN_COMPACTION_METHOD) return null;
+  switch (params.status) {
+    case "started":
+      return { status: "in_progress" };
+    case "completed":
+      return { status: "completed" };
+    case "cancelled":
+    case "canceled":
+      return { status: "cancelled" };
+    case "failed":
+      return {
+        status: "failed",
+        ...(typeof params.error === "string" ? { error: params.error } : {}),
+      };
+    default:
+      return null;
+  }
+}
+
 /**
  * Devin (`devin acp`).
  *
@@ -218,6 +252,7 @@ export const devinAdapter: HarnessAdapter = {
   toolNamePrefixes: KNOWN_TOOL_PREFIXES,
   toolNameOf: devinToolNameOf,
   clientMeta: DEVIN_CLIENT_META,
+  compaction: { command: "compact", fromNotification: devinCompactionOf, outlivesTurn: true },
   usage: devinUsage,
   // A subagent's chunks and usage arrive in the parent session, tagged.
   agentOf: devinAgentOf,

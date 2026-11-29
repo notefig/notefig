@@ -1,0 +1,58 @@
+/**
+ * Context compaction, as the agent subsystem tells it apart from the rest
+ * of a session: what ACP's own `compaction_update` says, and when a session
+ * is full enough that the user should be offered it. How a harness compacts
+ * — its command, a vendor notification, a compaction that outlives its turn
+ * — is its adapter's (`HarnessAdapter.compaction`); past this point nothing
+ * knows which harness compacted.
+ */
+import type {
+  AgentTaskRow,
+  CompactionUpdate,
+  PromptCommand,
+} from "@notefig/shared/agent";
+import type { CompactionSignal } from "@/modules/harness-adapters";
+
+/** How full the context gets before the session offers to compact. */
+export const COMPACT_SUGGESTED_AT = 0.7;
+
+/** Whether a prompt's commands run `command`, a harness's compaction. */
+export function runsCompact(
+  command: string | undefined,
+  commands: readonly PromptCommand[] = [],
+): boolean {
+  return !!command && commands.some(({ name }) => name === command);
+}
+
+/** What an ACP `compaction_update` says, or null for a status this client
+ *  doesn't know. */
+export function acpCompactionSignal(
+  update: Pick<CompactionUpdate, "status" | "error">,
+): CompactionSignal | null {
+  switch (update.status) {
+    case "in_progress":
+    case "completed":
+    case "cancelled":
+      return { status: update.status };
+    case "failed":
+      return { status: "failed", ...(update.error ? { error: update.error } : {}) };
+    default:
+      return null;
+  }
+}
+
+/** Whether the session offers `command`, its harness's compaction. */
+export function offersCompact(
+  row: Pick<AgentTaskRow, "commands"> | undefined,
+  command: string | null,
+): boolean {
+  return !!command && (row?.commands?.some(({ name }) => name === command) ?? false);
+}
+
+/** The share of the context window in use, 0–1; null before the harness
+ *  reports a window. */
+export function contextFill(row: Pick<AgentTaskRow, "usage"> | undefined): number | null {
+  const context = row?.usage?.context;
+  if (!context || !(context.size > 0)) return null;
+  return Math.min(1, Math.max(0, context.used / context.size));
+}
