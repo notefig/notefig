@@ -741,14 +741,24 @@ const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: 
   compact: {
     description: "Compact the conversation, as Claude does",
     play: () => async (ctx) => {
-      ctx.emit({ sessionUpdate: "compaction_update", compactionId: "cmp_mock", status: "in_progress" });
+      // Each compaction its own id, as a harness mints them.
+      const compactionId = `cmp_${Date.now().toString(36)}`;
+      ctx.emit({ sessionUpdate: "compaction_update", compactionId, status: "in_progress" });
       await ctx.sleep(1_500);
       if (ctx.signal.aborted) return { stopReason: "cancelled" };
       ctx.emit({
         sessionUpdate: "compaction_update",
-        compactionId: "cmp_mock",
+        compactionId,
         status: "completed",
         summary: [{ type: "text", text: "The conversation so far, summarized." }],
+      });
+      // Claude sends its terminal update again with its token counts: a
+      // patch of the same compaction, not another one.
+      ctx.emit({
+        sessionUpdate: "compaction_update",
+        compactionId,
+        status: "completed",
+        _meta: { contextCompaction: { version: 1, trigger: "manual", preTokens: 150_000, postTokens: 4_000 } },
       });
       // What compaction freed: the context starts over from the summary.
       const meter = echoMeters.get(ctx.sessionId);

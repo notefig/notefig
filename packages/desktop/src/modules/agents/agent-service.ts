@@ -428,6 +428,11 @@ export class AgentTask {
    * stuck at pending/in_progress.
    */
   private readonly toolEventIds = new Map<string, string>();
+  /** compactionId → its divider's event row id: a harness may send a
+   *  compaction's terminal update more than once (Claude re-sends
+   *  `completed` with its token counts), and ACP reads a repeat as a patch
+   *  of the same compaction, so it lands on the same line. */
+  private readonly compactionEventIds = new Map<string, string>();
   /**
    * FIFO prompt queue. Prompts arriving while a turn runs stack in send
    * order and run one per turn — nothing is displaced or dropped. Queued
@@ -1484,8 +1489,45 @@ export class AgentTask {
       if (current?.status !== "compacting") this.writeCompaction({ status: "compacting", ...at });
       return;
     }
-    this.writeCompaction(signal.status === "failed" ? { ...signal, ...at } : undefined);
+    if (signal.status === "completed") this.markCompacted(turnId, signal);
+    this.writeCompaction(
+      signal.status === "failed" ? { status: "failed", ...at, error: signal.error } : undefined,
+    );
     this.releaseAfterCompaction();
+  }
+
+  /** The transcript's line where a compaction finished: what came before
+   *  it, the agent holds only as its summary. A replay leaves none — the
+   *  line is for a compaction seen as it happened. */
+  private markCompacted(
+    turnId: string | undefined,
+    { id: compactionId, summary }: { id?: string; summary?: string },
+  ): void {
+    const turn = this.currentTurn;
+    if (turn?.entries instanceof ReplayStage) return;
+    const entries = turn?.entries ?? this.store.liveEntryWriter;
+    const existing = compactionId ? this.compactionEventIds.get(compactionId) : undefined;
+    if (existing) {
+      // A repeat patches its line: a summary it sends replaces the one kept.
+      if (summary) {
+        entries.update(existing, (draft) => {
+          draft.text = summary;
+        });
+      }
+      return;
+    }
+    const owner = turn?.turnId ?? turnId;
+    if (!owner) return;
+    if (turn) this.closeRun(turn);
+    const id = newEventId();
+    if (compactionId) this.compactionEventIds.set(compactionId, id);
+    entries.insert({
+      id,
+      taskId: this.taskId,
+      turnId: owner,
+      type: "compaction",
+      ...(summary ? { text: summary } : {}),
+    });
   }
 
   /** A compaction past its turn has ended: the session is free again, and

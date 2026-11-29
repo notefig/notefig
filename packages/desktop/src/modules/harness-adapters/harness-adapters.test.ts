@@ -265,7 +265,15 @@ describe("compaction", () => {
     expect(devinCompactionOf(method, { status: "started" })).toEqual({ status: "in_progress" });
     expect(devinCompactionOf(method, { status: "completed", summary: "s" })).toEqual({
       status: "completed",
+      summary: "s",
     });
+    expect(
+      devinCompactionOf(method, {
+        status: "completed",
+        summary: "Full conversation history saved at /x.md.\nSummary:\n<summary>\n## Overview\nhi\n</summary>",
+      }),
+    ).toEqual({ status: "completed", summary: "## Overview\nhi" });
+    expect(devinCompactionOf(method, { status: "completed" })).toEqual({ status: "completed" });
     expect(devinCompactionOf(method, { status: "failed", error: "no" })).toEqual({
       status: "failed",
       error: "no",

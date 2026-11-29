@@ -419,6 +419,8 @@ function estimateRowSize(row: TranscriptRow): number {
       return 86;
     case "plan":
       return 164;
+    case "compaction":
+      return 28;
     case "assistant":
       return 617;
     default:
@@ -747,6 +749,7 @@ export const EntryView = memo(function EntryView({
     return <ToolCallCard toolCall={entry.toolCall} />;
   }
   if (entry.type === "plan") return <PlanView plan={entry.plan} />;
+  if (entry.type === "compaction") return <CompactionDivider summary={entry.text} />;
   if (entry.type === "thought") return <ThoughtEntry text={entry.text} />;
   if (entry.type === "unknown") return null; // kept as transcript data only (D4)
 
@@ -933,6 +936,37 @@ function PlanView({ plan }: { plan: unknown }) {
 
 /** One coalesced thought run (a contiguous block of agent_thought_chunk
  *  updates streams into a single entry upstream), collapsed by default. */
+/** Where a compaction finished: a quiet rule across the transcript. What
+ *  came before it, the agent holds only as its summary, which the label
+ *  opens when the harness sent one. */
+function CompactionDivider({ summary }: { summary?: string }) {
+  const { t } = useTranslation();
+  const label = (
+    <span className="flex items-center gap-2 text-[0.625rem] text-muted-foreground">
+      <span className="h-px flex-1 bg-border" />
+      {t("agentCompacted")}
+      <span className="h-px flex-1 bg-border" />
+    </span>
+  );
+  if (!summary) {
+    return (
+      <div className="w-full" data-compaction>
+        {label}
+      </div>
+    );
+  }
+  return (
+    <details className="w-full" data-compaction>
+      <summary className="cursor-pointer list-none select-none hover:[&>span]:text-foreground">
+        {label}
+      </summary>
+      <div className="mt-1 select-text text-xs leading-relaxed text-muted-foreground">
+        <Markdown text={summary} />
+      </div>
+    </details>
+  );
+}
+
 function ThoughtEntry({ text }: { text?: string }) {
   const { t } = useTranslation();
   if (!text) return null;

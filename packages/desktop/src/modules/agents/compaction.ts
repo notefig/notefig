@@ -31,15 +31,22 @@ export function commandsToRun(
 /** What an ACP `compaction_update` says, or null for a status this client
  *  doesn't know. */
 export function acpCompactionSignal(
-  update: Pick<CompactionUpdate, "status" | "error">,
+  update: Pick<CompactionUpdate, "compactionId" | "status" | "error" | "summary">,
 ): CompactionSignal | null {
+  const id = update.compactionId;
   switch (update.status) {
     case "in_progress":
-    case "completed":
     case "cancelled":
-      return { status: update.status };
+      return { id, status: update.status };
+    case "completed": {
+      const summary = (update.summary ?? [])
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join("")
+        .trim();
+      return { id, status: "completed", ...(summary ? { summary } : {}) };
+    }
     case "failed":
-      return { status: "failed", ...(update.error ? { error: update.error } : {}) };
+      return { id, status: "failed", ...(update.error ? { error: update.error } : {}) };
     default:
       return null;
   }

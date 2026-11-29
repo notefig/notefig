@@ -559,6 +559,7 @@ i18n
           agentSignedInRetry: "I've signed in — retry",
           agentWorking: "Working…",
           agentCompacting: "Compacting…",
+          agentCompacted: "Conversation compacted",
           agentCompactFailed: "Couldn't compact the conversation",
           agentCompactFailedWith: "Couldn't compact the conversation: {{error}}",
           agentCompact: "Compact",

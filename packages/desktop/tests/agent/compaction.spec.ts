@@ -65,8 +65,13 @@ test("a full context offers to compact, and compacting shows only while it runs"
   await expect(chip(page)).toHaveText("4k / 200k");
   await expect(chip(page)).toHaveClass(/text-muted-foreground/);
   await expect(compactButton(page)).toHaveCount(0);
-  // No bubble and no leftover text for the compaction's own turn.
+  // No bubble and no leftover text for the compaction's own turn: just
+  // the line where it finished, which opens its summary.
   await expect(page.getByText("Compact the conversation")).toHaveCount(0);
+  const divider = page.locator("[data-compaction]");
+  await expect(divider).toHaveCount(1);
+  await divider.getByText("Conversation compacted").click();
+  await expect(divider.getByText("The conversation so far, summarized.")).toBeVisible();
 
   // The "@" menu offers it as its own directive, not as a skill.
   const menu = page.getByRole("listbox");
@@ -81,6 +86,12 @@ test("a full context offers to compact, and compacting shows only while it runs"
   await expect(compacting(page)).toBeVisible();
   await expect(compacting(page)).toHaveCount(0, { timeout: 10_000 });
   await settled(page, 3);
+  await expect(divider).toHaveCount(2);
+
+  // Gone after a reload: the line is the live session's, never stored.
+  await page.reload();
+  await expect(composer(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-compaction]")).toHaveCount(0);
 });
 
 test("a widget's compact prompt shows the compaction on its status row", async ({

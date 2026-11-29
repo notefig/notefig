@@ -143,6 +143,15 @@ export const DEVIN_CLIENT_META = { "cognition.ai/subagentSupport": true };
 
 const DEVIN_COMPACTION_METHOD = "_cognition.ai/compaction";
 
+/** Devin's summary as the user reads it: what its `<summary>` tags hold,
+ *  without the note on where it saved the full history. */
+function devinSummary(raw: unknown): { summary?: string } {
+  if (typeof raw !== "string") return {};
+  const tagged = /<summary>([\s\S]*?)<\/summary>/i.exec(raw)?.[1];
+  const summary = (tagged ?? raw).trim();
+  return summary ? { summary } : {};
+}
+
 export function devinCompactionOf(
   method: string,
   params: Record<string, unknown>,
@@ -152,7 +161,7 @@ export function devinCompactionOf(
     case "started":
       return { status: "in_progress" };
     case "completed":
-      return { status: "completed" };
+      return { status: "completed", ...devinSummary(params.summary) };
     case "cancelled":
     case "canceled":
       return { status: "cancelled" };

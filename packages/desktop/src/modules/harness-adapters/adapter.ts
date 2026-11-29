@@ -194,11 +194,18 @@ export interface CatalogProbeIo {
  * `compaction_update` (Claude, OpenCode), or a vendor notification its
  * adapter reads (`HarnessAdapter.compaction`).
  */
-export type CompactionSignal =
+export type CompactionSignal = {
+  /** The harness's id for the compaction, when it gives one: a later
+   *  signal with the same id patches it (ACP's `compactionId`). */
+  id?: string;
+} & (
   | { status: "in_progress" }
-  | { status: "completed" }
+  /** `summary`: what the agent keeps of the conversation, as shown to the
+   *  user, when the harness says. */
+  | { status: "completed"; summary?: string }
   | { status: "cancelled" }
-  | { status: "failed"; error?: string };
+  | { status: "failed"; error?: string }
+);
 
 /** How a harness compacts its context. */
 export interface HarnessCompaction {

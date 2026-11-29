@@ -2948,6 +2948,8 @@ describe("context compaction", () => {
       seenDuring.push(compaction(taskId));
       a.update(params.sessionId, compactionUpdate("in_progress"));
       a.update(params.sessionId, compactionUpdate("completed", { summary: [{ type: "text", text: "s" }] }));
+      // Claude re-sends its terminal update with token counts: a patch.
+      a.update(params.sessionId, compactionUpdate("completed", { _meta: { contextCompaction: { postTokens: 1 } } }));
       return { stopReason: "end_turn" };
     };
     const task = new TaskManager(deps, "/ws").createTask(claudeCode);
@@ -2967,8 +2969,12 @@ describe("context compaction", () => {
       { type: "text", text: "" },
       { type: "text", text: "/compact" },
     ]);
-    // Session state, never a transcript entry.
+    // Session state, never an entry of its own: what is left is the line
+    // where it finished, with its summary.
     expect(entriesFor(taskId).some((e) => e.type === "unknown")).toBe(false);
+    expect(entriesFor(taskId).filter((e) => e.type === "compaction")).toMatchObject([
+      { turnId, text: "s" },
+    ]);
   });
 
   it("belongs a compaction the harness runs mid-turn to that turn", async () => {
@@ -3012,6 +3018,8 @@ describe("context compaction", () => {
       turnId,
       error: "Nothing to compact yet",
     });
+    // Nothing was compacted: no line in the transcript.
+    expect(entriesFor(task.taskId).some((e) => e.type === "compaction")).toBe(false);
     await runPrompt(task, "next");
     expect(compaction(task.taskId)).toBeUndefined();
   });
@@ -3050,8 +3058,16 @@ describe("context compaction", () => {
       expect(prompted).toHaveLength(1);
       expect(store.turns.get(next.turnId)?.status).toBe("queued");
 
-      agent.notify("_cognition.ai/compaction", { status: "completed", summary: "s" });
+      agent.notify("_cognition.ai/compaction", {
+        status: "completed",
+        summary: "History saved at /tmp/h.md.\nSummary:\n<summary>\nThe user said hi.\n</summary>",
+      });
       await next.completed;
+      // Its line lands after its turn, on that turn, with what the summary
+      // tags hold.
+      expect(entriesFor(task.taskId).filter((e) => e.type === "compaction")).toMatchObject([
+        { turnId: compact.turnId, text: "The user said hi." },
+      ]);
       expect(prompted).toEqual(["/compact", "what next?"]);
       expect(compaction(task.taskId)).toBeUndefined();
     });

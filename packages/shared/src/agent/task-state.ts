@@ -180,6 +180,9 @@ export type AgentEntryType =
   | "thought"
   | "tool_call"
   | "plan"
+  /** A compaction finished here: the agent holds what came before only as
+   *  its summary (`text`). Live only, like every entry; never replayed. */
+  | "compaction"
   | "unknown";
 
 /**
@@ -196,7 +199,8 @@ export type AgentEntry = {
   taskId: string;
   turnId: string;
   type: AgentEntryType;
-  /** user / assistant / thought text runs; unknown: the update's sessionUpdate kind */
+  /** user / assistant / thought text runs; compaction: its summary, if
+   *  the harness sent one; unknown: the update's sessionUpdate kind */
   text?: string;
   /** tool_call: the ACP toolCallId this row coalesces */
   toolCallId?: string;
