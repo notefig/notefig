@@ -5,7 +5,7 @@
  * `usage` (in memory, gone after a relaunch).
  */
 import type { ReactNode, RefObject } from "react";
-import { FoldVertical } from "lucide-react";
+import { IconChevronsNarrowClose } from "@pierre/icons";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "@notefig/ui/popover";
 import { cn } from "@notefig/ui/utils";
@@ -74,7 +74,7 @@ export function SessionUsageChip({
               className={cn("flex size-4 items-center justify-center rounded hover:bg-accent", tone)}
               data-testid="session-compact"
             >
-              <FoldVertical className="size-2.5" />
+              <IconChevronsNarrowClose className="size-2.5" aria-hidden />
             </button>
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-[16rem] p-2 text-[0.6875rem]">
