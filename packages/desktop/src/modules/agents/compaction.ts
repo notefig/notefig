@@ -16,12 +16,14 @@ import type { CompactionSignal } from "@/modules/harness-adapters";
 /** How full the context gets before the session offers to compact. */
 export const COMPACT_SUGGESTED_AT = 0.7;
 
-/** Whether a prompt's commands run `command`, a harness's compaction. */
+/** Whether a prompt's commands run `command`, a harness's compaction.
+ *  Only the first one runs as a command (`placeCommands`); any further one
+ *  is only asked for in words, and compacts nothing. */
 export function runsCompact(
   command: string | undefined,
   commands: readonly PromptCommand[] = [],
 ): boolean {
-  return !!command && commands.some(({ name }) => name === command);
+  return !!command && commands[0]?.name === command;
 }
 
 /** What an ACP `compaction_update` says, or null for a status this client
