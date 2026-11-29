@@ -815,7 +815,7 @@ export class AgentTask {
     options?: { closeFirst?: boolean },
   ): Promise<void> {
     if (!this.client) throw new Error("ACP client not connected");
-    const stage = this.store.replayStage();
+    const stage: ReplayStage = this.store.replayStage();
     const turnId = newTurnId();
     const replayTurn: AgentTurn = {
       turnId,
