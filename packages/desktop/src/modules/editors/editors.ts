@@ -31,14 +31,24 @@ export type EditorType = "markdown" | "image" | "release-notes" | "code";
 
 /**
  * Where to move an editor to: a search match (its text, line content and
- * occurrence index), or a widget block by its id (`data-blob-id`).
+ * occurrence index), a widget block by its id (`data-blob-id`), or a
+ * heading by its anchor (a link's `#fragment`, GitHub's slug rules).
  */
-export type EditorTarget = SearchTarget | { blockId: string };
+export type EditorTarget =
+  | SearchTarget
+  | { blockId: string }
+  | { heading: string };
 
 export function isBlockTarget(
   target: EditorTarget,
 ): target is { blockId: string } {
   return "blockId" in target;
+}
+
+export function isHeadingTarget(
+  target: EditorTarget,
+): target is { heading: string } {
+  return "heading" in target;
 }
 
 /** What every live editor instance implements. */

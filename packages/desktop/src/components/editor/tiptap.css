@@ -336,3 +336,8 @@ ul[data-type="taskList"] > li > div p {
     animation: none;
   }
 }
+
+/* Mod held: a click follows the link (editor-store's Mod+click). */
+.ProseMirror[data-mod-held] a[href] {
+  cursor: pointer;
+}

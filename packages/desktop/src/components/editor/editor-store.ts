@@ -46,6 +46,7 @@ import { resolveSearchTarget, type SearchTarget } from "./editor-position";
 import { createMarkdownCodec } from "./markdown-codec";
 import {
   isBlockTarget,
+  isHeadingTarget,
   isMarkdownInstance,
   type EditorInstance,
   type EditorsApi,
@@ -54,6 +55,8 @@ import {
   type MarkdownInstance,
 } from "@/modules/editors";
 import { pageLinkHref } from "./tiptap-link-utils";
+import { findHeadingAnchor } from "./heading-anchors";
+import { markModHeld, modClickedHref } from "./follow-link";
 import type { FileSystemSurface } from "@/adapters/platform-adapter.interface";
 import { getDirectoryPath } from "@/utils/fs";
 import {
@@ -154,6 +157,25 @@ export function whenBlockRendered(
       attributeFilter: ["data-blob-id"],
     });
   });
+}
+
+/**
+ * Move to the heading an anchor names: the caret at its start, the heading
+ * smooth-scrolled to the top of the viewport, as a browser follows a
+ * `#fragment`.
+ */
+function revealHeading(editor: Editor, anchor: string): boolean {
+  const pos = findHeadingAnchor(editor.state.doc, anchor);
+  if (pos === null) return false;
+  editor.commands.setTextSelection(pos + 1);
+  // Focus now, not on Tiptap's next frame: placing the caret on focus
+  // scrolls it into view instantly, which would cancel the smooth scroll.
+  editor.view.focus();
+  const element = editor.view.nodeDOM(pos);
+  if (element instanceof HTMLElement) {
+    element.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  return true;
 }
 
 /** Scroll a block into view and ring it briefly so the eye finds it. */
@@ -309,6 +331,7 @@ function createMarkdownInstance(
   fs: EditorFs,
   prompts: PromptWidgetsApi | undefined,
   dictation: DictationHost | undefined,
+  followLink: ((href: string) => void) | undefined,
 ): MarkdownInstance {
   const workspaceRoot = basePath || getDirectoryPath(filePath);
 
@@ -368,6 +391,19 @@ function createMarkdownInstance(
       handlePaste: createImagePasteHandler(fs, getDirectoryPath(filePath)),
 
       handleDOMEvents: {
+        // Mod held over a document that follows links: a pointer on them.
+        mousemove: (view, event) => {
+          if (followLink) markModHeld(view.dom, event);
+          return false;
+        },
+        keydown: (view, event) => {
+          if (followLink) markModHeld(view.dom, event);
+          return false;
+        },
+        keyup: (view, event) => {
+          if (followLink) markModHeld(view.dom, event);
+          return false;
+        },
         // Layout re-parenting can silently drop DOM focus to <body> while
         // ProseMirror still believes it is focused. Clicking then focuses
         // the editor, and PM's on-focus selection restore clobbers the
@@ -375,6 +411,12 @@ function createMarkdownInstance(
         // the state selection to the clicked position first makes that
         // restore land where the user clicked.
         mousedown: (view, event) => {
+          // A Mod+click on a link follows it (on click, below); ProseMirror
+          // must not see the press, or it selects the whole block.
+          if (followLink && modClickedHref(event) !== null) {
+            event.preventDefault();
+            return true;
+          }
           if (view.hasFocus() || event.button !== 0 || event.shiftKey) {
             return false;
           }
@@ -393,14 +435,16 @@ function createMarkdownInstance(
 
         // openOnClick: false prevents Tiptap from opening links, but the
         // browser still navigates when clicking a rendered <a href>. Block
-        // native navigation — the bubble menu's Open button is the only
-        // way to follow a link.
+        // native navigation — links are followed by Mod+click (here) or
+        // the bubble menu's Open button, never by the browser.
         click: (_view, event) => {
           const target = event.target as HTMLElement;
-          if (target.closest("a[href]")) {
-            event.preventDefault();
-          }
-          return false;
+          if (!target.closest("a[href]")) return false;
+          event.preventDefault();
+          const href = followLink && modClickedHref(event);
+          if (!href) return false;
+          followLink(href);
+          return true;
         },
       },
     },
@@ -441,6 +485,9 @@ function createMarkdownInstance(
         const pos = findWidgetPos(this.editor.state.doc, target.blockId);
         if (pos !== null) revealWidget(this.editor.view, pos);
         return true;
+      }
+      if (isHeadingTarget(target)) {
+        return revealHeading(this.editor, target.heading);
       }
       try {
         const { from, to } = resolveSearchTarget(this.editor.state.doc, target);
@@ -503,7 +550,9 @@ function createContainerInstance(
     async goTo(target: EditorTarget): Promise<boolean> {
       // Read-only code viewers can reveal matches; the other container
       // tabs (image, release notes) have no searchable surface.
-      if (type !== "code" || isBlockTarget(target)) return false;
+      if (type !== "code" || isBlockTarget(target) || isHeadingTarget(target)) {
+        return false;
+      }
       return codeViewerDelegates.get(filePath)?.revealMatch(target) ?? false;
     },
     selectedText(): string | undefined {
@@ -525,6 +574,9 @@ interface MarkdownConfig {
   prompts?: PromptWidgetsApi;
   /** `core.dictation`, when the root has it. */
   dictation?: DictationHost;
+  /** Follows a link the user Mod+clicks. Editors built without it leave
+   *  Mod+click to ProseMirror. */
+  followLink?: (href: string) => void;
 }
 
 interface ImageConfig {
@@ -591,6 +643,7 @@ export function getOrCreateEditor(
         fs,
         config.prompts,
         config.dictation,
+        config.followLink,
       );
       break;
     case "image":

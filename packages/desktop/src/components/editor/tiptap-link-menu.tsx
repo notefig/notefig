@@ -2,11 +2,9 @@ import { BubbleMenu } from "@tiptap/react/menus";
 import { useEditorState } from "@tiptap/react";
 import { ExternalLink, FileText, Link, Unlink } from "lucide-react";
 import type { Editor } from "@tiptap/core";
-import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
-import { getDirectoryPath } from "@/utils/fs";
 import { useCore } from "@notefig/core/react";
-import { isExternalUrl, buildInternalCandidates } from "./tiptap-link-utils";
+import { followLinkAndReport, linkKind } from "./follow-link";
 import { isActiveIn } from "./active-formats";
 
 const preventFocusLoss = (e: React.MouseEvent) => e.preventDefault();
@@ -31,7 +29,7 @@ export function LinkBubbleMenu({
   filePath,
 }: LinkBubbleMenuProps) {
   const { t } = useTranslation();
-  const { tabs, platform } = useCore();
+  const { tabs, editors, platform } = useCore();
   // Subscribe to editor state — a plain getAttributes() read at render time
   // goes stale because nothing re-renders this component on selection change.
   const href = useEditorState({
@@ -39,34 +37,16 @@ export function LinkBubbleMenu({
     selector: ({ editor }) =>
       (editor.getAttributes("link").href as string) || "",
   });
-  const isExternal = isExternalUrl(href);
-
-  const handleOpen = async () => {
-    if (!href) return;
-
-    if (isExternal) {
-      platform.ui.openExternal(href);
-      return;
-    }
-
-    const fileDir = getDirectoryPath(filePath);
-    const candidates = buildInternalCandidates(href, { fileDir, basePath });
-
-    const results = await platform.fs.exists(candidates);
-    const target = candidates.find((candidate) =>
-      results.some(
-        (r) => r.path === candidate && r.exists && r.type !== "directory",
-      ),
-    );
-
-    if (!target) {
-      toast.error(t("linkFileNotFound", { href }));
-      return;
-    }
-    if (!tabs.open(target, { intent: "new-tab" })) {
-      toast.error(t("linkCannotOpenInEditor", { href }));
-    }
-  };
+  const kind = linkKind(href);
+  // A heading link shows its "#anchor" alone: the text already says it.
+  const OpenIcon = { external: ExternalLink, heading: null, file: FileText }[
+    kind
+  ];
+  const openTitle = {
+    external: t("openInBrowser", { href }),
+    heading: t("goToHeading"),
+    file: t("openInNewTab"),
+  }[kind];
 
   return (
     <BubbleMenu
@@ -76,17 +56,19 @@ export function LinkBubbleMenu({
       <div className="flex items-center gap-0.5 rounded-md border bg-background p-1 shadow-md">
         <button
           className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-          onClick={handleOpen}
+          onClick={() =>
+            void followLinkAndReport(
+              { fs: platform.fs, ui: platform.ui, tabs, editors },
+              href,
+              { filePath, basePath },
+            )
+          }
           onMouseDown={preventFocusLoss}
-          title={isExternal ? t("openInBrowser", { href }) : t("openInNewTab")}
+          title={openTitle}
         >
           {/* Show the full href: stripping the scheme would disguise an
               external "https://notes.md" as an internal-looking filename. */}
-          {isExternal ? (
-            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <FileText className="h-3.5 w-3.5 shrink-0" />
-          )}
+          {OpenIcon && <OpenIcon className="h-3.5 w-3.5 shrink-0" />}
           <span className="max-w-[10rem] truncate">{href}</span>
         </button>
         <button
