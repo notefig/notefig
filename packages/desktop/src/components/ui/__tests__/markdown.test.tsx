@@ -6,6 +6,7 @@ import { CoreProvider } from "@notefig/core/react";
 import { Markdown } from "@/components/ui/markdown";
 import type { IPlatformAdapter } from "@/adapters/platform-adapter.interface";
 import { createTestCore } from "@/testing/test-core";
+import "@/utils/intl";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -63,6 +64,25 @@ describe("Markdown", () => {
     await renderResolved('<img src=x onerror="boom()"> hi');
     expect(container!.querySelector("img")).toBeNull();
     expect(container!.textContent).toContain("<img");
+  });
+
+  it("gives each plain code block a copy button that copies its code", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await renderResolved(
+      "Run:\n\n```sh\nnpm ci\nnpm test\n```\n\nthen\n\n    indented one\n\nand `inline` code.",
+    );
+    const buttons = container!.querySelectorAll<HTMLButtonElement>('button[aria-label="Copy code"]');
+    expect(buttons).toHaveLength(2);
+    await act(async () => buttons[0].click());
+    expect(writeText).toHaveBeenCalledWith("npm ci\nnpm test");
+    await act(async () => buttons[1].click());
+    expect(writeText).toHaveBeenLastCalledWith("indented one");
+  });
+
+  it("leaves a drawn fence, a diagram, without a copy button", async () => {
+    await renderResolved("```mermaid\ngraph TD; A-->B\n```");
+    expect(container!.querySelector('button[aria-label="Copy code"]')).toBeNull();
   });
 
   it("linkifies bare URLs", async () => {

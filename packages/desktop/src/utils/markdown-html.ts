@@ -10,11 +10,31 @@ import { drawnMermaidFences } from "@notefig/widgets/mermaid-block/markdown";
 import { isDiffInfo } from "@notefig/widgets/diff-block/syntax";
 import { isMermaidInfo } from "@notefig/widgets/mermaid-block/syntax";
 
+/** Marks a plain code block in rendered output: the box the `Markdown`
+ *  component puts its copy button in. */
+export const CODE_BLOCK_ATTRIBUTE = "data-code-block";
+
+/** Each plain code block, fenced or indented, comes out in a box of its
+ *  own. A drawn fence (a diff, a diagram) has its own chrome and stays as
+ *  it is. */
+function copyableCodeBlocks(md: MarkdownIt): void {
+  for (const rule of ["fence", "code_block"] as const) {
+    const render = md.renderer.rules[rule]!;
+    md.renderer.rules[rule] = (tokens, idx, options, env, self) => {
+      const html = render(tokens, idx, options, env, self);
+      return html.startsWith("<pre")
+        ? `<div ${CODE_BLOCK_ATTRIBUTE} class="group/code relative">${html}</div>\n`
+        : html;
+    };
+  }
+}
+
 // html: false keeps raw HTML in model output escaped (rendered as text), so
 // no sanitizer pass is needed; breaks matches the chat's old pre-wrap feel
 // where a single newline was a visible line break. A diff fence, and a
-// mermaid one, comes out as the element that draws it.
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(drawnDiffFences).use(drawnMermaidFences);
+// mermaid one, comes out as the element that draws it; any other code
+// block comes out boxed for its copy button.
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(drawnDiffFences).use(drawnMermaidFences).use(copyableCodeBlocks);
 
 // linkify-it with fuzzyLink enabled treats local file references such as
 // "2026-10-23.md" as .md (Moldova) domains and turns them into external

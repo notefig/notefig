@@ -585,6 +585,7 @@ i18n
           agentQueue: "Queue (⏎)",
           agentStop: "Stop",
           copyMessage: "Copy message",
+          copyCode: "Copy code",
           copied: "Copied",
           agentTerminal: "Terminal {{id}}",
           agentContentOfType: "{{type}} content",
