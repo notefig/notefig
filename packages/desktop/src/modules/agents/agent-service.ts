@@ -87,7 +87,7 @@ import { createMockAgentTransport, createMockMcpEndpoint } from "./mock-harness"
 import { MOCK_HARNESS_OFFERED, talksToMock } from "./mock-mode";
 import type { HarnessesApi } from "./harnesses";
 import { splitLeadingQuote, type AgentsApi } from "./agents";
-import { acpCompactionSignal, runsCompact } from "./compaction";
+import { acpCompactionSignal, commandsToRun } from "./compaction";
 
 /** KV namespace for agent state (sessionId per task, workspace trust flag). */
 const AGENT_KV_NAMESPACE = "agent";
@@ -1252,7 +1252,7 @@ export class AgentTask {
    *  then its text and parts, with its commands where the harness runs
    *  them. Null when its turn was stopped meanwhile. */
   private async promptBlocks(
-    { turnId, text, contextParts, commands, config }: QueuedPrompt,
+    { turnId, text, contextParts, config, ...asked }: QueuedPrompt,
     client: NotefigAcpClient,
   ): Promise<ContentBlock[] | null> {
     await this.switchSettings(config);
@@ -1264,7 +1264,7 @@ export class AgentTask {
         contextParts,
         capabilities: { embeddedContext: client.embeddedContextCapability },
       }),
-      commands,
+      commandsToRun(this.adapter.compaction?.command, asked),
     );
   }
 
@@ -1454,7 +1454,7 @@ export class AgentTask {
   /** A turn starting: a failed compaction is told until the next prompt,
    *  and one this prompt asks for shows from the moment it is sent. */
   private startTurnCompaction(queued: QueuedPrompt): void {
-    const asks = runsCompact(this.adapter.compaction?.command, queued.commands);
+    const asks = queued.compact === true && !!this.adapter.compaction;
     this.writeCompaction(asks ? { status: "compacting", turnId: queued.turnId } : undefined);
   }
 

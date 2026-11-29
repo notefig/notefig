@@ -562,6 +562,7 @@ i18n
           agentCompactFailed: "Couldn't compact the conversation",
           agentCompactFailedWith: "Couldn't compact the conversation: {{error}}",
           agentCompact: "Compact",
+          agentCompactDirective: "Summarize the conversation so far to free context",
           agentCompactHint: "The context is {{percent}}% full. Compacting summarizes the conversation so far to free it.",
           agentTurnFailed: "Turn failed:",
           agentThinking: "Thinking…",

@@ -30,14 +30,11 @@ export interface DirectiveContext {
 }
 
 /** What directives ask a prompt to be sent with. */
-export type DirectiveExtras = Pick<PromptExtras, "commands" | "config">;
+export type DirectiveExtras = Pick<PromptExtras, "commands" | "config" | "compact">;
 
 /** A namespace as registered: a suggestion source given its context, and
  *  what its values do to a prompt. */
 export interface DirectiveNamespace extends Pick<DirectiveSource, "name"> {
-  /** A prompt that starts with `/<value>` names this value too, as a
-   *  harness's own slash command reads (`/compact`). */
-  slash?: boolean;
   /** What can be picked now, read from live rows. */
   candidates(ctx: DirectiveContext): DirectiveCandidate[];
   /** What a prompt is sent with for this namespace's values, in order. */
@@ -76,29 +73,13 @@ function stripDirectives(text: string, isDirective: (token: string) => boolean) 
   return { stripped: stripped.trim(), tokens };
 }
 
-/** A prompt's leading `/<value>`, when a slash namespace offers that
- *  value: as its directive token, and the text after it. */
-function leadingSlash(
-  text: string,
-  offered: DirectiveSource[],
-  namespaces: Map<string, DirectiveNamespace>,
-): { token: string; rest: string } | null {
-  const match = /^\s*\/(\S+)(?:\s+|$)/.exec(text);
-  if (!match) return null;
-  for (const source of offered) {
-    if (!namespaces.get(source.name)?.slash) continue;
-    const token = `${source.name}:${match[1]}`;
-    if (findDirective([source], token)) return { token, rest: text.slice(match[0].length) };
-  }
-  return null;
-}
-
 /** Every namespace's extras as one: lists concatenated, in order. */
 function mergeExtras(all: DirectiveExtras[]): DirectiveExtras {
   const merged: DirectiveExtras = {};
-  for (const { commands, config } of all) {
+  for (const { commands, config, compact } of all) {
     if (commands) merged.commands = [...(merged.commands ?? []), ...commands];
     if (config) merged.config = [...(merged.config ?? []), ...config];
+    if (compact) merged.compact = true;
   }
   return merged;
 }
@@ -121,12 +102,7 @@ export function createDirectives(): DirectivesApi {
     sources,
     resolve(text, ctx) {
       const offered = sources(ctx);
-      const slashed = leadingSlash(text, offered, namespaces);
-      const { stripped, tokens } = stripDirectives(
-        slashed?.rest ?? text,
-        (token) => !!findDirective(offered, token),
-      );
-      if (slashed) tokens.unshift(slashed.token);
+      const { stripped, tokens } = stripDirectives(text, (token) => !!findDirective(offered, token));
       const values = new Map<DirectiveNamespace, string[]>();
       for (const token of tokens) {
         const { source, value } = findDirective(offered, token)!;
@@ -136,7 +112,10 @@ export function createDirectives(): DirectivesApi {
       const extras = mergeExtras(
         [...values].map(([namespace, used]) => namespace.resolve(used, ctx)),
       );
-      return { text: stripped || extras.commands ? stripped : text, extras };
+      // A prompt that was only an action (a command, a compaction) sends
+      // nothing else; one that was only settings keeps its text.
+      const acts = !!extras.commands || !!extras.compact;
+      return { text: stripped || acts ? stripped : text, extras };
     },
   };
 }

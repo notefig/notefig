@@ -33,6 +33,9 @@ export interface PromptExtras {
   contextParts?: PromptContextPart[];
   commands?: PromptCommand[];
   config?: PromptConfigChange[];
+  /** Compact the session's context, with the prompt's text as what the
+   *  summary should keep. Run as the harness's own compaction command. */
+  compact?: boolean;
 }
 
 export interface ComposePromptInput {

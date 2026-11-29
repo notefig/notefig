@@ -2957,7 +2957,7 @@ describe("context compaction", () => {
       clientCapabilities: { session: { compaction: {} } },
     });
 
-    const { turnId, completed } = task.prompt("", { commands: [{ name: "compact" }] });
+    const { turnId, completed } = task.prompt("", { compact: true });
     await completed;
 
     // Compacting from the moment its prompt was sent, gone once done.
@@ -3005,7 +3005,7 @@ describe("context compaction", () => {
     };
     const task = new TaskManager(deps, "/ws").createTask(claudeCode);
     await task.start(() => client);
-    const { turnId, completed } = task.prompt("", { commands: [{ name: "compact" }] });
+    const { turnId, completed } = task.prompt("", { compact: true });
     await completed;
     expect(compaction(task.taskId)).toEqual({
       status: "failed",
@@ -3034,7 +3034,7 @@ describe("context compaction", () => {
       };
       const task = new TaskManager(deps, "/ws").createTask(devin);
       await task.start(() => client);
-      const compact = task.prompt("", { commands: [{ name: "compact" }] });
+      const compact = task.prompt("", { compact: true });
       await compact.completed;
       const next = task.prompt("what next?");
       return { agent, task, prompted, compact, next };

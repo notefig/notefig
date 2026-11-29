@@ -10,20 +10,22 @@ import type {
   AgentTaskRow,
   CompactionUpdate,
   PromptCommand,
+  PromptExtras,
 } from "@notefig/shared/agent";
 import type { CompactionSignal } from "@/modules/harness-adapters";
 
 /** How full the context gets before the session offers to compact. */
 export const COMPACT_SUGGESTED_AT = 0.7;
 
-/** Whether a prompt's commands run `command`, a harness's compaction.
- *  Only the first one runs as a command (`placeCommands`); any further one
- *  is only asked for in words, and compacts nothing. */
-export function runsCompact(
+/** The commands a prompt runs: a compaction it asks for first, as the
+ *  harness's own `command` (the only one a harness runs as a command; any
+ *  further one is asked for in words), then its own. A compaction the
+ *  harness has no command for is dropped. */
+export function commandsToRun(
   command: string | undefined,
-  commands: readonly PromptCommand[] = [],
-): boolean {
-  return !!command && commands[0]?.name === command;
+  { compact, commands = [] }: Pick<PromptExtras, "compact" | "commands">,
+): PromptCommand[] {
+  return compact && command ? [{ name: command }, ...commands] : commands;
 }
 
 /** What an ACP `compaction_update` says, or null for a status this client

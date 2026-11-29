@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { AgentTaskRow, SessionConfigSelect } from "@notefig/shared/agent";
 import type { HarnessCatalog } from "@/modules/harness-adapters";
-import { settingNamespace, skillNamespace } from "../agent-directives";
+import { contextNamespace, settingNamespace, skillNamespace } from "../agent-directives";
 
 const models = (...values: string[]): SessionConfigSelect => ({
   id: "model",
@@ -20,6 +20,7 @@ function sources(row?: Partial<AgentTaskRow>, catalog?: HarnessCatalog) {
         get: (id: string) => (id === "claude-code" && catalog ? { id, createdAt: 0, catalog } : undefined),
       },
     },
+    adapters: { compactCommand: (id: string) => (id === "claude-code" ? "compact" : null) },
   } as never;
 }
 
@@ -45,6 +46,16 @@ describe("the agents' directives", () => {
     expect(skillNamespace(own).candidates(none)).toEqual([
       { value: "init", label: "init", description: "Set up" },
     ]);
+  });
+
+  it("offers compaction as its own directive, not a skill, where the session compacts", () => {
+    const own = sources({ commands: [{ name: "review", description: "" }, { name: "compact", description: "" }] });
+    expect(skillNamespace(own).candidates(live).map((c) => c.value)).toEqual(["review"]);
+    expect(contextNamespace(own).candidates(live).map((c) => c.value)).toEqual(["compact"]);
+    expect(contextNamespace(own).resolve(["compact"], live)).toEqual({ compact: true });
+    // A session that doesn't offer the command, or a harness with none.
+    expect(contextNamespace(sources({ commands: [] })).candidates(live)).toEqual([]);
+    expect(contextNamespace(own).candidates({ ...live, harnessId: "gemini-cli" })).toEqual([]);
   });
 
   it("lists models by name alone, without their descriptions", () => {

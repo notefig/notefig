@@ -1,7 +1,7 @@
 /**
  * Context compaction: a context past 70% colors the composer's context chip
- * and offers to compact beside it; compacting — from that button, from
- * `/compact` in the chat, from `@skill:compact` in a document's widget —
+ * and offers to compact beside it; compacting — from that button, or from
+ * the `@context:compact` directive in the chat or a document's widget —
  * shows as a "Compacting…" shimmer that is gone once the harness reports
  * the compaction done. The mock compacts the way Claude does (ACP
  * `compaction_update`s, then a smaller context).
@@ -15,7 +15,6 @@ import {
   composer,
   openDocument,
   sendAndSettle,
-  sendPrompt,
   sendWidgetPrompt,
   startMockSession,
   summonWidget,
@@ -69,9 +68,16 @@ test("a full context offers to compact, and compacting shows only while it runs"
   // No bubble and no leftover text for the compaction's own turn.
   await expect(page.getByText("Compact the conversation")).toHaveCount(0);
 
-  // `/compact` typed in the chat is the same command.
+  // The "@" menu offers it as its own directive, not as a skill.
+  const menu = page.getByRole("listbox");
   await composer(page).click();
-  await sendPrompt(page, "/compact");
+  await page.keyboard.type("@skill:");
+  await expect(menu.getByRole("option").first()).toBeVisible();
+  await expect(menu.getByRole("option", { name: /compact/ })).toHaveCount(0);
+  for (let i = 0; i < "@skill:".length; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.type("@context:");
+  await menu.getByRole("option", { name: /compact/ }).click();
+  await page.keyboard.press("Enter");
   await expect(compacting(page)).toBeVisible();
   await expect(compacting(page)).toHaveCount(0, { timeout: 10_000 });
   await settled(page, 3);
@@ -88,7 +94,7 @@ test("a widget's compact prompt shows the compaction on its status row", async (
     "# Notes\n\nSome text.\n",
   );
   const widget = await summonWidget(page, editor);
-  await sendWidgetPrompt(page, widget, "@skill:compact ");
+  await sendWidgetPrompt(page, widget, "@context:compact ");
 
   await expect(widget.getByText("Compacting…")).toBeVisible({ timeout: 15_000 });
   await expect(widget.getByText("Compacting…")).toHaveCount(0, { timeout: 10_000 });

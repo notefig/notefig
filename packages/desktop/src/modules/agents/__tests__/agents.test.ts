@@ -153,7 +153,7 @@ describe("agents facade (Stage 1)", () => {
     await handle.promptFromWidget(
       "keep the API notes",
       { workspacePath: "/ws", path: "notes.md", pos: 1, isDocEmpty: false },
-      { commands: [{ name: "compact" }] },
+      { compact: true },
     ).completed;
 
     expect(prompts).toEqual([

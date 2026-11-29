@@ -21,7 +21,6 @@ import { encodeWidgetContextUri } from "@notefig/agent";
 import type { KvApi } from "@/modules/kv";
 import { workspaceKey } from "@/utils/path";
 import { talksToMock } from "./mock-mode";
-import { runsCompact } from "./compaction";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -296,12 +295,9 @@ export function createAgents({
       widget: Parameters<AgentTaskHandle["promptFromWidget"]>[1],
       { contextParts: extraContextParts = [], ...directives }: PromptExtras,
     ): PromptHandle => {
-      // A compaction is the session's, not the document's: it goes as the
-      // harness's command alone (its text, its instructions), with no
-      // widget context to summarize around.
-      if (runsCompact(compactCommandOf() ?? undefined, directives.commands)) {
-        return promptImpl(text, directives);
-      }
+      // A compaction is the session's, not the document's: its text is
+      // what the summary should keep, with no widget context around it.
+      if (directives.compact) return promptImpl(text, directives);
       if (widget.isDocEmpty) {
         // The one deliberately-embedded exception: the agent can't
         // discover "this doc is empty" by reading a resource it doesn't
@@ -356,7 +352,7 @@ export function createAgents({
       compact() {
         const command = compactCommandOf();
         if (!command) return { error: "this harness can't compact" };
-        return promptImpl("", { commands: [{ name: command }] });
+        return promptImpl("", { compact: true });
       },
       removeQueuedPrompt(turnId) {
         runtime.removeQueuedPrompt(taskId, turnId);
