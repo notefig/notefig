@@ -60,6 +60,20 @@ describe("directives", () => {
     expect(api.resolve("@skill:review", ctx).text).toBe("");
   });
 
+  it("sends a prompt that was only a compaction with no text", () => {
+    const api = directives();
+    api.register({
+      name: "context",
+      candidates: () => [{ value: "compact", label: "compact" }],
+      resolve: () => ({ compact: true }),
+    });
+    expect(api.resolve("@context:compact", ctx)).toEqual({ text: "", extras: { compact: true } });
+    expect(api.resolve("@context:compact keep the API notes", ctx)).toEqual({
+      text: "keep the API notes",
+      extras: { compact: true },
+    });
+  });
+
   it("hands the suggestion each namespace as a source bound to its context, and forgets one unregistered", () => {
     const api = createDirectives();
     const candidates = vi.fn(() => [{ value: "high", label: "High" }]);

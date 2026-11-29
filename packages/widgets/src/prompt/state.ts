@@ -30,6 +30,16 @@ export type BlobPhase =
   | "done"
   | "error";
 
+/** Whether the bound round's session is compacting for it: the compaction
+ *  its prompt asked for, or one the harness ran during its turn. */
+export function compactsRound(
+  task: Pick<AgentTaskRow, "compaction"> | undefined,
+  turnId: string | null | undefined,
+): boolean {
+  const compaction = task?.compaction;
+  return !!turnId && compaction?.status === "compacting" && compaction.turnId === turnId;
+}
+
 /**
  * The transient status line while running: the latest tool call still in
  * flight, labeled by its title (adapters send human titles; MCP prefixes are

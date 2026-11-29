@@ -2927,3 +2927,156 @@ describe("session naming (MET-284)", () => {
     });
   });
 });
+
+describe("context compaction", () => {
+  const compactionUpdate = (status: string, extra: Record<string, unknown> = {}) => ({
+    sessionUpdate: "compaction_update",
+    compactionId: "cmp_1",
+    status,
+    ...extra,
+  });
+  const compaction = (taskId: string) => store.tasks.get(taskId)?.compaction;
+
+  it("takes ACP's compaction updates and shows a compaction only while it runs", async () => {
+    const [client, agentSide] = createLoopbackPair();
+    const agent = new FakeAgent(agentSide);
+    const seenDuring: unknown[] = [];
+    let blocks: unknown;
+    let taskId = "";
+    agent.onPrompt = async (params, a) => {
+      blocks = params.prompt;
+      seenDuring.push(compaction(taskId));
+      a.update(params.sessionId, compactionUpdate("in_progress"));
+      a.update(params.sessionId, compactionUpdate("completed", { summary: [{ type: "text", text: "s" }] }));
+      // Claude re-sends its terminal update with token counts: a patch.
+      a.update(params.sessionId, compactionUpdate("completed", { _meta: { contextCompaction: { postTokens: 1 } } }));
+      return { stopReason: "end_turn" };
+    };
+    const task = new TaskManager(deps, "/ws").createTask(claudeCode);
+    taskId = task.taskId;
+    await task.start(() => client);
+    expect(agent.initializeParams).toMatchObject({
+      clientCapabilities: { session: { compaction: {} } },
+    });
+
+    const { turnId, completed } = task.prompt("", { compact: true });
+    await completed;
+
+    // Compacting from the moment its prompt was sent, gone once done.
+    expect(seenDuring).toEqual([{ status: "compacting", turnId }]);
+    expect(compaction(taskId)).toBeUndefined();
+    expect(blocks).toEqual([
+      { type: "text", text: "" },
+      { type: "text", text: "/compact" },
+    ]);
+    // Session state, never an entry of its own: what is left is the line
+    // where it finished, with its summary.
+    expect(entriesFor(taskId).some((e) => e.type === "unknown")).toBe(false);
+    expect(entriesFor(taskId).filter((e) => e.type === "compaction")).toMatchObject([
+      { turnId, text: "s" },
+    ]);
+  });
+
+  it("belongs a compaction the harness runs mid-turn to that turn", async () => {
+    const [client, agentSide] = createLoopbackPair();
+    const agent = new FakeAgent(agentSide);
+    let release!: () => void;
+    agent.onPrompt = async (params, a) => {
+      a.update(params.sessionId, compactionUpdate("in_progress"));
+      await new Promise<void>((resolve) => (release = resolve));
+      return { stopReason: "end_turn" };
+    };
+    const task = new TaskManager(deps, "/ws").createTask(claudeCode);
+    await task.start(() => client);
+    const { turnId, completed } = task.prompt("a long job");
+    await vi.waitFor(() =>
+      expect(compaction(task.taskId)).toEqual({ status: "compacting", turnId }),
+    );
+    release();
+    await completed;
+    // Nothing reported its end, and its turn is over: nothing is compacting.
+    expect(compaction(task.taskId)).toBeUndefined();
+  });
+
+  it("tells a failed compaction until the next prompt", async () => {
+    const [client, agentSide] = createLoopbackPair();
+    const agent = new FakeAgent(agentSide);
+    let prompts = 0;
+    agent.onPrompt = async (params, a) => {
+      if (prompts++ === 0) {
+        a.update(params.sessionId, compactionUpdate("in_progress"));
+        a.update(params.sessionId, compactionUpdate("failed", { error: "Nothing to compact yet" }));
+      }
+      return { stopReason: "end_turn" };
+    };
+    const task = new TaskManager(deps, "/ws").createTask(claudeCode);
+    await task.start(() => client);
+    const { turnId, completed } = task.prompt("", { compact: true });
+    await completed;
+    expect(compaction(task.taskId)).toEqual({
+      status: "failed",
+      turnId,
+      error: "Nothing to compact yet",
+    });
+    // Nothing was compacted: no line in the transcript.
+    expect(entriesFor(task.taskId).some((e) => e.type === "compaction")).toBe(false);
+    await runPrompt(task, "next");
+    expect(compaction(task.taskId)).toBeUndefined();
+  });
+
+  describe("a compaction that outlives its turn (Devin)", () => {
+    const devin = BUILT_IN_HARNESSES.find((h) => h.id === "devin")!;
+
+    async function compactOnDevin() {
+      const [client, agentSide] = createLoopbackPair();
+      const agent = new FakeAgent(agentSide);
+      const prompted: string[] = [];
+      agent.onPrompt = async (params, a) => {
+        const text = lastPromptText(params);
+        prompted.push(text);
+        // Devin answers `/compact` at once, then compacts on its own.
+        if (text.startsWith("/compact")) {
+          a.notify("_cognition.ai/compaction", { status: "started", sessionId: params.sessionId });
+        }
+        return { stopReason: "end_turn" };
+      };
+      const task = new TaskManager(deps, "/ws").createTask(devin);
+      await task.start(() => client);
+      const compact = task.prompt("", { compact: true });
+      await compact.completed;
+      const next = task.prompt("what next?");
+      return { agent, task, prompted, compact, next };
+    }
+
+    it("holds the prompts behind it until it reports its end", async () => {
+      const { agent, task, prompted, compact, next } = await compactOnDevin();
+
+      expect(compaction(task.taskId)).toEqual({ status: "compacting", turnId: compact.turnId });
+      // Still busy: a prompt sent now would cancel the compaction.
+      expect(store.tasks.get(task.taskId)?.status).toBe("running");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(prompted).toHaveLength(1);
+      expect(store.turns.get(next.turnId)?.status).toBe("queued");
+
+      agent.notify("_cognition.ai/compaction", {
+        status: "completed",
+        summary: "History saved at /tmp/h.md.\nSummary:\n<summary>\nThe user said hi.\n</summary>",
+      });
+      await next.completed;
+      // Its line lands after its turn, on that turn, with what the summary
+      // tags hold.
+      expect(entriesFor(task.taskId).filter((e) => e.type === "compaction")).toMatchObject([
+        { turnId: compact.turnId, text: "The user said hi." },
+      ]);
+      expect(prompted).toEqual(["/compact", "what next?"]);
+      expect(compaction(task.taskId)).toBeUndefined();
+    });
+
+    it("stops it on cancel, and lets the queue go", async () => {
+      const { task } = await compactOnDevin();
+      await task.cancel();
+      expect(compaction(task.taskId)).toBeUndefined();
+      expect(store.tasks.get(task.taskId)?.status).toBe("cancelled");
+    });
+  });
+});

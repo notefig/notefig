@@ -66,6 +66,7 @@ import {
   type WidgetCapabilities,
 } from "../machine";
 import {
+  compactsRound,
   deriveActiveToolLine,
   deriveLatestAssistantLine,
   deriveQueuePosition,
@@ -292,9 +293,13 @@ function usePromptBlobDisplay({
   task: AgentTaskRow | undefined;
   pendingPermission: boolean;
 }): PromptBlobDisplay {
+  const { t } = useTranslation();
   const running = phase === "running";
+  const compacting = running && compactsRound(task, widget.boundTurnId);
   const rawActiveToolLine = running ? deriveActiveToolLine(sortedEntries) : null;
-  const activeToolLine = useDebouncedActiveToolLine(rawActiveToolLine);
+  const toolLine = useDebouncedActiveToolLine(rawActiveToolLine);
+  // A compaction says so on the status row, and leaves nothing once done.
+  const activeToolLine = compacting ? t("promptBlobCompacting") : toolLine;
   return {
     ...outcomeDisplay(
       widget.outcome,
@@ -302,7 +307,8 @@ function usePromptBlobDisplay({
     ),
     activeToolLine,
     // The live teaser under the status line.
-    assistantTeaser: running ? deriveLatestAssistantLine(sortedEntries) : null,
+    assistantTeaser:
+      running && !compacting ? deriveLatestAssistantLine(sortedEntries) : null,
     queueAhead: queuePosition(phase, taskTurns, widget.boundTurnId),
     changeCounts: usePromptChangeCounts(review, blobId),
     changes: usePromptChangeNavigation(review, blobId, editor, task?.colorSlot),

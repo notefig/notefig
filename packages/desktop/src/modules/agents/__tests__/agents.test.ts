@@ -134,6 +134,40 @@ describe("agents facade (Stage 1)", () => {
     expect(resourceLink?.uri).toContain("pos=42");
   });
 
+  it("task(id).compact() and a widget's compact prompt send the harness's command alone", async () => {
+    const [client, agentSide] = createLoopbackPair();
+    const agent = new FakeAgent(agentSide);
+    const prompts: unknown[] = [];
+    agent.onPrompt = async (params) => {
+      prompts.push(params.prompt);
+      return { stopReason: "end_turn" };
+    };
+    const task = runtime.managerFor("/ws").createTask(harness);
+    await task.start(() => client);
+    const handle = agents.task(task.taskId);
+
+    const compacted = handle.compact();
+    if ("error" in compacted) throw new Error(compacted.error);
+    await compacted.completed;
+    // No document context to summarize around: just the command.
+    await handle.promptFromWidget(
+      "keep the API notes",
+      { workspacePath: "/ws", path: "notes.md", pos: 1, isDocEmpty: false },
+      { compact: true },
+    ).completed;
+
+    expect(prompts).toEqual([
+      [
+        { type: "text", text: "" },
+        { type: "text", text: "/compact" },
+      ],
+      [
+        { type: "text", text: "keep the API notes" },
+        { type: "text", text: "/compact" },
+      ],
+    ]);
+  });
+
   it("task(id).promptFromWidget() quotes a captured reference and carries its range in the URI", async () => {
     const [client, agentSide] = createLoopbackPair();
     const agent = new FakeAgent(agentSide);

@@ -18,6 +18,7 @@ export type {
   InitializeRequest,
   InitializeResponse,
   ClientCapabilities,
+  CompactionUpdate,
   AuthenticateRequest,
   NewSessionRequest,
   NewSessionResponse,

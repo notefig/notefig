@@ -40,6 +40,7 @@ import {
   useHarnessLabels,
   useReviveWhenShown,
   useTaskRow,
+  useSessionCompaction,
   useTranscript,
   type AgentEntry,
   type AgentTaskRow,
@@ -56,7 +57,7 @@ import { PermissionCard } from "./permission-card";
 import { AuthCard } from "./auth-card";
 import { HarnessLogo } from "@/components/agent/harness-logo";
 import { SessionConfigBar } from "./session-config-bar";
-import { SessionUsageChip, TurnUsageLabel } from "./session-usage";
+import { SessionUsageChip, TurnUsageLabel, type CompactionOffer } from "./session-usage";
 import {
   clearComposerDraft,
   getComposerDraft,
@@ -190,6 +191,55 @@ function useMeasuredHeight(element: HTMLElement | null): number {
   return height;
 }
 
+/** Above the composer, what the session is doing: bare shimmer text, no
+ *  pill/spinner — the transcript is flat, and so is its thinking
+ *  indicator. A compaction says so, and leaves nothing behind once it is
+ *  done; one that failed says why until the next prompt. */
+function ComposerStatus({
+  isRunning,
+  compaction,
+}: {
+  isRunning: boolean;
+  compaction: AgentTaskRow["compaction"];
+}) {
+  const { t } = useTranslation();
+  if (compaction?.status === "failed") {
+    return (
+      <span
+        role="status"
+        data-testid="agent-compact-failed"
+        className="pointer-events-auto self-start px-1 text-xs text-muted-foreground"
+      >
+        {compaction.error
+          ? t("agentCompactFailedWith", { error: compaction.error })
+          : t("agentCompactFailed")}
+      </span>
+    );
+  }
+  const compacting = compaction?.status === "compacting";
+  if (!isRunning && !compacting) return null;
+  return (
+    <span
+      role="status"
+      data-testid={compacting ? "agent-compacting" : undefined}
+      className="shimmer pointer-events-auto self-start px-1 text-xs text-muted-foreground"
+    >
+      {compacting ? t("agentCompacting") : t("agentWorking")}
+    </span>
+  );
+}
+
+/** What the context chip offers about compacting this session; nothing to
+ *  click while the composer is disabled. */
+function useCompactionOffer(taskId: string, disabled: boolean): CompactionOffer {
+  const { agents } = useCore();
+  const { fill, suggested, canCompact } = useSessionCompaction(taskId);
+  const compact = () => {
+    agents.task(taskId).compact();
+  };
+  return { fill, suggested, onCompact: canCompact && !disabled ? compact : undefined };
+}
+
 /**
  * Floating composer pinned to the bottom of the tab: working shimmer,
  * permission/auth cards, then the prompt box (or the unavailable notice).
@@ -297,16 +347,7 @@ function ComposerOverlay({
       ref={containerRef}
       className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-gradient-to-t from-background via-background/95 to-transparent px-3 pb-3 pt-10"
     >
-      {/* Bare shimmer text, no pill/spinner — the transcript is flat,
-          and so is its thinking indicator. */}
-      {isRunning && (
-        <span
-          role="status"
-          className="shimmer pointer-events-auto self-start px-1 text-xs text-muted-foreground"
-        >
-          {t("agentWorking")}
-        </span>
-      )}
+      <ComposerStatus isRunning={isRunning} compaction={taskRow.compaction} />
       <div className="pointer-events-auto empty:hidden">
         <PermissionCard taskId={taskRow.taskId} />
       </div>
@@ -378,6 +419,8 @@ function estimateRowSize(row: TranscriptRow): number {
       return 86;
     case "plan":
       return 164;
+    case "compaction":
+      return 28;
     case "assistant":
       return 617;
     default:
@@ -706,6 +749,7 @@ export const EntryView = memo(function EntryView({
     return <ToolCallCard toolCall={entry.toolCall} />;
   }
   if (entry.type === "plan") return <PlanView plan={entry.plan} />;
+  if (entry.type === "compaction") return <CompactionDivider summary={entry.text} />;
   if (entry.type === "thought") return <ThoughtEntry text={entry.text} />;
   if (entry.type === "unknown") return null; // kept as transcript data only (D4)
 
@@ -892,6 +936,37 @@ function PlanView({ plan }: { plan: unknown }) {
 
 /** One coalesced thought run (a contiguous block of agent_thought_chunk
  *  updates streams into a single entry upstream), collapsed by default. */
+/** Where a compaction finished: a quiet rule across the transcript. What
+ *  came before it, the agent holds only as its summary, which the label
+ *  opens when the harness sent one. */
+function CompactionDivider({ summary }: { summary?: string }) {
+  const { t } = useTranslation();
+  const label = (
+    <span className="flex items-center gap-2 text-[0.625rem] text-muted-foreground">
+      <span className="h-px flex-1 bg-border" />
+      {t("agentCompacted")}
+      <span className="h-px flex-1 bg-border" />
+    </span>
+  );
+  if (!summary) {
+    return (
+      <div className="w-full" data-compaction>
+        {label}
+      </div>
+    );
+  }
+  return (
+    <details className="w-full" data-compaction>
+      <summary className="cursor-pointer list-none select-none hover:[&>span]:text-foreground">
+        {label}
+      </summary>
+      <div className="mt-1 select-text text-xs leading-relaxed text-muted-foreground">
+        <Markdown text={summary} />
+      </div>
+    </details>
+  );
+}
+
 function ThoughtEntry({ text }: { text?: string }) {
   const { t } = useTranslation();
   if (!text) return null;
@@ -1108,6 +1183,7 @@ export function PromptBox({
   const { t } = useTranslation();
   const harnessLabel = useHarnessLabels()(harnessId);
   const sessionUsage = useTaskRow(taskId)?.usage;
+  const compactionOffer = useCompactionOffer(taskId, disabled);
   const dictationKey = useDictationKey();
   return (
     // A dictation scope: while someone dictates into the composer, the
@@ -1161,7 +1237,11 @@ export function PromptBox({
         <SessionConfigBar taskId={taskId} composerRef={composerRef} />
 
         <div className="ms-auto flex items-end gap-1">
-          <SessionUsageChip usage={sessionUsage} composerRef={composerRef} />
+          <SessionUsageChip
+            usage={sessionUsage}
+            composerRef={composerRef}
+            compaction={compactionOffer}
+          />
           <ComposerActionButton
             isRunning={isRunning}
             draftEmpty={value.trim().length === 0}

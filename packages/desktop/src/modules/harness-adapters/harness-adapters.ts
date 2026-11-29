@@ -36,14 +36,6 @@ import { geminiCliAdapter } from "./gemini-cli";
 import { openCodeAdapter } from "./opencode";
 import { APP_BUILT_IN_HARNESSES } from "@/modules/agents/mock-mode";
 
-/** Each built-in harness's own adapter, by its definition's id. */
-const BUILT_IN_ADAPTERS = new Map<string, HarnessAdapter>([
-  ["claude-code", claudeCodeAdapter],
-  ["opencode", openCodeAdapter],
-  ["devin", devinAdapter],
-  ["gemini-cli", geminiCliAdapter],
-]);
-
 /** A custom harness — settings data, no code of its own — registers the
  *  app's tools the way its mode names (by its `mcpRegistrationOverride`),
  *  borrowing only that from the built-in whose mode it is. It declares
@@ -76,6 +68,17 @@ const CUSTOM_ADAPTERS: Record<McpRegistrationMode, HarnessAdapter> = {
   none: customAdapter(geminiCliAdapter),
 };
 
+/** Each built-in harness's own adapter, by its definition's id. The app's
+ *  mock harness (`mock-mode.ts`) is a custom harness on Claude's wire that
+ *  compacts the way Claude does (its `/compact` scenario). */
+const BUILT_IN_ADAPTERS = new Map<string, HarnessAdapter>([
+  ["claude-code", claudeCodeAdapter],
+  ["opencode", openCodeAdapter],
+  ["devin", devinAdapter],
+  ["gemini-cli", geminiCliAdapter],
+  ["mock", { ...CUSTOM_ADAPTERS["session-new"], compaction: { command: "compact" } }],
+]);
+
 /** A harness id's brand mark: a built-in's own; none for a custom harness
  *  or an id whose entry is gone (its sessions keep the raw id). Static, so
  *  views outside core (the marketing site) draw it too. */
@@ -93,6 +96,8 @@ export interface HarnessAdaptersApi {
    *  sending either; an id with no definition left (a deleted custom entry)
    *  is judged by `seen` alone. */
   reporting(harnessId: string, seen?: Partial<UsageReporting>): UsageReporting;
+  /** The command `harnessId` compacts its context with, if it has one. */
+  compactCommand(harnessId: string): string | null;
 }
 
 export function createHarnessAdapters({
@@ -103,14 +108,19 @@ export function createHarnessAdapters({
 }): HarnessAdaptersApi {
   const adapterFor = (harness: HarnessDefinition) =>
     BUILT_IN_ADAPTERS.get(harness.id) ?? CUSTOM_ADAPTERS[harness.mcpRegistration];
+  // A built-in switched off in settings is no longer configured, but its
+  // sessions still chart and compact.
+  const definitionOf = (harnessId: string) =>
+    harnesses.configured().find((harness) => harness.id === harnessId) ??
+    APP_BUILT_IN_HARNESSES.find((harness) => harness.id === harnessId);
   return {
     adapterFor,
+    compactCommand(harnessId) {
+      const definition = definitionOf(harnessId);
+      return (definition && adapterFor(definition).compaction?.command) || null;
+    },
     reporting(harnessId, seen = {}) {
-      // A built-in switched off in settings is no longer configured, but its
-      // sessions still chart.
-      const definition =
-        harnesses.configured().find((harness) => harness.id === harnessId) ??
-        APP_BUILT_IN_HARNESSES.find((harness) => harness.id === harnessId);
+      const definition = definitionOf(harnessId);
       const known = definition ? adapterFor(definition).reporting : NO_REPORTING;
       return {
         cost: known.cost || !!seen.cost,

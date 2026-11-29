@@ -88,6 +88,8 @@ export const workspaceAgentsModule = defineModule({
       openAgentTab: (taskId) => ctx.use("tabs").openAgent(taskId),
       isOpen: (workspacePath) => ctx.workspaces.isOpen(workspacePath),
       runtimeConnection: agentRuntimeConnection,
+      compactCommand: (harnessId) =>
+        ctx.use("harnessAdapters").compactCommand(harnessId),
     }));
   },
   boot: (agents, ctx) => {

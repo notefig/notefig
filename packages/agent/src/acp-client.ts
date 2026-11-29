@@ -45,6 +45,10 @@ const PROTOCOL_VERSION = Math.max(...SUPPORTED_ACP_PROTOCOL_VERSIONS);
  * channel. This asymmetry is the whole reason the CLI worker can stay a
  * protocol-ignorant byte pump.
  *
+ * Either way the client takes ACP's context-compaction updates
+ * (`session.compaction`): a harness that speaks them reports a compaction
+ * as `compaction_update`s instead of a made-up tool call or prose.
+ *
  * `meta` carries the harness's vendor capabilities (its adapter's
  * `clientMeta`), which an agent that doesn't know them ignores.
  */
@@ -56,7 +60,8 @@ export function capabilitiesForLocus(
     locus === "local"
       ? { readTextFile: true, writeTextFile: true }
       : { readTextFile: false, writeTextFile: false };
-  return meta ? { fs, _meta: meta } : { fs };
+  const session = { compaction: {} };
+  return meta ? { fs, session, _meta: meta } : { fs, session };
 }
 
 /**
@@ -190,6 +195,9 @@ export type AcpClientDeps = {
   permissionBroker: PermissionRequester;
   /** AgentTask sink for session/update notifications */
   onSessionUpdate: (notification: SessionNotification) => void;
+  /** A harness's own notifications, outside ACP's (`_cognition.ai/…`):
+   *  the method as sent, and its params. */
+  onExtNotification?: (method: string, params: Record<string, unknown>) => void;
   /**
    * The session's switchable settings changed — after session/new and
    * session/load answer, after a switch, and on the agent's own
@@ -560,5 +568,12 @@ export class NotefigAcpClient implements Client {
   async sessionUpdate(notification: SessionNotification): Promise<void> {
     this.foldSessionConfigUpdate(notification);
     this.deps.onSessionUpdate(notification);
+  }
+
+  async extNotification(
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<void> {
+    this.deps.onExtNotification?.(method, params);
   }
 }

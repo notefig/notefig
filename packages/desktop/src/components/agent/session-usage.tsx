@@ -5,8 +5,10 @@
  * `usage` (in memory, gone after a relaunch).
  */
 import type { ReactNode, RefObject } from "react";
+import { IconChevronsNarrowClose } from "@pierre/icons";
 import { useTranslation } from "react-i18next";
 import { Popover, PopoverContent, PopoverTrigger } from "@notefig/ui/popover";
+import { cn } from "@notefig/ui/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@notefig/ui/tooltip";
 import type { PromptEditorHandle } from "@notefig/widgets";
 import {
@@ -17,28 +19,95 @@ import {
 } from "@notefig/shared/agent";
 import { formatCost, formatTokens } from "@/utils/usage-format";
 
+/** Where the context fill turns from a suggestion to compact into a
+ *  warning that the window is nearly out. */
+const CONTEXT_NEARLY_FULL = 0.9;
+
+/** What the chip offers about compacting: how full the context is,
+ *  whether that is full enough to suggest it, and how to (none while the
+ *  session can't compact). */
+export type CompactionOffer = {
+  fill: number | null;
+  suggested: boolean;
+  onCompact?: () => void;
+};
+
 /** Composer footer: tokens in context against the window's limit; a click
  *  opens what the session has spent. Before the harness reports a context
- *  window, the session's token total stands in. */
+ *  window, the session's token total stands in. A context full enough to
+ *  compact shows in color, with an icon button beside it that compacts. */
 export function SessionUsageChip({
   usage,
   composerRef,
+  compaction,
 }: {
   usage: SessionUsage | undefined;
   /** Focus goes back here when the popover closes. */
   composerRef: RefObject<PromptEditorHandle>;
+  compaction?: CompactionOffer;
 }) {
   const { t } = useTranslation();
   if (!usage || (usage.turns === 0 && !usage.context)) return null;
   const label = usage.context
     ? `${formatTokens(usage.context.used)} / ${formatTokens(usage.context.size)}`
     : formatTokens(totalTokens(usage.total.tokens));
+  const fill = compaction?.fill ?? null;
+  const tone =
+    fill !== null && fill >= CONTEXT_NEARLY_FULL
+      ? "text-destructive"
+      : compaction?.suggested
+        ? "text-warning"
+        : "text-muted-foreground";
+  const onCompact = compaction?.onCompact;
+  return (
+    <span className="flex items-center gap-0.5">
+      {compaction?.suggested && onCompact && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => {
+                onCompact();
+                composerRef.current?.focus();
+              }}
+              aria-label={t("agentCompact")}
+              className={cn("flex size-4 items-center justify-center rounded hover:bg-accent", tone)}
+              data-testid="session-compact"
+            >
+              <IconChevronsNarrowClose className="size-2.5" aria-hidden />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="max-w-[16rem] p-2 text-[0.6875rem]">
+            {t("agentCompactHint", { percent: Math.round((fill ?? 0) * 100) })}
+          </TooltipContent>
+        </Tooltip>
+      )}
+      <UsagePopover usage={usage} composerRef={composerRef} label={label} tone={tone} />
+    </span>
+  );
+}
+
+function UsagePopover({
+  usage,
+  composerRef,
+  label,
+  tone,
+}: {
+  usage: SessionUsage;
+  composerRef: RefObject<PromptEditorHandle>;
+  label: string;
+  tone: string;
+}) {
+  const { t } = useTranslation();
   return (
     <Popover modal>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex h-4 items-center rounded px-1 text-[0.5625rem] leading-4 tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground"
+          className={cn(
+            "flex h-4 items-center rounded px-1 text-[0.5625rem] leading-4 tabular-nums hover:bg-accent hover:text-foreground",
+            tone,
+          )}
           aria-label={t("usageSessionTitle")}
           data-testid="session-usage"
         >

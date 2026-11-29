@@ -44,6 +44,9 @@ export type RoundFacts = {
   pendingPermission: boolean;
   /** The completed round's response waits on the user's reply. */
   awaitingReply: boolean;
+  /** The session compacts for this round — through its turn, and past it
+   *  for a harness whose compaction outlives the turn. */
+  compacting: boolean;
 };
 
 export type WidgetEvent =
@@ -71,6 +74,9 @@ export function stateFromRound(facts: RoundFacts): WidgetState {
   if (!turn) return COMPOSING;
   if (facts.authRequired && turn !== "completed") {
     return { name: "asking", ask: { kind: "auth" } };
+  }
+  if (facts.compacting && (turn === "running" || turn === "completed")) {
+    return { name: "working", turn: "running" };
   }
   switch (turn) {
     case "queued":

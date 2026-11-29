@@ -15,6 +15,7 @@ const facts = (overrides: Partial<RoundFacts> = {}): RoundFacts => ({
   authRequired: false,
   pendingPermission: false,
   awaitingReply: false,
+  compacting: false,
   ...overrides,
 });
 
@@ -33,6 +34,19 @@ const STATES: Record<string, WidgetState> = {
 };
 
 describe("stateFromRound", () => {
+  it("keeps a round working while its session compacts, past its turn too", () => {
+    expect(stateFromRound(facts({ compacting: true }))).toEqual(STATES.running);
+    // A harness whose compaction outlives the turn (Devin).
+    expect(stateFromRound(facts({ turn: "completed", compacting: true }))).toEqual(
+      STATES.running,
+    );
+    // A stopped or failed round is over whatever the session still says.
+    expect(stateFromRound(facts({ turn: "cancelled", compacting: true }))).toEqual(
+      STATES.cancelled,
+    );
+    expect(stateFromRound(facts({ turn: "error", compacting: true }))).toEqual(STATES.error);
+  });
+
   it("follows the turn's status", () => {
     expect(stateFromRound(facts({ turn: undefined }))).toEqual(COMPOSING);
     expect(stateFromRound(facts({ turn: "queued" }))).toEqual(STATES.queued);

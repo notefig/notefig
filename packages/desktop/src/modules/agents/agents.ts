@@ -67,6 +67,9 @@ export interface AgentTaskHandle {
      *  carries none — and the prompt's directives (commands, settings). */
     extras?: PromptExtras,
   ): PromptHandle;
+  /** Compact the session's context with its harness's own command, queued
+   *  like any prompt. An error for a harness that has none. */
+  compact(): PromptHandle | { error: string };
   /** Remove one queued (not yet running) prompt. */
   removeQueuedPrompt(turnId: string): void;
   /**
@@ -233,6 +236,9 @@ export interface AgentsDeps {
     subscribe(listener: () => void): () => void;
     explain(): void;
   };
+  /** The command a harness compacts its context with
+   *  (`core.harnessAdapters.compactCommand`). */
+  compactCommand(harnessId: string): string | null;
 }
 
 export function createAgents({
@@ -242,6 +248,7 @@ export function createAgents({
   openAgentTab,
   isOpen,
   runtimeConnection,
+  compactCommand,
 }: AgentsDeps): AgentsApi {
   const ensureRuntime = () => {
     if (runtimeConnection.connected()) return true;
@@ -278,11 +285,19 @@ export function createAgents({
       return task.prompt(text, options);
     };
 
+    const compactCommandOf = () => {
+      const row = store.tasks.get(taskId);
+      return row ? compactCommand(row.harnessId) : null;
+    };
+
     const sendFromWidget = (
       text: string,
       widget: Parameters<AgentTaskHandle["promptFromWidget"]>[1],
       { contextParts: extraContextParts = [], ...directives }: PromptExtras,
     ): PromptHandle => {
+      // A compaction is the session's, not the document's: its text is
+      // what the summary should keep, with no widget context around it.
+      if (directives.compact) return promptImpl(text, directives);
       if (widget.isDocEmpty) {
         // The one deliberately-embedded exception: the agent can't
         // discover "this doc is empty" by reading a resource it doesn't
@@ -334,6 +349,11 @@ export function createAgents({
       prompt: promptImpl,
       promptFromWidget: (text, widget, extras = {}) =>
         sendFromWidget(text, widget, extras),
+      compact() {
+        const command = compactCommandOf();
+        if (!command) return { error: "this harness can't compact" };
+        return promptImpl("", { compact: true });
+      },
       removeQueuedPrompt(turnId) {
         runtime.removeQueuedPrompt(taskId, turnId);
       },

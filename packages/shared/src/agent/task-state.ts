@@ -120,7 +120,23 @@ export type AgentTaskRow = {
    * chat keeps its totals and deleting the task deletes them.
    */
   usage?: SessionUsage;
+  /**
+   * The session's context compaction, while there is one to tell: absent
+   * when nothing is compacting. Runtime-only like `commands`: dropped by
+   * `bootAgentTaskRow`, since a relaunch ends whatever was compacting.
+   */
+  compaction?: AgentTaskCompaction;
 };
+
+/**
+ * Where a session's context compaction stands. `turnId` is the turn it
+ * belongs to: the one that asked for it (a `compact` command), or the one
+ * the harness compacted during on its own. A failure stays until the next
+ * prompt is sent, so the user hears why nothing was freed.
+ */
+export type AgentTaskCompaction =
+  | { status: "compacting"; turnId?: string }
+  | { status: "failed"; turnId?: string; error?: string };
 
 export type AgentTurnStatus =
   "queued" | "running" | "completed" | "cancelled" | "error";
@@ -164,6 +180,9 @@ export type AgentEntryType =
   | "thought"
   | "tool_call"
   | "plan"
+  /** A compaction finished here: the agent holds what came before only as
+   *  its summary (`text`). Live only, like every entry; never replayed. */
+  | "compaction"
   | "unknown";
 
 /**
@@ -180,7 +199,8 @@ export type AgentEntry = {
   taskId: string;
   turnId: string;
   type: AgentEntryType;
-  /** user / assistant / thought text runs; unknown: the update's sessionUpdate kind */
+  /** user / assistant / thought text runs; compaction: its summary, if
+   *  the harness sent one; unknown: the update's sessionUpdate kind */
   text?: string;
   /** tool_call: the ACP toolCallId this row coalesces */
   toolCallId?: string;

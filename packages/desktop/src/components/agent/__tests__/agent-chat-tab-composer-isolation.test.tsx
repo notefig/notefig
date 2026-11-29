@@ -25,6 +25,7 @@ import {
 import { defineModule, type Core } from "@notefig/core";
 import { CoreProvider } from "@notefig/core/react";
 import { createTestCore } from "@/testing/test-core";
+import { harnessAdaptersModule } from "@/modules/harness-adapters";
 import { testAgents, type TestAgents } from "@/testing/test-agents";
 import { AgentChatTab } from "@/components/agent/agent-chat-tab";
 import { useTranscript } from "@/modules/agents/react";
@@ -76,6 +77,8 @@ beforeEach(() => {
       kvModule,
       // The composer names the session's harness (`core.harnesses.label`).
       harnessesModule,
+      // ...and asks it how it compacts (`core.harnessAdapters`).
+      harnessAdaptersModule,
     ],
   });
 });

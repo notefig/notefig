@@ -41,6 +41,9 @@ export const openCodeAdapter: HarnessAdapter = {
       env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
     };
   },
+  // `/compact` runs within its turn, reported as ACP `compaction_update`s
+  // to a client that takes them (probed on 2.2.5).
+  compaction: { command: "compact" },
   // Not by session: OpenCode keeps every ACP session in its history and
   // can't delete one (spike: 430 → 431), so its models come from
   // `opencode models` and its commands only from the user's own sessions.

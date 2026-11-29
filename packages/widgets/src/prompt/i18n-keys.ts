@@ -43,6 +43,7 @@ export const PROMPT_WIDGET_I18N_KEYS = [
   "promptBlobPlaceholder",
   "promptBlobPlaceholderDictation",
   "promptBlobQueued",
+  "promptBlobCompacting",
   "promptBlobQueuedAhead",
   "promptBlobReferenceRemove",
   "promptBlobReply",
