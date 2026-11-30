@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { copyTextToClipboard } from "@notefig/ui/clipboard";
 import { renderMarkdown } from "@/utils/markdown-conversion";
+import { COPY_CODE_ATTRIBUTE } from "@/utils/markdown-html";
 import { cn } from "@notefig/ui/utils";
 import { useCore } from "@notefig/core/react";
 
@@ -86,6 +88,16 @@ function useMarkdownHtml(text: string): string | null {
   return rendered?.html ?? null;
 }
 
+/** A code block's copy button was clicked: copy the code as written,
+ *  without the newline markdown ends a block with, and show the check for
+ *  a beat. */
+function copyCodeBlock(button: HTMLElement): void {
+  const code = button.parentElement?.querySelector("code")?.textContent ?? "";
+  void copyTextToClipboard(code.replace(/\n$/, ""));
+  button.dataset.copied = "";
+  setTimeout(() => delete button.dataset.copied, 1500);
+}
+
 /**
  * Renders LLM output as markdown, styled through the typography plugin under
  * its own `rendered` namespace (styles.css) rather than `prose`: the plugin
@@ -95,7 +107,9 @@ function useMarkdownHtml(text: string): string | null {
  * text to currentColor so the component inherits whatever color its call
  * site sets (foreground in chat, amber for widget issue text) instead of
  * the plugin's gray scale. One delegated click listener routes links out
- * through the platform opener — an in-app anchor would navigate the webview.
+ * through the platform opener — an in-app anchor would navigate the webview
+ * — and copies a code block when its copy button (rendered with the HTML)
+ * is clicked.
  */
 export function Markdown({
   text,
@@ -106,6 +120,9 @@ export function Markdown({
 }) {
   const html = useMarkdownHtml(text);
   const { ui } = useCore().platform;
+  // One object per HTML string: React compares it by identity, and a new
+  // one rewrites the HTML on every render (a copy button's check with it).
+  const innerHtml = useMemo(() => ({ __html: html ?? "" }), [html]);
   return (
     <div
       className={cn(
@@ -130,12 +147,15 @@ export function Markdown({
         className,
       )}
       onClick={(event) => {
-        const anchor = (event.target as HTMLElement).closest("a");
+        const target = event.target as HTMLElement;
+        const copy = target.closest<HTMLElement>(`[${COPY_CODE_ATTRIBUTE}]`);
+        if (copy) return copyCodeBlock(copy);
+        const anchor = target.closest("a");
         if (!anchor?.href) return;
         event.preventDefault();
         ui.openExternal(anchor.href);
       }}
-      dangerouslySetInnerHTML={{ __html: html ?? "" }}
+      dangerouslySetInnerHTML={innerHtml}
     />
   );
 }
