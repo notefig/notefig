@@ -26,7 +26,6 @@ import {
   Shield,
   BarChart3,
   KeyRound,
-  Cloud,
   FolderCog,
 } from "lucide-react";
 import {
@@ -36,11 +35,11 @@ import {
 import { HarnessSettings } from "@/components/agent/harness-settings";
 import { UsageSettings } from "@/components/agent/usage-settings";
 import { GitAccountsSettings } from "@/components/git/git-accounts-settings";
-import { GIT_ACCOUNTS_SECTION, PROJECT_SECTION, SYNC_SECTION } from "@/components/editor/settings-section-ids";
+import { GIT_ACCOUNTS_SECTION, PROJECT_SECTION } from "@/components/editor/settings-section-ids";
 import { ProjectGeneralSettings } from "@/components/project/project-general-settings";
 import { SyncSettings } from "@/components/sync/sync-settings";
 import { path as pathutil } from "@/utils/path";
-import { SettingRow, SettingsSection } from "./settings-section";
+import { SettingRow, SettingsSection, SettingsSectionActions } from "./settings-section";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../theme-provider";
 import { useAppSettings } from "@/hooks/use-app-settings";
@@ -93,19 +92,17 @@ const SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
 ];
 
 /**
- * One open project's sections, after the app's: what is set for that
- * project rather than for the app. A picker heads them in the index, as
- * VS Code's settings pick a folder of a multi-root workspace: the focused
- * project first, any other open one a pick away, so the scroll holds one
- * project at a time. Each renders for the project's path; a new project
- * setting is a new entry here.
+ * Project settings, after the app's: what is set for one open project
+ * rather than for the app, under a single index entry. The section picks
+ * the project (the focused one first, as VS Code's settings pick a folder
+ * of a multi-root workspace), then shows each part for it. A new project
+ * setting is a new part here.
  */
-const PROJECT_SECTIONS: (SettingsSectionDefinition & {
-  title: string;
-  Section: React.ComponentType<{ workspacePath: string }>;
-})[] = [
-  { id: PROJECT_SECTION, label: "general", title: "projectGeneralTitle", icon: FolderCog, Section: ProjectGeneralSettings },
-  { id: SYNC_SECTION, label: "syncSettingsTitle", title: "syncSettingsTitle", icon: Cloud, Section: SyncSettings },
+const PROJECT_ENTRY: SettingsSectionDefinition = { id: PROJECT_SECTION, label: "projectSettings", icon: FolderCog };
+
+const PROJECT_PARTS: { id: string; title: string; Part: React.ComponentType<{ workspacePath: string }> }[] = [
+  { id: "general", title: "projectGeneralTitle", Part: ProjectGeneralSettings },
+  { id: "sync", title: "syncSettingsTitle", Part: SyncSettings },
 ];
 
 export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0].id;
@@ -116,7 +113,7 @@ export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0].id;
  * a project's section does too while no project is focused.
  */
 function resolveSection(param: string | null, hasProject: boolean) {
-  const known = [...SETTINGS_SECTIONS, ...(hasProject ? PROJECT_SECTIONS : [])];
+  const known = [...SETTINGS_SECTIONS, ...(hasProject ? [PROJECT_ENTRY] : [])];
   return known.some((section) => section.id === param)
     ? (param as string)
     : DEFAULT_SETTINGS_SECTION;
@@ -246,12 +243,10 @@ export function SettingsModal({
                   />
                 ))}
                 {project && (
-                  <ProjectIndex
-                    projects={projects}
-                    project={project}
-                    onPick={pickProject}
-                    activeId={activeId}
-                    onSelect={scrollToSection}
+                  <SettingsIndexItem
+                    section={PROJECT_ENTRY}
+                    active={activeId === PROJECT_SECTION}
+                    onSelect={() => scrollToSection(PROJECT_SECTION)}
                   />
                 )}
               </div>
@@ -290,7 +285,11 @@ export function SettingsModal({
               <PrivacySettings />
             </SettingsSection>
 
-            {project && <ProjectSections project={project} />}
+            {project && (
+              <SettingsSection id={PROJECT_SECTION} title={t("projectSettings")} last>
+                <ProjectSettings projects={projects} project={project} onPick={pickProject} />
+              </SettingsSection>
+            )}
           </ScrollArea>
         </div>
       </DialogContent>
@@ -298,98 +297,50 @@ export function SettingsModal({
   );
 }
 
-/** The index's project part: the picker, then the project's sections. */
-function ProjectIndex({
-  projects,
-  project,
-  onPick,
-  activeId,
-  onSelect,
-}: {
-  projects: string[];
-  project: string;
-  onPick: (path: string) => void;
-  activeId: string | null;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <>
-      <ProjectPicker projects={projects} project={project} onPick={onPick} />
-      {PROJECT_SECTIONS.map((section) => (
-        <SettingsIndexItem
-          key={section.id}
-          section={section}
-          active={activeId === section.id}
-          onSelect={() => onSelect(section.id)}
-        />
-      ))}
-    </>
-  );
-}
-
-/** One project's sections, its name heading the first. */
-function ProjectSections({ project }: { project: string }) {
+/** The picked project's settings: the picker in the section's header,
+ *  then each part under a small heading, with no rules between them. */
+function ProjectSettings({ projects, project, onPick }: { projects: string[]; project: string; onPick: (path: string) => void }) {
   const { t } = useTranslation();
   return (
-    <>
-      {PROJECT_SECTIONS.map(({ id, title, Section }, index) => (
-        <SettingsSection
-          key={`${project} ${id}`}
-          id={id}
-          title={t(title)}
-          level="sub"
-          heading={
-            index === 0 && (
-              <div data-settings-project={project} className="flex items-center gap-2 pb-2 pt-2">
-                <FolderCog className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="truncate text-lg font-semibold" title={project}>
-                  {pathutil.basename(project)}
-                </span>
-              </div>
-            )
-          }
-          last={index === PROJECT_SECTIONS.length - 1}
-        >
-          <Section workspacePath={project} />
-        </SettingsSection>
+    <div data-settings-project={project}>
+      <SettingsSectionActions>
+        <ProjectPicker projects={projects} project={project} onPick={onPick} />
+      </SettingsSectionActions>
+      {PROJECT_PARTS.map(({ id, title, Part }) => (
+        <div key={`${project} ${id}`} data-settings-part={id} className="space-y-1 pt-4 first:pt-0">
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t(title)}</h3>
+          <Part workspacePath={project} />
+        </div>
       ))}
-    </>
+    </div>
   );
 }
 
-/** The index's project heading: which open project's settings show,
- *  picked from every open one; just its name while only one is open. */
+/** Which open project's settings show; just its name while only one is
+ *  open. */
 function ProjectPicker({ projects, project, onPick }: { projects: string[]; project: string; onPick: (path: string) => void }) {
   const { t } = useTranslation();
-  const label = (
-    <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("projectSettings")}</span>
-  );
   if (projects.length < 2) {
     return (
-      <div className="space-y-0.5 px-2 pb-1 pt-4">
-        {label}
-        <div className="truncate text-sm font-medium" title={project}>
-          {pathutil.basename(project)}
-        </div>
-      </div>
+      <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" title={project}>
+        <FolderCog className="h-4 w-4 shrink-0" />
+        <span className="truncate">{pathutil.basename(project)}</span>
+      </span>
     );
   }
   return (
-    <div className="space-y-1 px-2 pb-1 pt-4">
-      {label}
-      <Select value={project} onValueChange={onPick}>
-        <SelectTrigger data-settings-project-picker="" aria-label={t("projectSettings")} className="h-8 w-full" title={project}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {projects.map((path) => (
-            <SelectItem key={path} value={path} title={path}>
-              {pathutil.basename(path)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
+    <Select value={project} onValueChange={onPick}>
+      <SelectTrigger data-settings-project-picker="" aria-label={t("projectPicker")} className="h-8 w-56" title={project}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end">
+        {projects.map((path) => (
+          <SelectItem key={path} value={path} title={path}>
+            {pathutil.basename(path)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

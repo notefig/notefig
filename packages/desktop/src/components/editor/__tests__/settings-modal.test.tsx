@@ -188,7 +188,10 @@ describe("SettingsModal project settings", () => {
     expect(options.map((option) => option.textContent)).toEqual(["alpha", "beta"]);
     await act(async () => options[1].click());
     expect(shown()).toBe("/work/beta");
-    expect(document.querySelector("[data-settings-project]")?.textContent).toBe("beta");
+    expect(document.querySelector("[data-settings-project]")?.getAttribute("data-settings-project")).toBe("/work/beta");
+    // One index entry, whichever project shows.
+    const index = [...document.querySelectorAll("button")].map((button) => button.textContent);
+    expect(index.filter((label) => label === "Project settings")).toHaveLength(1);
   });
 
   it("names the one open project without a picker", async () => {
@@ -200,5 +203,6 @@ describe("SettingsModal project settings", () => {
     });
     expect(shown()).toBe("/work/alpha");
     expect(document.querySelector("[data-settings-project-picker]")).toBeNull();
+    expect(document.querySelector('[data-settings-section="project"]')?.textContent).toContain("alpha");
   });
 });

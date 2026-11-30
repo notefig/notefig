@@ -9,19 +9,11 @@ const ActionsSlot = createContext<HTMLElement | null>(null);
 export function SettingsSection({
   id,
   title,
-  level = "top",
-  heading,
   last,
   children,
 }: {
   id: string;
   title?: string;
-  /** `sub`: a part of a group with its own heading (a project's), set
-   *  under it with a smaller title and no rule between parts. */
-  level?: "top" | "sub";
-  /** Above the title, inside the section's anchor: a group's own heading,
-   *  on its first part, so jumping there shows it. */
-  heading?: React.ReactNode;
   last?: boolean;
   children: React.ReactNode;
 }) {
@@ -30,21 +22,15 @@ export function SettingsSection({
     <section
       data-settings-section={id}
       className={cn(
-        "space-y-2",
-        level === "top" ? "py-6" : "pt-6",
+        "space-y-2 py-6",
         // The final section stretches to a full viewport height so that it,
         // too, can scroll up to the activation line and light up in the index.
-        last ? "min-h-full" : level === "top" && "border-b border-border",
+        last ? "min-h-full" : "border-b border-border",
       )}
     >
-      {heading}
       {title && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {level === "top" ? (
-            <h2 className="text-lg font-semibold">{title}</h2>
-          ) : (
-            <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</h3>
-          )}
+          <h2 className="text-lg font-semibold">{title}</h2>
           <div ref={setSlot} className="flex flex-wrap items-center gap-3 empty:hidden" />
         </div>
       )}
