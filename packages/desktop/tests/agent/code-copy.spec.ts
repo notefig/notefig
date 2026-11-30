@@ -16,9 +16,9 @@ test("a code block in a reply copies its code", async ({ page, context }) => {
   await startMockSession(page, "/workspace/code-copy");
   await sendAndSettle(page, "run this:\n```sh\nnpm ci\nnpm test\n```");
 
-  const block = page.locator("[data-code-block]").last();
+  const copy = page.getByRole("button", { name: "Copy code" }).last();
+  const block = copy.locator("..");
   await expect(block).toContainText("npm test");
-  const copy = block.getByRole("button", { name: "Copy code" });
   await expect(copy).toHaveCSS("opacity", "0");
   await block.hover();
   await expect(copy).toHaveCSS("opacity", "1");
@@ -26,5 +26,7 @@ test("a code block in a reply copies its code", async ({ page, context }) => {
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe("npm ci\nnpm test");
-  await block.screenshot({ path: "test-results/code-copy-block.png" });
+  // The check, then the copy glyph again.
+  await expect(copy.locator('[data-glyph="check"]')).toBeVisible();
+  await expect(copy.locator('[data-glyph="copy"]')).toBeVisible({ timeout: 5_000 });
 });

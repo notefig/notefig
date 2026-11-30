@@ -76,21 +76,26 @@ describe("Markdown", () => {
     expect(buttons).toHaveLength(2);
     await act(async () => buttons[0].click());
     expect(writeText).toHaveBeenCalledWith("npm ci\nnpm test");
+    // The check shows for a beat.
+    expect(buttons[0].hasAttribute("data-copied")).toBe(true);
     await act(async () => buttons[1].click());
     expect(writeText).toHaveBeenLastCalledWith("indented one");
   });
 
-  it("keeps the copy buttons through later renders, and as the reply grows", async () => {
+  it("keeps a copied check through later renders, and a button per block as the reply grows", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async () => {}) }, configurable: true });
     const text = "```sh\nnpm ci\n```";
     await renderResolved(text);
-    const buttons = () => container!.querySelectorAll('button[aria-label="Copy code"]');
-    expect(buttons()).toHaveLength(1);
+    const buttons = () => container!.querySelectorAll<HTMLButtonElement>('button[aria-label="Copy code"]');
+    const copied = buttons()[0];
+    await act(async () => copied.click());
     // A re-render with the same text (a parent's state changed): the HTML
-    // stays as it is, buttons and all.
+    // stays as it is, the check showing on the same button.
     act(() =>
       root!.render(createElement(CoreProvider, { core, children: createElement(Markdown, { text }) })),
     );
-    expect(buttons()).toHaveLength(1);
+    expect(buttons()[0]).toBe(copied);
+    expect(copied.hasAttribute("data-copied")).toBe(true);
     // A streamed reply grows: new HTML, and a button in each block of it.
     const grown = `${text}\n\nthen\n\n\`\`\`sh\nnpm test\n\`\`\``;
     act(() =>

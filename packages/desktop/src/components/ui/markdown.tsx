@@ -1,9 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { useTranslation } from "react-i18next";
-import { CopyTextButton } from "@notefig/widgets";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { copyTextToClipboard } from "@notefig/ui/clipboard";
 import { renderMarkdown } from "@/utils/markdown-conversion";
-import { CODE_BLOCK_ATTRIBUTE } from "@/utils/markdown-html";
+import { COPY_CODE_ATTRIBUTE } from "@/utils/markdown-html";
 import { cn } from "@notefig/ui/utils";
 import { useCore } from "@notefig/core/react";
 
@@ -90,45 +88,14 @@ function useMarkdownHtml(text: string): string | null {
   return rendered?.html ?? null;
 }
 
-/** The rendered HTML's code-block boxes, found again whenever it changes:
- *  a new HTML string is new elements. */
-function useCodeBlocks(
-  ref: React.RefObject<HTMLDivElement | null>,
-  html: string | null,
-): HTMLElement[] {
-  const [blocks, setBlocks] = useState<HTMLElement[]>([]);
-  useLayoutEffect(() => {
-    const found = [
-      ...(ref.current?.querySelectorAll<HTMLElement>(
-        `[${CODE_BLOCK_ATTRIBUTE}]`,
-      ) ?? []),
-    ];
-    // Most messages have none: no second render for them.
-    setBlocks((current) =>
-      current.length === 0 && found.length === 0 ? current : found,
-    );
-  }, [ref, html]);
-  return blocks;
-}
-
-/** A code block's copy button, over its top-right corner and shown while
- *  the pointer is on the block (or the button has focus). It copies the
- *  code as written, without the newline markdown ends a block with. */
-function CodeBlockCopy({ block }: { block: HTMLElement }) {
-  const { t } = useTranslation();
-  const code = (block.querySelector("code")?.textContent ?? "").replace(
-    /\n$/,
-    "",
-  );
-  return createPortal(
-    <CopyTextButton
-      text={code}
-      label={t("copyCode")}
-      className="absolute right-1 top-1 bg-background/80 p-0.5 opacity-0 backdrop-blur-sm focus-visible:opacity-100 group-hover/code:opacity-100"
-      iconClassName="size-3"
-    />,
-    block,
-  );
+/** A code block's copy button was clicked: copy the code as written,
+ *  without the newline markdown ends a block with, and show the check for
+ *  a beat. */
+function copyCodeBlock(button: HTMLElement): void {
+  const code = button.parentElement?.querySelector("code")?.textContent ?? "";
+  void copyTextToClipboard(code.replace(/\n$/, ""));
+  button.dataset.copied = "";
+  setTimeout(() => delete button.dataset.copied, 1500);
 }
 
 /**
@@ -140,8 +107,9 @@ function CodeBlockCopy({ block }: { block: HTMLElement }) {
  * text to currentColor so the component inherits whatever color its call
  * site sets (foreground in chat, amber for widget issue text) instead of
  * the plugin's gray scale. One delegated click listener routes links out
- * through the platform opener — an in-app anchor would navigate the webview.
- * Each plain code block gets a copy button, portaled into its box.
+ * through the platform opener — an in-app anchor would navigate the webview
+ * — and copies a code block when its copy button (rendered with the HTML)
+ * is clicked.
  */
 export function Markdown({
   text,
@@ -152,47 +120,42 @@ export function Markdown({
 }) {
   const html = useMarkdownHtml(text);
   const { ui } = useCore().platform;
-  const ref = useRef<HTMLDivElement>(null);
-  const codeBlocks = useCodeBlocks(ref, html);
   // One object per HTML string: React compares it by identity, and a new
-  // one rewrites the HTML, wiping the copy buttons portaled into it.
+  // one rewrites the HTML on every render (a copy button's check with it).
   const innerHtml = useMemo(() => ({ __html: html ?? "" }), [html]);
   return (
-    <>
-      <div
-        ref={ref}
-        className={cn(
-          "rendered rendered-sm dark:rendered-invert max-w-none break-words",
-          // WebKit's UA sheet gives editable content `line-break:
-          // after-white-space`, and a widget-hosted render inherits it from the
-          // ProseMirror contenteditable. In that mode a line's trailing space
-          // hangs past the box and counts as scrollable overflow, so a
-          // scrolling response body (DoneState's overflow-y-auto) grew a
-          // horizontal scrollbar. Rendered output is never edited: normal
-          // line breaking, whatever the host.
-          "[line-break:auto]",
-          "[--tw-prose-body:currentColor] [--tw-prose-headings:currentColor]",
-          "[--tw-prose-bold:currentColor] [--tw-prose-code:currentColor]",
-          "rendered-pre:whitespace-pre-wrap rendered-pre:break-all",
-          // Chat-density spacing: the plugin's default vertical margins are
-          // sized for long-form prose and read as gaps between chat lines.
-          "rendered-p:my-1 rendered-ul:my-1 rendered-ol:my-1 rendered-li:my-0",
-          "rendered-headings:mb-1 rendered-headings:mt-2.5",
-          "rendered-pre:my-1.5 rendered-blockquote:my-1.5 rendered-hr:my-2",
-          "rendered-table:my-1.5",
-          className,
-        )}
-        onClick={(event) => {
-          const anchor = (event.target as HTMLElement).closest("a");
-          if (!anchor?.href) return;
-          event.preventDefault();
-          ui.openExternal(anchor.href);
-        }}
-        dangerouslySetInnerHTML={innerHtml}
-      />
-      {codeBlocks.map((block, index) => (
-        <CodeBlockCopy key={index} block={block} />
-      ))}
-    </>
+    <div
+      className={cn(
+        "rendered rendered-sm dark:rendered-invert max-w-none break-words",
+        // WebKit's UA sheet gives editable content `line-break:
+        // after-white-space`, and a widget-hosted render inherits it from the
+        // ProseMirror contenteditable. In that mode a line's trailing space
+        // hangs past the box and counts as scrollable overflow, so a
+        // scrolling response body (DoneState's overflow-y-auto) grew a
+        // horizontal scrollbar. Rendered output is never edited: normal
+        // line breaking, whatever the host.
+        "[line-break:auto]",
+        "[--tw-prose-body:currentColor] [--tw-prose-headings:currentColor]",
+        "[--tw-prose-bold:currentColor] [--tw-prose-code:currentColor]",
+        "rendered-pre:whitespace-pre-wrap rendered-pre:break-all",
+        // Chat-density spacing: the plugin's default vertical margins are
+        // sized for long-form prose and read as gaps between chat lines.
+        "rendered-p:my-1 rendered-ul:my-1 rendered-ol:my-1 rendered-li:my-0",
+        "rendered-headings:mb-1 rendered-headings:mt-2.5",
+        "rendered-pre:my-1.5 rendered-blockquote:my-1.5 rendered-hr:my-2",
+        "rendered-table:my-1.5",
+        className,
+      )}
+      onClick={(event) => {
+        const target = event.target as HTMLElement;
+        const copy = target.closest<HTMLElement>(`[${COPY_CODE_ATTRIBUTE}]`);
+        if (copy) return copyCodeBlock(copy);
+        const anchor = target.closest("a");
+        if (!anchor?.href) return;
+        event.preventDefault();
+        ui.openExternal(anchor.href);
+      }}
+      dangerouslySetInnerHTML={innerHtml}
+    />
   );
 }

@@ -16,11 +16,8 @@ export function CopyTextButton({
   className,
   iconClassName = "size-3.5",
   withLabel = false,
-  label,
 }: {
   text: string;
-  /** What the button says it copies; "Copy message" by default. */
-  label?: string;
   className?: string;
   iconClassName?: string;
   /** Render the "Copy"/"Copied" text next to the icon (the opencode-style
@@ -40,8 +37,8 @@ export function CopyTextButton({
   return (
     <button
       type="button"
-      title={label ?? t("copyMessage")}
-      aria-label={label ?? t("copyMessage")}
+      title={t("copyMessage")}
+      aria-label={t("copyMessage")}
       className={cn(
         // Ghost: hover only brightens the glyph — a background block behind
         // a tiny inline icon reads as a jarring flash, not an affordance.
