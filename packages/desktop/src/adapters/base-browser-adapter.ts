@@ -233,8 +233,11 @@ export abstract class BaseBrowserAdapter implements IPlatformAdapter {
     set: remoteUnsupported,
     delete: remoteUnsupported,
     accounts: remoteUnsupported,
-    setAccount: remoteUnsupported,
-    deleteAccount: remoteUnsupported,
+    addAccount: remoteUnsupported,
+    removeAccount: remoteUnsupported,
+    setDefaultAccount: remoteUnsupported,
+    remoteAccount: remoteUnsupported,
+    setRemoteAccount: remoteUnsupported,
     hostRepos: remoteUnsupported,
     createHostRepo: remoteUnsupported,
   };

@@ -676,29 +676,38 @@ export interface CredentialsSurface {
   set(remoteUrl: string, repoPath: string, token: string): Promise<CredentialStatus | null>;
   /** Forget the pasted token: back to the user's git credentials. */
   delete(remoteUrl: string, repoPath: string): Promise<CredentialStatus | null>;
-  /** The user's account on each host Git accounts covers (GitHub,
-   *  GitLab), signed in or not. */
+  /** Every account on each host Git accounts covers (GitHub, GitLab),
+   *  each host's default first: those added, then the user's own tools'. */
   accounts(): Promise<GitAccount[]>;
-  /** Sign in to `host` with a pasted token, once the host accepts it.
-   *  Rejects with why it didn't. */
-  setAccount(host: string, token: string): Promise<GitAccount>;
-  /** Forget the token pasted for `host`: back to the user's own tools. */
-  deleteAccount(host: string): Promise<GitAccount>;
-  /** The user's repositories on each host they're signed in to as a
-   *  whole (`accounts`); hosts they aren't are left out. */
+  /** Add an account on `host` with a pasted token, once the host accepts
+   *  it (replacing the token of one already added). Rejects with why not;
+   *  answers with every account after. */
+  addAccount(host: string, token: string): Promise<GitAccount[]>;
+  /** Remove an account added on `host`. */
+  removeAccount(host: string, login: string): Promise<GitAccount[]>;
+  /** Make an added account its host's default. */
+  setDefaultAccount(host: string, login: string): Promise<GitAccount[]>;
+  /** The account chosen for the remote `url`; null: the host's default. */
+  remoteAccount(remoteUrl: string): Promise<string | null>;
+  /** Sign in to `url` as `login`, or (null) as the host's default. */
+  setRemoteAccount(remoteUrl: string, login: string | null): Promise<void>;
+  /** The user's repositories across their accounts on each host; hosts
+   *  they aren't signed in to are left out. */
   hostRepos(): Promise<HostListing[]>;
-  /** Create an empty private repository under the signed-in account on
-   *  `host` (one of `hostRepos`' hosts). Rejects with what to do instead. */
-  createHostRepo(host: string, name: string): Promise<HostRepo>;
+  /** Create an empty private repository under the account `login` on
+   *  `host`. Rejects with what to do instead. */
+  createHostRepo(host: string, login: string, name: string): Promise<HostRepo>;
 }
 
-/** Who the user is on a host, and how Notefig signs in there. */
+/** One account the user can sign in to a host as. */
 export interface GitAccount {
   host: string;
-  /** Where the token comes from; null: not signed in. */
-  source: Exclude<CredentialSource, "stored"> | null;
+  /** Where its token comes from: added in Notefig, or the user's tools. */
+  source: Exclude<CredentialSource, "stored">;
   /** Their login on the host, when it answered. */
   login: string | null;
+  /** What every remote on the host signs in with unless one is chosen. */
+  isDefault: boolean;
   /** The host refused the token. */
   rejected: boolean;
 }
@@ -714,6 +723,8 @@ export interface HostRepo {
   defaultBranch: string | null;
   /** In KiB, where the host says (GitHub). */
   sizeKb: number | null;
+  /** The login of the account that sees it. */
+  account: string | null;
 }
 
 export interface HostListing {

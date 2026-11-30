@@ -223,10 +223,13 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
     delete: (remoteUrl, repoPath) =>
       invoke<CredentialStatus | null>("credentials_delete", { remoteUrl, repoPath }),
     accounts: () => invoke<GitAccount[]>("git_accounts_list"),
-    setAccount: (host, token) => sentence(invoke<GitAccount>("git_accounts_set", { host, token })),
-    deleteAccount: (host) => sentence(invoke<GitAccount>("git_accounts_delete", { host })),
+    addAccount: (host, token) => sentence(invoke<GitAccount[]>("git_accounts_set", { host, token })),
+    removeAccount: (host, login) => sentence(invoke<GitAccount[]>("git_accounts_delete", { host, login })),
+    setDefaultAccount: (host, login) => sentence(invoke<GitAccount[]>("git_accounts_set_default", { host, login })),
+    remoteAccount: (remoteUrl) => invoke<string | null>("credentials_remote_account", { remoteUrl }),
+    setRemoteAccount: (remoteUrl, login) => sentence(invoke<void>("credentials_set_remote_account", { remoteUrl, login })),
     hostRepos: () => invoke<HostListing[]>("host_repos_list"),
-    createHostRepo: (host, name) => sentence(invoke<HostRepo>("host_repos_create", { host, name })),
+    createHostRepo: (host, login, name) => sentence(invoke<HostRepo>("host_repos_create", { host, login, name })),
   };
 
   private async pickDirectory(title: string): Promise<string | null> {

@@ -11,7 +11,7 @@ import { isHttpsRemote, isSshRemote } from "@notefig/git";
 import { useCore } from "@notefig/core/react";
 import type { HostRepo } from "@/adapters/platform-adapter.interface";
 import { useOpenProject } from "@/hooks/use-open-project";
-import { useCredentialsVersion, useHostRepos } from "@/modules/git-accounts/react";
+import { useCredentialsVersion, useGitAccounts, useHostRepos } from "@/modules/git-accounts/react";
 import { path as pathutil } from "@/utils/path";
 import { CloneCancelled, repoNameOf, type CloneInput, type CloneJob } from "./remote-clone";
 
@@ -83,6 +83,21 @@ export function useCloneTarget(url: string | null) {
 }
 
 export type CloneTarget = ReturnType<typeof useCloneTarget>;
+
+/** Picking one of the user's repositories signs its remote in as the
+ *  account that listed it, when that isn't the host's default; and which
+ *  hosts the user has more than one account on, to name it. */
+export function useRepoAccounts() {
+  const { gitAccounts } = useCore();
+  const accounts = useGitAccounts().data ?? [];
+  const defaultOn = (host: string) => accounts.find((account) => account.host === host && account.isDefault)?.login;
+  return {
+    several: (host: string) => accounts.filter((account) => account.host === host && account.login).length > 1,
+    signInAs: (repo: HostRepo) => {
+      if (repo.account && repo.account !== defaultOn(repo.host)) void gitAccounts.chooseFor(repo.url, repo.account);
+    },
+  };
+}
 
 /** Clone, then enter the project and sync it here if it syncs. While a
  *  clone runs, the form gives way to its progress. */

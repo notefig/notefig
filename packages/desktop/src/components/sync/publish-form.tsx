@@ -16,6 +16,7 @@ import { Link, SettingsButton } from "@/components/ui/quiet-controls";
 import { useAction, type Runner } from "@/hooks/use-action";
 import { hostLabel } from "@/modules/git-accounts";
 import { useGitAccounts } from "@/modules/git-accounts/react";
+import type { GitAccount } from "@/adapters/platform-adapter.interface";
 import type { PublishPreview, WorkspaceSync } from "@/modules/sync";
 import { getFileName } from "@/utils/fs";
 import { ProjectCredential } from "./project-credential";
@@ -95,19 +96,21 @@ function PickRepository({
   const { gitAccounts } = useCore();
   const [url, setUrl] = useState("");
   const accounts = useGitAccounts();
-  const signedIn = (accounts.data ?? []).filter((account) => account.source && !account.rejected);
+  const signedIn = (accounts.data ?? []).filter((account) => account.login && !account.rejected);
   const address = url.trim();
   const valid = isHttpsRemote(address) || isSshRemote(address);
   return (
     <div data-sync-publish="pick" className="space-y-2.5">
       <p className="leading-snug text-muted-foreground">{t("syncUnpublishedDescription")}</p>
       <CreateOnHost
-        hosts={signedIn.map((account) => account.host)}
+        accounts={signedIn}
         defaultName={getFileName(workspacePath)}
         action={action}
-        onCreate={(host, name) =>
-          check(`create ${host}`, async () => {
-            const created = await gitAccounts.createRepo(host, name);
+        onCreate={(account, name) =>
+          check("create", async () => {
+            const created = await gitAccounts.createRepo(account.host, account.login!, name);
+            // Pushed to as the account it was made under, default or not.
+            if (!account.isDefault) await gitAccounts.chooseFor(created.url, account.login);
             setUrl(created.url);
             return created.url;
           })
@@ -140,40 +143,42 @@ function PickRepository({
   );
 }
 
-/** A name, the account to create it on (when there's a choice), and Create. */
+/** A name, the account to create it under (when there's a choice), and
+ *  Create. */
 function CreateOnHost({
-  hosts,
+  accounts,
   defaultName,
   action,
   onCreate,
 }: {
-  hosts: string[];
+  accounts: GitAccount[];
   defaultName: string;
   action: Runner;
-  onCreate: (host: string, name: string) => void;
+  onCreate: (account: GitAccount, name: string) => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(defaultName);
   const [chosen, setChosen] = useState<string | null>(null);
-  if (hosts.length === 0) return null;
-  const host = chosen && hosts.includes(chosen) ? chosen : hosts[0]!;
+  if (accounts.length === 0) return null;
+  const keyOf = (account: GitAccount) => `${account.host}/${account.login}`;
+  const account = accounts.find((each) => keyOf(each) === chosen) ?? accounts[0]!;
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-2">
       <Input
         aria-label={t("syncPublishName")}
         className="h-8 min-w-0 flex-1 text-sm"
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      {hosts.length > 1 && (
-        <Select value={host} onValueChange={setChosen}>
-          <SelectTrigger aria-label={t("syncPublishOn")} className="h-8 w-32">
+      {accounts.length > 1 && (
+        <Select value={keyOf(account)} onValueChange={setChosen}>
+          <SelectTrigger aria-label={t("syncPublishOn")} className="h-8 w-52">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {hosts.map((each) => (
-              <SelectItem key={each} value={each}>
-                {hostLabel(each)}
+            {accounts.map((each) => (
+              <SelectItem key={keyOf(each)} value={keyOf(each)}>
+                {t("syncPublishAccount", { host: hostLabel(each.host), login: each.login })}
               </SelectItem>
             ))}
           </SelectContent>
@@ -181,11 +186,11 @@ function CreateOnHost({
       )}
       <SettingsButton
         type="button"
-        busy={action.busy === `create ${host}`}
+        busy={action.busy === "create"}
         disabled={action.busy !== null || !name.trim()}
-        onClick={() => onCreate(host, name.trim())}
+        onClick={() => onCreate(account, name.trim())}
       >
-        {hosts.length > 1 ? t("syncPublishCreateHere") : t("syncPublishCreate", { host: hostLabel(host) })}
+        {accounts.length > 1 ? t("syncPublishCreateHere") : t("syncPublishCreate", { host: hostLabel(account.host) })}
       </SettingsButton>
     </div>
   );

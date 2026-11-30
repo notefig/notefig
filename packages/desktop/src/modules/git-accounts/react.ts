@@ -37,3 +37,23 @@ export function useHostRepos() {
     staleTime: 60_000,
   });
 }
+
+/** The accounts on `host`, the default first. */
+export function useHostAccounts(host: string) {
+  const accounts = useGitAccounts();
+  return { ...accounts, data: accounts.data?.filter((account) => account.host === host) };
+}
+
+/** The account chosen for the remote `url` (null: the host's default),
+ *  read again after any credential change. */
+export function useChosenAccount(url: string) {
+  const { gitAccounts } = useCore();
+  const version = useCredentialsVersion();
+  return useQuery({
+    queryKey: ["remote-account", url, version],
+    queryFn: () => gitAccounts.chosenFor(url),
+    enabled: gitAccounts.supported,
+    staleTime: Infinity,
+    placeholderData: (previous) => previous,
+  });
+}

@@ -23,7 +23,8 @@ afterEach(() => {
 
 const remote = { url: "https://github.com/team/notes.git", branch: "main" };
 const ada: CredentialStatus = { source: "account", username: "ada" };
-const signedIn: GitAccount = { host: "github.com", source: "account", login: "ada", rejected: false };
+const signedIn: GitAccount = { host: "github.com", source: "account", login: "ada", isDefault: true, rejected: false };
+const work: GitAccount = { ...signedIn, login: "ada-work", isDefault: false };
 
 const workspacePath = "/work/notes";
 
@@ -44,24 +45,32 @@ function fakeSync(): WorkspaceSync {
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-async function render(state: Partial<SyncState>, credential: CredentialStatus | null = ada, accounts: GitAccount[] = []) {
+async function render(state: Partial<SyncState>, credential: CredentialStatus | null = ada, accounts: GitAccount[] = [signedIn]) {
   let current = credential;
+  let chosen: string | null = null;
   const credentials: CredentialsSurface = {
     supported: true,
     status: vi.fn(async () => current),
     set: vi.fn(async () => (current = { source: "stored", username: "x-access-token" })),
-    delete: vi.fn(async () => (current = credential)),
+    delete: vi.fn(async () => (current = ada)),
     accounts: vi.fn(async () => accounts),
-    setAccount: vi.fn(),
-    deleteAccount: vi.fn(),
+    addAccount: vi.fn(),
+    removeAccount: vi.fn(),
+    setDefaultAccount: vi.fn(),
+    remoteAccount: vi.fn(async () => chosen),
+    setRemoteAccount: vi.fn(async (_url: string, login: string | null) => {
+      chosen = login;
+      current = { source: "account", username: login ?? "ada" };
+    }),
     hostRepos: vi.fn(async () => []),
-    createHostRepo: vi.fn(async (host: string, name: string) => ({
+    createHostRepo: vi.fn(async (host: string, login: string, name: string) => ({
       host,
-      fullName: `ada/${name}`,
-      url: `https://${host}/ada/${name}.git`,
+      fullName: `${login}/${name}`,
+      url: `https://${host}/${login}/${name}.git`,
       private: true,
       defaultBranch: null,
       sizeKb: null,
+      account: login,
     })),
   };
   const core = createTestCore({
@@ -121,6 +130,22 @@ const click = (label: string) => act(async () => button(label).click());
 const stopActions = () => [...document.querySelectorAll("[data-sync-stop] button")].map((b) => b.textContent?.trim());
 /** The section header's controls, by label. */
 const header = () => ["Sync now"].filter((label) => button(label));
+/** Open a Radix select from the keyboard (jsdom has no pointer capture). */
+const openSelect = (trigger: HTMLElement) =>
+  act(async () => {
+    trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+const pickOption = async (label: string) => {
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === label)!;
+  await act(async () => {
+    option.focus();
+    option.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await settle();
+  await settle();
+};
 const deviceSwitch = () => document.querySelector<HTMLElement>('[role="switch"]');
 const type = (input: HTMLInputElement, value: string) =>
   act(async () => {
@@ -134,7 +159,7 @@ describe("a project's Sync settings", () => {
     const { sync, text } = await render({ setup: "off" });
     expect(document.querySelector("[data-sync-remote]")?.textContent).toContain("github.com/team/notesmain");
     expect(text()).toContain("Everyone who opens the project is asked");
-    expect(text()).toContain("Using your GitHub account (ada).");
+    expect(text()).toContain("Signing in as ada.");
 
     vi.mocked(sync.turnOn).mockRejectedValueOnce(new Error("These credentials can't push."));
     await click("Turn on sync");
@@ -156,19 +181,40 @@ describe("a project's Sync settings", () => {
     expect(on.sync.decline).toHaveBeenCalled();
   });
 
-  it("uses a token of the project's own, read again in place, and goes back to the account", async () => {
-    const { credentials, text } = await render({ setup: "on" });
-    await click("Use a token for this project only");
-    await type(document.querySelector('input[type="password"]')!, "ghp_x");
-    await click("Save");
-    await settle();
+  it("signs the remote in as another of the user's accounts, read again in place, and back to the default", async () => {
+    const { credentials, text } = await render({ setup: "on" }, ada, [signedIn, work]);
+    const trigger = () => document.querySelector<HTMLElement>('[aria-label="Account"]')!;
+    expect(trigger().textContent).toBe("Default (ada)");
+    await openSelect(trigger());
+    expect(options()).toEqual(["Default (ada)", "ada-work", "Add account…"]);
+    await pickOption("ada-work");
+    expect(credentials.setRemoteAccount).toHaveBeenCalledWith(remote.url, "ada-work");
+    expect(trigger().textContent).toBe("ada-work");
+    expect(text()).toContain("Signing in as ada-work.");
 
-    expect(credentials.set).toHaveBeenCalledWith(remote.url, workspacePath, "ghp_x");
-    expect(text()).toContain("Using this project's own token.");
-    await click("Use my account instead");
+    await openSelect(trigger());
+    await pickOption("Default (ada)");
+    expect(credentials.setRemoteAccount).toHaveBeenLastCalledWith(remote.url, null);
+  });
+
+  it("drops a token saved for the repository from before accounts", async () => {
+    const { credentials, text } = await render({ setup: "on" }, { source: "stored", username: "x-access-token" });
+    expect(text()).toContain("Using a token saved for this repository.");
+    expect(document.querySelector('[aria-label="Account"]')).toBeNull();
+    await click("Use my accounts instead");
     await settle();
     expect(credentials.delete).toHaveBeenCalledWith(remote.url, workspacePath);
-    expect(text()).toContain("Using your GitHub account (ada).");
+    expect(text()).toContain("Signing in as ada.");
+  });
+
+  it("takes a token for a remote on a host accounts don't cover", async () => {
+    const self = { url: "https://git.example.com/team/notes.git", branch: "main" };
+    const { credentials } = await render({ setup: "on", remote: self }, { source: "git", username: "ada" });
+    expect(document.querySelector('[aria-label="Account"]')).toBeNull();
+    await click("Use a token for this repository");
+    await type(document.querySelector('input[type="password"]')!, "tok");
+    await click("Save");
+    expect(credentials.set).toHaveBeenCalledWith(self.url, workspacePath, "tok");
   });
 
   it("signs in over SSH with the ssh-agent, with no token to paste", async () => {
@@ -179,8 +225,8 @@ describe("a project's Sync settings", () => {
   });
 
   it("sends a remote nothing signs in to to Git accounts, without asking for a token", async () => {
-    const { text, core } = await render({ setup: "off" }, null);
-    expect(text()).toContain("Not signed in to GitHub. Sign in under Git accounts.");
+    const { text, core } = await render({ setup: "off" }, null, []);
+    expect(text()).toContain("Not signed in to GitHub. Add an account under Git accounts.");
     expect(document.querySelector('input[type="password"]')).toBeNull();
     await click("Git accounts");
     expect(new URLSearchParams(core.url.search()).get("settings")).toBe("git-accounts");
@@ -303,7 +349,9 @@ describe("Sync settings for a folder with no remote", () => {
     expect((document.querySelector('[aria-label="Repository name"]') as HTMLInputElement).value).toBe("notes");
 
     await click("Create on GitHub");
-    expect(credentials.createHostRepo).toHaveBeenCalledWith("github.com", "notes");
+    expect(credentials.createHostRepo).toHaveBeenCalledWith("github.com", "ada", "notes");
+    // The default account pushes it: nothing to pick for the remote.
+    expect(credentials.setRemoteAccount).not.toHaveBeenCalled();
     expect(sync.previewPublish).toHaveBeenCalledWith("https://github.com/ada/notes.git");
     expect(text()).toContain("3 files go to github.com/ada/notes, on main.");
     expect(text()).toContain("Left out: .claude.");
@@ -313,12 +361,21 @@ describe("Sync settings for a folder with no remote", () => {
     expect(sync.publish).toHaveBeenCalledWith("https://github.com/ada/notes.git");
   });
 
+  it("creates it under another account, and pushes to it as that account", async () => {
+    const { credentials } = await render({ setup: "unpublished", remote: null }, ada, [signedIn, work]);
+    await openSelect(document.querySelector<HTMLElement>('[aria-label="Account"]')!);
+    await pickOption("GitHub · ada-work");
+    await click("Create");
+    expect(credentials.createHostRepo).toHaveBeenCalledWith("github.com", "ada-work", "notes");
+    expect(credentials.setRemoteAccount).toHaveBeenCalledWith("https://github.com/ada-work/notes.git", "ada-work");
+  });
+
   it("takes an empty repository's address, says how it signs in, and what's wrong with it", async () => {
-    const { sync, text } = await render({ setup: "unpublished", remote: null });
+    const { sync, text } = await render({ setup: "unpublished", remote: null }, ada, []);
     expect(button("Create on GitHub")).toBeUndefined();
     await type(document.querySelector('[aria-label="Repository"]')!, "https://gitlab.com/team/wiki.git");
     await settle();
-    expect(text()).toContain("Using your GitLab account (ada).");
+    expect(text()).toContain("Signing in as ada.");
 
     vi.mocked(sync.previewPublish).mockRejectedValueOnce(new Error("gitlab.com/team/wiki isn't empty."));
     await click("Next");

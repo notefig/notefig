@@ -4,9 +4,10 @@
 //! A remote's credential comes from, in order:
 //! 1. a token pasted into Notefig for one project's remote, kept in the OS
 //!    keychain per remote (`host/owner/repo`, see `git_http::remote_key`);
-//! 2. the user's account on the remote's host: a token pasted under
-//!    Settings → Git accounts, kept per host (`account:<host>`) with the
-//!    login it belongs to;
+//! 2. one of the user's accounts on the remote's host, added under
+//!    Settings → Git accounts (`account:<host>/<login>`): the one chosen
+//!    for this remote (`remote-account:<key>`), else the host's default
+//!    (the first added there, listed in `accounts`);
 //! 3. git's own credential helper (`git credential fill`), when git is
 //!    installed — whatever the user set up for git (osxkeychain, GCM,
 //!    libsecret, a store file) works as it does for git;
@@ -192,38 +193,133 @@ async fn github_cli(key: &str) -> Option<Credential> {
 
 // ── The user's accounts (Settings → Git accounts) ──────────────────────
 
-fn account_key(host: &str) -> String {
-    format!("account:{host}")
+/// The keychain entry listing the accounts added, in order: the first on a
+/// host is its default.
+const ACCOUNTS_INDEX: &str = "accounts";
+
+/// An account added under Git accounts: its token is kept on its own.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AccountRef {
+    pub host: String,
+    pub login: String,
 }
 
-/// What the keychain keeps for an account: the token, and whose it is.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Account {
-    token: String,
-    login: String,
+/// One read-modify-write of the index at a time.
+static ACCOUNTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn token_key(host: &str, login: &str) -> String {
+    format!("account:{host}/{login}")
 }
 
-/// The token pasted for the whole of `host`, if any.
-pub(crate) async fn account(host: &str) -> Option<Credential> {
-    let saved = keychain(|entry| entry.get_password(), &account_key(host)).await.ok().flatten()?;
-    let Account { token, login } = serde_json::from_str(&saved).ok()?;
-    Some(Credential { username: token_username(host).into(), token, source: Source::Account, login: Some(login) })
+fn choice_key(remote: &str) -> String {
+    format!("remote-account:{remote}")
 }
 
-/// Keep `token` as the user's account `login` on `host`: every remote
-/// there uses it unless a project has its own token.
-pub(crate) async fn set_account(host: &str, token: &str, login: &str) -> Result<(), String> {
-    let saved = serde_json::to_string(&Account { token: token.into(), login: login.into() }).map_err(|e| e.to_string())?;
-    keychain(move |entry| entry.set_password(&saved), &account_key(host)).await?;
+/// The accounts added, in order.
+pub(crate) async fn added_accounts() -> Vec<AccountRef> {
+    let saved = keychain(|entry| entry.get_password(), ACCOUNTS_INDEX).await.ok().flatten();
+    saved.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+async fn write_accounts(list: Vec<AccountRef>) -> Result<(), String> {
+    let json = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+    keychain(move |entry| entry.set_password(&json), ACCOUNTS_INDEX).await?;
+    Ok(())
+}
+
+/// The default account's login on `host`: the first added there.
+pub(crate) fn default_login<'a>(list: &'a [AccountRef], host: &str) -> Option<&'a str> {
+    list.iter().find(|account| account.host == host).map(|account| account.login.as_str())
+}
+
+/// `list` with `host`/`login` first among `host`'s accounts (its default),
+/// the others in their order.
+fn promoted(list: Vec<AccountRef>, host: &str, login: &str) -> Vec<AccountRef> {
+    let (chosen, rest): (Vec<_>, Vec<_>) = list.into_iter().partition(|a| a.host == host && a.login == login);
+    let mut out = Vec::with_capacity(chosen.len() + rest.len());
+    let mut placed = false;
+    for account in rest {
+        if !placed && account.host == host {
+            out.extend(chosen.iter().cloned());
+            placed = true;
+        }
+        out.push(account);
+    }
+    if !placed {
+        out.extend(chosen);
+    }
+    out
+}
+
+/// The token added for `login` on `host`, if any.
+pub(crate) async fn account(host: &str, login: &str) -> Option<Credential> {
+    let token = keychain(|entry| entry.get_password(), &token_key(host, login)).await.ok().flatten()?;
+    Some(Credential { username: token_username(host).into(), token, source: Source::Account, login: Some(login.into()) })
+}
+
+async fn default_account(host: &str) -> Option<Credential> {
+    let list = added_accounts().await;
+    account(host, default_login(&list, host)?).await
+}
+
+/// Add `login`'s token on `host` (or replace it). The first account on a
+/// host becomes its default.
+pub(crate) async fn add_account(host: &str, login: &str, token: &str) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    let token = token.to_string();
+    keychain(move |entry| entry.set_password(&token), &token_key(host, login)).await?;
+    let mut list = added_accounts().await;
+    if !list.iter().any(|a| a.host == host && a.login == login) {
+        list.push(AccountRef { host: host.into(), login: login.into() });
+        write_accounts(list).await?;
+    }
     clear_host_session(host);
     Ok(())
 }
 
-/// Forget the account's token: back to the user's git credentials.
-pub(crate) async fn delete_account(host: &str) -> Result<(), String> {
-    keychain(|entry| entry.delete_credential(), &account_key(host)).await?;
+/// Forget `login`'s token on `host`.
+pub(crate) async fn remove_account(host: &str, login: &str) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    keychain(|entry| entry.delete_credential(), &token_key(host, login)).await?;
+    let list = added_accounts().await.into_iter().filter(|a| !(a.host == host && a.login == login)).collect();
+    write_accounts(list).await?;
     clear_host_session(host);
     Ok(())
+}
+
+/// Make `login` the account every remote on `host` uses by default.
+pub(crate) async fn make_default(host: &str, login: &str) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    write_accounts(promoted(added_accounts().await, host, login)).await?;
+    clear_host_session(host);
+    Ok(())
+}
+
+/// The account chosen for the remote `key` (`host/owner/repo`), if one was.
+pub(crate) async fn remote_account(key: &str) -> Option<String> {
+    keychain(|entry| entry.get_password(), &choice_key(key)).await.ok().flatten()
+}
+
+/// Sign in to the remote `key` as `login`, or (None) as the host's default.
+pub(crate) async fn set_remote_account(key: &str, login: Option<String>) -> Result<(), String> {
+    match login {
+        Some(login) => keychain(move |entry| entry.set_password(&login), &choice_key(key)).await?,
+        None => keychain(|entry| entry.delete_credential(), &choice_key(key)).await?,
+    };
+    clear_remote_session(key);
+    Ok(())
+}
+
+/// The account a remote signs in with: the one chosen for it, else the
+/// host's default.
+async fn account_for_remote(key: &str) -> Option<Credential> {
+    let host = key.split('/').next().unwrap_or(key);
+    if let Some(login) = remote_account(key).await {
+        if let Some(found) = account(host, &login).await {
+            return Some(found);
+        }
+    }
+    default_account(host).await
 }
 
 /// A token as pasted: trimmed, and one word.
@@ -252,7 +348,7 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
     });
     let stored = match stored {
         Some(found) => Some(found),
-        None => account(key.split('/').next().unwrap_or(key)).await,
+        None => account_for_remote(key).await,
     };
     let refused = |source| session(|s| s.refused.contains(&(context.clone(), source)));
     let found = match stored {
@@ -277,19 +373,16 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
     found
 }
 
-/// The user's account on a whole host (their Git accounts token, git's
-/// helper asked for the host alone, then the GitHub CLI), for the host's
-/// own API: who they are, and their repositories (`host_repos.rs`). A
-/// project's own token is kept per repository, so it never answers here.
-pub(crate) async fn for_host(host: &str) -> Option<Credential> {
-    if let Some(found) = account(host).await {
-        return Some(found);
-    }
+/// What the user's own tools sign in to a whole host with: git's helper
+/// (asked for the host alone), and the GitHub CLI.
+pub(crate) async fn user_tools(host: &str) -> [Option<Credential>; 2] {
     let input = format!("protocol=https\nhost={host}\n\n");
-    if let Some((username, token)) = run_tool("git", &["credential", "fill"], Some(input), None).await.as_deref().and_then(parse_fill) {
-        return Some(Credential { username, token, source: Source::Git, login: None });
-    }
-    github_cli(&format!("{host}/")).await
+    let git = run_tool("git", &["credential", "fill"], Some(input), None)
+        .await
+        .as_deref()
+        .and_then(parse_fill)
+        .map(|(username, token)| Credential { username, token, source: Source::Git, login: None });
+    [git, github_cli(&format!("{host}/")).await]
 }
 
 /// The credential for a request to the remote `key`.
@@ -371,6 +464,18 @@ pub async fn credentials_delete(remote_url: String, repo_path: String) -> Result
     Ok(status_of(&key, &repo_path).await)
 }
 
+/// The account chosen for this remote; None: the host's default.
+#[tauri::command]
+pub async fn credentials_remote_account(remote_url: String) -> Result<Option<String>, String> {
+    Ok(remote_account(&key_of(&remote_url)?).await)
+}
+
+/// Sign in to this remote as `login`, or (None) as the host's default.
+#[tauri::command]
+pub async fn credentials_set_remote_account(remote_url: String, login: Option<String>) -> Result<(), String> {
+    set_remote_account(&key_of(&remote_url)?, login).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,6 +547,29 @@ mod tests {
             assert!(!s.found.contains_key(&here));
             assert!(s.found.contains_key(&elsewhere));
         });
+    }
+
+    fn refs(pairs: &[(&str, &str)]) -> Vec<AccountRef> {
+        pairs.iter().map(|(host, login)| AccountRef { host: (*host).into(), login: (*login).into() }).collect()
+    }
+
+    #[test]
+    fn the_first_account_on_a_host_is_its_default() {
+        let list = refs(&[("gitlab.com", "g"), ("github.com", "ada"), ("github.com", "work")]);
+        assert_eq!(default_login(&list, "github.com"), Some("ada"));
+        assert_eq!(default_login(&list, "gitlab.com"), Some("g"));
+        assert_eq!(default_login(&list, "example.com"), None);
+    }
+
+    #[test]
+    fn making_an_account_the_default_moves_it_first_on_its_host_only() {
+        let list = refs(&[("gitlab.com", "g"), ("github.com", "ada"), ("github.com", "work")]);
+        assert_eq!(
+            promoted(list.clone(), "github.com", "work"),
+            refs(&[("gitlab.com", "g"), ("github.com", "work"), ("github.com", "ada")])
+        );
+        assert_eq!(promoted(list.clone(), "github.com", "ada"), list);
+        assert_eq!(promoted(list.clone(), "github.com", "nobody"), list);
     }
 
     #[test]

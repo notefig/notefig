@@ -98,7 +98,6 @@ function renderWithSettingsModal(initialSearch = "") {
                 null,
                 createElement(SettingsModal, {
                   direction: "ltr",
-                  onDirectionChange: () => {},
                   onFocusTab: () => true,
                 }),
               ),

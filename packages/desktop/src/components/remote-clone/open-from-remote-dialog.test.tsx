@@ -23,7 +23,12 @@ afterEach(() => {
 });
 
 const PARENT = "/Users/ada/Documents/Notefig";
-const notes = { host: "github.com", fullName: "ada/notes", url: "https://github.com/ada/notes.git", private: true, defaultBranch: "main", sizeKb: 10 };
+const notes = { host: "github.com", fullName: "ada/notes", url: "https://github.com/ada/notes.git", private: true, defaultBranch: "main", sizeKb: 10, account: "ada" };
+const client = { ...notes, fullName: "acme/handbook", url: "https://github.com/acme/handbook.git", account: "ada-work" };
+const accounts = [
+  { host: "github.com", source: "account", login: "ada", isDefault: true, rejected: false },
+  { host: "github.com", source: "account", login: "ada-work", isDefault: false, rejected: false },
+];
 const big = { ...notes, fullName: "ada/big", url: "https://github.com/ada/big.git", sizeKb: 900_000 };
 
 function job(): CloneJob & { finish(): void; fail(error: Error): void } {
@@ -57,6 +62,8 @@ async function render({ hosts = [{ host: "github.com", repos: [notes, big] }] as
   const credentials = {
     supported: true,
     hostRepos: vi.fn(async () => hosts),
+    accounts: vi.fn(async () => accounts),
+    setRemoteAccount: vi.fn(async () => {}),
   } as unknown as CredentialsSurface;
   const sync = { state: (): SyncState => ({ ...INITIAL_SYNC_STATE, setup: "ask" }), whenReady: async () => {}, turnOn: vi.fn(async () => {}) };
   const core = createTestCore({
@@ -79,7 +86,7 @@ async function render({ hosts = [{ host: "github.com", repos: [notes, big] }] as
     ),
   );
   await settle();
-  return { remoteClone, running, sync, core };
+  return { remoteClone, running, sync, core, credentials };
 }
 
 const settle = (ms = 0) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -128,6 +135,21 @@ describe("Open from Remote", () => {
     expect(remoteClone.close).toHaveBeenCalled();
     // A project that syncs syncs here.
     await vi.waitFor(() => expect(sync.turnOn).toHaveBeenCalled());
+  });
+
+  it("signs a repository from another account in as that account, and names the account in the list", async () => {
+    const { remoteClone, credentials } = await render({ hosts: [{ host: "github.com", repos: [notes, client] }] });
+    const row = [...document.querySelectorAll<HTMLElement>("[data-testid=host-repos] button")].find((b) => b.textContent?.startsWith("acme/handbook"));
+    expect(row?.textContent).toContain("ada-work · github.com");
+    await pick("acme/handbook");
+    expect(credentials.setRemoteAccount).toHaveBeenCalledWith(client.url, "ada-work");
+    // Read again once the account is chosen.
+    await vi.waitFor(() => expect(remoteClone.branches).toHaveBeenCalledTimes(2));
+
+    vi.mocked(credentials.setRemoteAccount).mockClear();
+    await type(urlInput(), "");
+    await pick("ada/notes");
+    expect(credentials.setRemoteAccount).not.toHaveBeenCalled();
   });
 
   it("clones a big repository with its latest commit only, into a folder the user picks", async () => {

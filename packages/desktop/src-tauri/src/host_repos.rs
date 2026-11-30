@@ -2,16 +2,17 @@
 //! their repositories there: listed for "Open from remote", and created for
 //! "Publish" (MET-276), through each host's own API.
 //!
-//! The account is the one the user signs in to the whole host with
-//! (`credentials::for_host`): a token pasted under Git accounts, else their
-//! own tools'. The token goes only to that host's API, from here; JS learns
-//! who the account is and its repositories, never the secret. A host with
-//! no account is skipped: its repositories are reached by pasting a URL.
+//! A host can have several accounts: those added under Git accounts (the
+//! first is the host's default), then whatever the user's own tools sign
+//! in with (git's credential helper, the GitHub CLI). Repositories are
+//! listed across all of them, each with the account that sees it. Tokens
+//! go only to their host's API, from here; JS learns who each account is
+//! and its repositories, never a secret.
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::credentials;
+use crate::credentials::{self, Credential};
 use crate::git_http::shared_client;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,17 +62,21 @@ pub struct HostRepo {
     default_branch: Option<String>,
     /// What the host reports, in KiB; GitHub only.
     size_kb: Option<u64>,
+    /// The login of the account that sees it.
+    account: Option<String>,
 }
 
-/// Who the user is on a host, and how Notefig signs in there.
-#[derive(Serialize, Debug, PartialEq)]
+/// One account the user can sign in to a host as.
+#[derive(Serialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct GitAccount {
     host: String,
-    /// Where the token comes from; None: not signed in.
-    source: Option<credentials::Source>,
+    /// Where its token comes from.
+    source: credentials::Source,
     /// Their login on the host, when it answered.
     login: Option<String>,
+    /// What every remote on the host signs in with unless one is chosen.
+    is_default: bool,
     /// The host refused the token.
     rejected: bool,
 }
@@ -93,6 +98,7 @@ fn repo_of(host: Host, value: &Value) -> Option<HostRepo> {
             private: value.get("private").and_then(Value::as_bool).unwrap_or(false),
             default_branch: text("default_branch"),
             size_kb: value.get("size").and_then(Value::as_u64),
+            account: None,
         },
         Host::GitLab => HostRepo {
             host: host.name().into(),
@@ -101,17 +107,13 @@ fn repo_of(host: Host, value: &Value) -> Option<HostRepo> {
             private: text("visibility").as_deref() != Some("public"),
             default_branch: text("default_branch"),
             size_kb: None,
+            account: None,
         },
     })
 }
 
-/// One call to a host's API with the host's credential: the status and
-/// the JSON body. Err: no credential, or no answer.
-async fn call(host: Host, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<(u16, Value), String> {
-    let found = credentials::for_host(host.name()).await.ok_or_else(|| format!("Not signed in to {}.", host.label()))?;
-    call_with(host, &found.token, method, path, body).await
-}
-
+/// One call to a host's API with `token`: the status and the JSON body.
+/// Err: no answer.
 async fn call_with(host: Host, token: &str, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<(u16, Value), String> {
     let mut request = shared_client()?
         .request(method, host.api(path))
@@ -127,17 +129,36 @@ async fn call_with(host: Host, token: &str, method: reqwest::Method, path: &str,
     Ok((status, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
 }
 
-async fn list_host(host: Host) -> Option<HostListing> {
+/// One account's repositories on `host`; None if it couldn't list them.
+async fn list_account(host: Host, credential: &Credential, login: Option<String>) -> Option<Vec<HostRepo>> {
     let path = match host {
         Host::GitHub => "/user/repos?per_page=100&sort=pushed",
         Host::GitLab => "/projects?membership=true&order_by=last_activity_at&per_page=100&simple=true",
     };
-    let (status, body) = call(host, reqwest::Method::GET, path, None).await.ok()?;
+    let (status, body) = call_with(host, &credential.token, reqwest::Method::GET, path, None).await.ok()?;
     if status != 200 {
         return None;
     }
-    let repos = body.as_array()?.iter().filter_map(|value| repo_of(host, value)).collect();
-    Some(HostListing { host: host.name().into(), repos })
+    let repos = body.as_array()?.iter().filter_map(|value| repo_of(host, value));
+    Some(repos.map(|repo| HostRepo { account: login.clone(), ..repo }).collect())
+}
+
+/// Every account's repositories on `host`, each listed once (under the
+/// first account that sees it, the default first); None if no account
+/// listed any.
+async fn list_host(host: Host) -> Option<HostListing> {
+    let mut repos: Vec<HostRepo> = Vec::new();
+    let mut listed = false;
+    for (account, credential) in accounts_on(host).await.into_iter().filter(|(account, _)| !account.rejected) {
+        let Some(found) = list_account(host, &credential, account.login).await else { continue };
+        listed = true;
+        for repo in found {
+            if !repos.iter().any(|seen| seen.full_name == repo.full_name) {
+                repos.push(repo);
+            }
+        }
+    }
+    listed.then(|| HostListing { host: host.name().into(), repos })
 }
 
 /// The repositories on each host the user is signed in to, most recently
@@ -157,34 +178,57 @@ fn login_of(host: Host, body: &Value) -> Option<String> {
     body.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
-async fn account_on(host: Host) -> GitAccount {
-    let mut account = GitAccount { host: host.name().into(), source: None, login: None, rejected: false };
-    let Some(found) = credentials::for_host(host.name()).await else {
-        return account;
-    };
-    account.source = Some(found.source);
-    account.login = found.login.clone();
-    if let Ok((status, body)) = call_with(host, &found.token, reqwest::Method::GET, "/user", None).await {
-        account.rejected = status == 401;
-        account.login = login_of(host, &body).or(account.login);
+/// Who `credential` signs in as on `host`, and whether the host refused it.
+async fn who(host: Host, credential: &Credential) -> (Option<String>, bool) {
+    match call_with(host, &credential.token, reqwest::Method::GET, "/user", None).await {
+        Ok((401, _)) => (credential.login.clone(), true),
+        Ok((_, body)) => (login_of(host, &body).or_else(|| credential.login.clone()), false),
+        Err(_) => (credential.login.clone(), false),
     }
-    account
+}
+
+/// Every account the user can sign in to `host` as, the default first:
+/// those added (in order), then their own tools'. The same login through
+/// two ways is listed once, the first way.
+async fn accounts_on(host: Host) -> Vec<(GitAccount, Credential)> {
+    let mut found = Vec::new();
+    for added in credentials::added_accounts().await.into_iter().filter(|a| a.host == host.name()) {
+        found.extend(credentials::account(host.name(), &added.login).await);
+    }
+    found.extend(credentials::user_tools(host.name()).await.into_iter().flatten());
+    let mut accounts: Vec<(GitAccount, Credential)> = Vec::new();
+    for credential in found {
+        let (login, rejected) = who(host, &credential).await;
+        if login.is_some() && accounts.iter().any(|(account, _)| account.login == login) {
+            continue;
+        }
+        let account = GitAccount {
+            host: host.name().into(),
+            source: credential.source,
+            login,
+            is_default: accounts.is_empty(),
+            rejected,
+        };
+        accounts.push((account, credential));
+    }
+    accounts
 }
 
 fn host_of(name: &str) -> Result<Host, String> {
     Host::of(name).ok_or_else(|| "Git accounts are for GitHub and GitLab.".into())
 }
 
-/// The user's account on each host, and where its token comes from.
+/// Every account on each host, the default first.
 #[tauri::command]
 pub async fn git_accounts_list() -> Result<Vec<GitAccount>, String> {
-    let (github, gitlab) = tokio::join!(account_on(Host::GitHub), account_on(Host::GitLab));
-    Ok(vec![github, gitlab])
+    let (github, gitlab) = tokio::join!(accounts_on(Host::GitHub), accounts_on(Host::GitLab));
+    Ok(github.into_iter().chain(gitlab).map(|(account, _)| account).collect())
 }
 
-/// Sign in to `host` with a pasted token, once the host says whose it is.
+/// Add an account on `host` with a pasted token, once the host says whose
+/// it is. Adding one already there replaces its token.
 #[tauri::command]
-pub async fn git_accounts_set(host: String, token: String) -> Result<GitAccount, String> {
+pub async fn git_accounts_set(host: String, token: String) -> Result<Vec<GitAccount>, String> {
     let host = host_of(&host)?;
     let token = credentials::clean_token(&token)?;
     let (status, body) = call_with(host, &token, reqwest::Method::GET, "/user", None).await?;
@@ -193,16 +237,22 @@ pub async fn git_accounts_set(host: String, token: String) -> Result<GitAccount,
         (401, _) => return Err(format!("{} didn't accept that token.", host.label())),
         _ => return Err(format!("{} couldn't check that token ({status}). Try again.", host.label())),
     };
-    credentials::set_account(host.name(), &token, &login).await?;
-    Ok(account_on(host).await)
+    credentials::add_account(host.name(), &login, &token).await?;
+    git_accounts_list().await
 }
 
-/// Forget the pasted token for `host`: back to the user's own tools.
+/// Remove an account added on `host`.
 #[tauri::command]
-pub async fn git_accounts_delete(host: String) -> Result<GitAccount, String> {
-    let host = host_of(&host)?;
-    credentials::delete_account(host.name()).await?;
-    Ok(account_on(host).await)
+pub async fn git_accounts_delete(host: String, login: String) -> Result<Vec<GitAccount>, String> {
+    credentials::remove_account(host_of(&host)?.name(), &login).await?;
+    git_accounts_list().await
+}
+
+/// Make an added account its host's default.
+#[tauri::command]
+pub async fn git_accounts_set_default(host: String, login: String) -> Result<Vec<GitAccount>, String> {
+    credentials::make_default(host_of(&host)?.name(), &login).await?;
+    git_accounts_list().await
 }
 
 /// What a refused create means, for the user.
@@ -217,10 +267,10 @@ fn create_error(host: Host, name: &str, status: u16, body: &Value) -> String {
     }
 }
 
-/// Create an empty private repository named `name` under the signed-in
-/// account on `host`.
+/// Create an empty private repository named `name` under the account
+/// `login` on `host`.
 #[tauri::command]
-pub async fn host_repos_create(host: String, name: String) -> Result<HostRepo, String> {
+pub async fn host_repos_create(host: String, login: String, name: String) -> Result<HostRepo, String> {
     let host = Host::of(&host).ok_or("Repositories can be created on GitHub and GitLab.")?;
     let name = name.trim().to_string();
     if name.is_empty() || name.contains('/') || name.contains(char::is_whitespace) {
@@ -230,11 +280,17 @@ pub async fn host_repos_create(host: String, name: String) -> Result<HostRepo, S
         Host::GitHub => ("/user/repos", json!({ "name": name, "private": true })),
         Host::GitLab => ("/projects", json!({ "name": name, "path": name, "visibility": "private" })),
     };
-    let (status, reply) = call(host, reqwest::Method::POST, path, Some(body)).await?;
+    let accounts = accounts_on(host).await;
+    let (_, credential) = accounts
+        .iter()
+        .find(|(account, _)| account.login.as_deref() == Some(login.as_str()))
+        .ok_or_else(|| format!("You're not signed in to {} as {login}.", host.label()))?;
+    let (status, reply) = call_with(host, &credential.token, reqwest::Method::POST, path, Some(body)).await?;
     if status != 201 {
         return Err(create_error(host, &name, status, &reply));
     }
-    repo_of(host, &reply).ok_or_else(|| format!("{} answered in a way Notefig doesn't understand.", host.label()))
+    let repo = repo_of(host, &reply).ok_or_else(|| format!("{} answered in a way Notefig doesn't understand.", host.label()))?;
+    Ok(HostRepo { account: Some(login), ..repo })
 }
 
 #[cfg(test)]
@@ -253,6 +309,7 @@ mod tests {
                 private: true,
                 default_branch: Some("main".into()),
                 size_kb: Some(42),
+                account: None,
             })
         );
         let gitlab = json!({ "path_with_namespace": "team/sub/notes", "http_url_to_repo": "https://gitlab.com/team/sub/notes.git", "visibility": "internal" });

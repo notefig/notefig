@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@notefig/ui/utils";
 import { useCore } from "@notefig/core/react";
 import type { HostRepo } from "@/adapters/platform-adapter.interface";
-import { GIT_ACCOUNTS_SECTION } from "@/components/git/sections";
+import { GIT_ACCOUNTS_SECTION } from "@/components/editor/settings-section-ids";
 import { Link } from "@/components/ui/quiet-controls";
 import { useOpenSettingsSection } from "@/hooks/use-open-settings-section";
 import { SHALLOW_ABOVE_KB, SignInNeeded, type CloneJob } from "@/modules/remote-clone";
@@ -30,6 +30,7 @@ import {
   useCloneTarget,
   useDebounced,
   useOpenFromRemoteOpen,
+  useRepoAccounts,
   useRepoMatches,
   useStartClone,
   type CloneTarget,
@@ -64,6 +65,7 @@ function OpenFromRemoteForm() {
   const url = picked?.url ?? (isRemoteUrl(typed) ? typed : null);
   const target = useCloneTarget(url);
   const { job, error, start } = useStartClone();
+  const repoAccounts = useRepoAccounts();
 
   if (job) return <Cloning label={remoteLabel(url ?? "")} job={job} onCancel={() => remoteClone.close()} />;
 
@@ -91,9 +93,11 @@ function OpenFromRemoteForm() {
           setText(next);
           setPicked(null);
         }}
+        several={repoAccounts.several}
         onPick={(repo) => {
           setPicked(repo);
           setText(repo.url);
+          repoAccounts.signInAs(repo);
         }}
       />
       {url && <TargetFields target={target} />}
@@ -116,11 +120,15 @@ function RepositoryField({
   picked,
   onText,
   onPick,
+  several,
 }: {
   text: string;
   picked: HostRepo | null;
   onText: (text: string) => void;
   onPick: (repo: HostRepo) => void;
+  /** Whether the user has more than one account on a host: then each row
+   *  names the account. */
+  several: (host: string) => boolean;
 }) {
   const { t } = useTranslation();
   const { matches, any } = useRepoMatches(text, picked);
@@ -150,7 +158,9 @@ function RepositoryField({
               >
                 <span className="min-w-0 flex-1 truncate">{repo.fullName}</span>
                 {repo.private && <Lock className="size-3 shrink-0 text-muted-foreground" aria-label={t("clonePrivate")} />}
-                <span className="shrink-0 text-muted-foreground">{repo.host}</span>
+                <span className="shrink-0 text-muted-foreground">
+                  {several(repo.host) && repo.account ? `${repo.account} · ${repo.host}` : repo.host}
+                </span>
               </button>
             </li>
           ))}

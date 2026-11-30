@@ -27,6 +27,7 @@ import {
   BarChart3,
   KeyRound,
   Cloud,
+  FolderCog,
 } from "lucide-react";
 import {
   updateTelemetryConsent,
@@ -35,7 +36,8 @@ import {
 import { HarnessSettings } from "@/components/agent/harness-settings";
 import { UsageSettings } from "@/components/agent/usage-settings";
 import { GitAccountsSettings } from "@/components/git/git-accounts-settings";
-import { GIT_ACCOUNTS_SECTION, SYNC_SECTION } from "@/components/git/sections";
+import { GIT_ACCOUNTS_SECTION, PROJECT_SECTION, SYNC_SECTION } from "@/components/editor/settings-section-ids";
+import { ProjectGeneralSettings } from "@/components/project/project-general-settings";
 import { SyncSettings } from "@/components/sync/sync-settings";
 import { path as pathutil } from "@/utils/path";
 import { SettingRow, SettingsSection } from "./settings-section";
@@ -64,8 +66,8 @@ import {
 } from "@/components/app-updater";
 
 interface SettingsModalProps {
+  /** The focused project's text direction, which the modal is laid out in. */
   direction: "ltr" | "rtl";
-  onDirectionChange: (direction: "ltr" | "rtl") => void;
   onFocusTab: () => void;
 }
 
@@ -93,10 +95,15 @@ const SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
 /**
  * The focused project's sections, after the app's, under its name: what is
  * set for that project rather than for the app (as JetBrains marks a
- * project's settings, and Linear groups a workspace's).
+ * project's settings, and Linear groups a workspace's). Each renders for
+ * the project's path; a new project setting is a new entry here.
  */
-const PROJECT_SECTIONS: SettingsSectionDefinition[] = [
-  { id: SYNC_SECTION, label: "syncSettingsTitle", icon: Cloud },
+const PROJECT_SECTIONS: (SettingsSectionDefinition & {
+  title: string;
+  Section: React.ComponentType<{ workspacePath: string }>;
+})[] = [
+  { id: PROJECT_SECTION, label: "general", title: "projectGeneralTitle", icon: FolderCog, Section: ProjectGeneralSettings },
+  { id: SYNC_SECTION, label: "syncSettingsTitle", title: "syncSettingsTitle", icon: Cloud, Section: SyncSettings },
 ];
 
 export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0].id;
@@ -119,7 +126,6 @@ interface SettingsState {
 
 export function SettingsModal({
   direction,
-  onDirectionChange,
   onFocusTab,
 }: SettingsModalProps) {
   const { t } = useTranslation();
@@ -227,8 +233,6 @@ export function SettingsModal({
               <GeneralSettings
                 settings={settings}
                 setSettings={setSettings}
-                direction={direction}
-                onDirectionChange={onDirectionChange}
               />
             </SettingsSection>
 
@@ -257,13 +261,27 @@ export function SettingsModal({
             </SettingsSection>
 
             {project && (
-              <SettingsSection
-                id={SYNC_SECTION}
-                title={t("syncSettingsTitleFor", { project: pathutil.basename(project) })}
-                last
-              >
-                <SyncSettings workspacePath={project} />
-              </SettingsSection>
+              <>
+                <div data-settings-project={project} className="flex items-baseline gap-2 border-b border-border pb-3 pt-8">
+                  <FolderCog className="h-4 w-4 shrink-0 self-center text-muted-foreground" />
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t("projectSettings")}
+                  </span>
+                  <span className="truncate text-sm font-medium" title={project}>
+                    {pathutil.basename(project)}
+                  </span>
+                </div>
+                {PROJECT_SECTIONS.map(({ id, title, Section }, index) => (
+                  <SettingsSection
+                    key={id}
+                    id={id}
+                    title={t(title)}
+                    last={index === PROJECT_SECTIONS.length - 1}
+                  >
+                    <Section workspacePath={project} />
+                  </SettingsSection>
+                ))}
+              </>
             )}
           </ScrollArea>
         </div>
@@ -315,13 +333,9 @@ function SettingsIndexItem({
 function GeneralSettings({
   settings,
   setSettings,
-  direction,
-  onDirectionChange,
 }: {
   settings: SettingsState;
   setSettings: React.Dispatch<React.SetStateAction<SettingsState>>;
-  direction: "ltr" | "rtl";
-  onDirectionChange: (direction: "ltr" | "rtl") => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -346,24 +360,6 @@ function GeneralSettings({
             <SelectItem value="japanese">{t("japanese")}</SelectItem>
             <SelectItem value="arabic">{t("arabic")}</SelectItem>
             <SelectItem value="hebrew">{t("hebrew")}</SelectItem>
-          </SelectContent>
-        </Select>
-      </SettingRow>
-
-      <SettingRow
-        title={t("textDirection")}
-        description={t("textDirectionDesc")}
-      >
-        <Select
-          value={direction}
-          onValueChange={(value) => onDirectionChange(value as "ltr" | "rtl")}
-        >
-          <SelectTrigger className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ltr">{t("leftToRight")}</SelectItem>
-            <SelectItem value="rtl">{t("rightToLeft")}</SelectItem>
           </SelectContent>
         </Select>
       </SettingRow>

@@ -19,19 +19,34 @@ afterEach(() => {
 });
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+const account = (login: string, more: Partial<GitAccount> = {}): GitAccount => ({
+  host: "github.com",
+  source: "account",
+  login,
+  isDefault: false,
+  rejected: false,
+  ...more,
+});
 
 async function render(initial: GitAccount[]) {
   let accounts = initial;
+  /** Rust's order: the default first on each host. */
+  const ordered = () => accounts.map((a, i) => ({ ...a, isDefault: accounts.findIndex((b) => b.host === a.host) === i }));
   const credentials = {
     supported: true,
-    accounts: vi.fn(async () => accounts),
-    setAccount: vi.fn(async (host: string) => {
-      accounts = accounts.map((a) => (a.host === host ? { host, source: "account", login: "pasted", rejected: false } : a));
-      return accounts.find((a) => a.host === host)!;
+    accounts: vi.fn(async () => ordered()),
+    addAccount: vi.fn(async (host: string) => {
+      accounts = [...accounts, account("pasted", { host })];
+      return ordered();
     }),
-    deleteAccount: vi.fn(async (host: string) => {
-      accounts = accounts.map((a) => (a.host === host ? { host, source: null, login: null, rejected: false } : a));
-      return accounts.find((a) => a.host === host)!;
+    removeAccount: vi.fn(async (host: string, login: string) => {
+      accounts = accounts.filter((a) => !(a.host === host && a.login === login));
+      return ordered();
+    }),
+    setDefaultAccount: vi.fn(async (host: string, login: string) => {
+      const chosen = accounts.find((a) => a.host === host && a.login === login)!;
+      accounts = [chosen, ...accounts.filter((a) => a !== chosen)];
+      return ordered();
     }),
   } as unknown as CredentialsSurface;
   const core = createTestCore({ modules: [gitAccountsModule], platform: { credentials, ui: { openExternal: vi.fn() } as never } });
@@ -56,60 +71,79 @@ async function render(initial: GitAccount[]) {
   return { credentials, core };
 }
 
-const row = (host: string) => document.querySelector<HTMLElement>(`[data-git-account="${host}"]`)!;
-const buttonIn = (el: HTMLElement, label: string) =>
-  [...el.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label)!;
-const click = async (el: HTMLElement, label: string) => {
+const hostGroup = (host: string) => document.querySelector<HTMLElement>(`[data-git-host="${host}"]`)!;
+const rows = (host: string) =>
+  [...hostGroup(host).querySelectorAll<HTMLElement>("[data-git-account]")].map((row) => row.textContent);
+const buttonIn = (el: HTMLElement | Document, label: string) =>
+  [...el.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(
+    (b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
+  )!;
+const click = async (el: HTMLElement | Document, label: string) => {
   await act(async () => buttonIn(el, label).click());
   await settle();
 };
+/** Open an account's menu (Radix opens it on pointerdown). */
+const openMenu = (login: string) =>
+  act(async () => {
+    buttonIn(document, `${login} options`).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+  });
+const paste = async (el: HTMLElement, token: string) => {
+  const input = el.querySelector<HTMLInputElement>('input[type="password"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, token);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
 
 describe("Settings → Git accounts", () => {
-  it("shows who you are on each host, and through what", async () => {
+  it("lists every account on each host, the default first and marked, with where its token comes from", async () => {
     await render([
-      { host: "github.com", source: "github-cli", login: "ada", rejected: false },
-      { host: "gitlab.com", source: "account", login: "ada", rejected: true },
+      account("ada"),
+      account("ada-work", { source: "github-cli" }),
+      account("old", { host: "gitlab.com", rejected: true }),
     ]);
-    expect(row("gitlab.com").textContent).toContain("GitLab refused this sign-in.");
-    expect(row("github.com").textContent).toContain("Signed in as ada, through the GitHub CLI.");
-    expect(buttonIn(row("github.com"), "Use a token…")).toBeDefined();
-    expect(buttonIn(row("gitlab.com"), "Remove token")).toBeDefined();
+    expect(rows("github.com")).toEqual(["aadaDefaultAdded in Notefig", "aada-workFrom the GitHub CLI"]);
+    expect(rows("gitlab.com")).toEqual(["ooldDefaultGitLab refused this account's token. Remove it and add a new one."]);
+    // Only an account added here has a menu: the tools' are the tools' to change.
+    expect(buttonIn(document, "ada options")).toBeDefined();
+    expect(buttonIn(document, "ada-work options")).toBeUndefined();
   });
 
-  it("signs in with a pasted token, and removes it again", async () => {
-    const { credentials } = await render([{ host: "gitlab.com", source: null, login: null, rejected: false }]);
-    await click(row("gitlab.com"), "Add token…");
-    const input = row("gitlab.com").querySelector<HTMLInputElement>('input[type="password"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "glpat-x");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click(row("gitlab.com"), "Save");
-    expect(credentials.setAccount).toHaveBeenCalledWith("gitlab.com", "glpat-x");
-    // Every change is read again: the row now says so.
-    expect(row("gitlab.com").textContent).toContain("Signed in as pasted, with a token you added.");
+  it("adds another account on a host with a pasted token", async () => {
+    const { credentials } = await render([account("ada")]);
+    await click(hostGroup("github.com"), "Add account");
+    await paste(hostGroup("github.com"), "ghp_x");
+    await click(hostGroup("github.com"), "Save");
+    expect(credentials.addAccount).toHaveBeenCalledWith("github.com", "ghp_x");
+    expect(rows("github.com")).toEqual(["aadaDefaultAdded in Notefig", "ppastedAdded in Notefig"]);
+  });
 
-    await click(row("gitlab.com"), "Remove token");
-    expect(credentials.deleteAccount).toHaveBeenCalledWith("gitlab.com");
-    expect(row("gitlab.com").textContent).toContain("Not signed in.");
+  it("makes another account the default, and removes one", async () => {
+    const { credentials } = await render([account("ada"), account("ada-work")]);
+    await openMenu("ada-work");
+    await click(document, "Make default");
+    expect(credentials.setDefaultAccount).toHaveBeenCalledWith("github.com", "ada-work");
+    expect(rows("github.com")[0]).toContain("ada-workDefault");
+
+    await openMenu("ada");
+    await click(document, "Remove");
+    expect(credentials.removeAccount).toHaveBeenCalledWith("github.com", "ada");
+    expect(rows("github.com")).toEqual(["aada-workDefaultAdded in Notefig"]);
   });
 
   it("says why the host refused a token, and keeps the form for another", async () => {
-    const { credentials } = await render([{ host: "github.com", source: null, login: null, rejected: false }]);
-    vi.mocked(credentials.setAccount).mockRejectedValueOnce(new Error("GitHub didn't accept that token."));
-    await click(row("github.com"), "Add token…");
-    const input = row("github.com").querySelector<HTMLInputElement>('input[type="password"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "nope");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click(row("github.com"), "Save");
-    expect(row("github.com").textContent).toContain("GitHub didn't accept that token.");
-    expect(row("github.com").textContent).toContain("Not signed in.");
+    const { credentials } = await render([]);
+    expect(hostGroup("gitlab.com").textContent).toContain("No accounts.");
+    vi.mocked(credentials.addAccount).mockRejectedValueOnce(new Error("GitLab didn't accept that token."));
+    await click(hostGroup("gitlab.com"), "Add account");
+    await paste(hostGroup("gitlab.com"), "nope");
+    await click(hostGroup("gitlab.com"), "Save");
+    expect(hostGroup("gitlab.com").textContent).toContain("GitLab didn't accept that token.");
+    expect(hostGroup("gitlab.com").querySelector('input[type="password"]')).not.toBeNull();
   });
 
   it("checks again for a sign-in made outside Notefig", async () => {
-    const { credentials } = await render([{ host: "github.com", source: null, login: null, rejected: false }]);
+    const { credentials } = await render([]);
     await act(async () => document.querySelector<HTMLElement>('[aria-label="Check again"]')!.click());
     await settle();
     expect(credentials.accounts).toHaveBeenCalledTimes(2);

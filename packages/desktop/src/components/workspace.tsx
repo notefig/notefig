@@ -35,7 +35,7 @@ import { useDockableTabs } from "@/hooks/use-dockable-tabs";
 import { useWorkspaceCommands } from "@/hooks/use-workspace-commands";
 import { useWorkspacePanels } from "@/hooks/use-workspace-panels";
 import { useOpenSettingsSection } from "@/hooks/use-open-settings-section";
-import { SYNC_SECTION } from "@/components/git/sections";
+import { SYNC_SECTION } from "@/components/editor/settings-section-ids";
 import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useSidebarCollapseTween } from "@/hooks/use-sidebar-collapse-tween";
 import { removeTabFromLayout } from "@/utils/dockable-layout";
@@ -306,7 +306,6 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
 
         <SettingsModal
           direction={direction}
-          onDirectionChange={setDirection}
           onFocusTab={focusActiveTab}
         />
 

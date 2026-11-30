@@ -1,16 +1,18 @@
 /**
  * `core.gitAccounts`: the user's accounts on GitHub and GitLab (Settings →
- * Git accounts), and their repositories there. An account is what every
- * remote on its host signs in with, unless a project has its own token:
- * a token pasted here, else whatever the user's own tools sign in with
- * (git's credential helper, the GitHub CLI). Tokens live and are used in
- * Rust (`platform.credentials`); this only ever sees who the account is.
+ * Git accounts), and their repositories there. A host can have several:
+ * those added here with a token, then whatever the user's own tools sign
+ * in with (git's credential helper, the GitHub CLI). The first is the
+ * host's default, what its remotes sign in with unless one is chosen for
+ * a remote (`chooseFor`). Tokens live and are used in Rust
+ * (`platform.credentials`); this only ever sees who each account is.
  *
  * Any change to how a remote signs in, here or a project's own token
  * (`gitRemote`), is announced as `"git:credentials-changed"`, and counted
  * in `version()`, so what was read with the old credential is read again.
  */
 import { defineModule } from "@notefig/core";
+import { remoteHost } from "@notefig/git";
 import type { CredentialsSurface, GitAccount, HostListing, HostRepo } from "@/adapters/platform-adapter.interface";
 import { platformModule } from "@/core/services";
 
@@ -33,17 +35,24 @@ export const hostLabel = (host: string) => ACCOUNT_HOSTS[host] ?? host;
 export interface GitAccounts {
   /** The platform keeps credentials (desktop). Elsewhere nothing shows. */
   readonly supported: boolean;
-  /** Every covered host's account, signed in or not. */
+  /** Every account on each covered host, each host's default first. */
   list(): Promise<GitAccount[]>;
-  /** Sign in to `host` with a token, once the host accepts it. Rejects
-   *  with why not. */
-  signIn(host: string, token: string): Promise<GitAccount>;
-  /** Forget the token pasted for `host`: back to the user's own tools. */
-  signOut(host: string): Promise<GitAccount>;
-  /** The repositories on each host the user is signed in to. */
+  /** Add an account on `host` with a token, once the host accepts it.
+   *  Rejects with why not. */
+  add(host: string, token: string): Promise<GitAccount[]>;
+  /** Remove an account added on `host`. */
+  remove(host: string, login: string): Promise<GitAccount[]>;
+  /** Make an added account its host's default. */
+  makeDefault(host: string, login: string): Promise<GitAccount[]>;
+  /** The account chosen for the remote `url`; null: the host's default. */
+  chosenFor(url: string): Promise<string | null>;
+  /** Sign in to the remote `url` as `login`, or (null) the default. */
+  chooseFor(url: string, login: string | null): Promise<void>;
+  /** The repositories across the user's accounts, by host. */
   repos(): Promise<HostListing[]>;
-  /** A new, empty private repository on `host`. Rejects with what to do. */
-  createRepo(host: string, name: string): Promise<HostRepo>;
+  /** A new, empty private repository on `host`, under `login`. Rejects
+   *  with what to do. */
+  createRepo(host: string, login: string, name: string): Promise<HostRepo>;
   /** Counts credential changes, so a read can be keyed on it. */
   version(): number;
   subscribe(listener: () => void): () => void;
@@ -66,7 +75,15 @@ export function tokenHelp(host: string, owner = ""): string | null {
 export interface GitAccountsDeps {
   credentials: Pick<
     CredentialsSurface,
-    "supported" | "accounts" | "setAccount" | "deleteAccount" | "hostRepos" | "createHostRepo"
+    | "supported"
+    | "accounts"
+    | "addAccount"
+    | "removeAccount"
+    | "setDefaultAccount"
+    | "remoteAccount"
+    | "setRemoteAccount"
+    | "hostRepos"
+    | "createHostRepo"
   >;
   /** Announces a change; the module's own sign in and out go through it. */
   announce: (host: string) => void;
@@ -75,20 +92,23 @@ export interface GitAccountsDeps {
 export function createGitAccounts({ credentials, announce }: GitAccountsDeps): GitAccounts {
   let version = 0;
   const listeners = new Set<() => void>();
-  const after = async (host: string, work: Promise<GitAccount>) => {
-    const account = await work;
+  const after = async <T>(host: string, work: Promise<T>) => {
+    const result = await work;
     announce(host);
-    return account;
+    return result;
   };
   return {
     get supported() {
       return credentials.supported;
     },
     list: () => credentials.accounts(),
-    signIn: (host, token) => after(host, credentials.setAccount(host, token)),
-    signOut: (host) => after(host, credentials.deleteAccount(host)),
+    add: (host, token) => after(host, credentials.addAccount(host, token)),
+    remove: (host, login) => after(host, credentials.removeAccount(host, login)),
+    makeDefault: (host, login) => after(host, credentials.setDefaultAccount(host, login)),
+    chosenFor: (url) => credentials.remoteAccount(url),
+    chooseFor: (url, login) => after(remoteHost(url), credentials.setRemoteAccount(url, login)),
     repos: () => credentials.hostRepos(),
-    createRepo: (host, name) => credentials.createHostRepo(host, name),
+    createRepo: (host, login, name) => credentials.createHostRepo(host, login, name),
     version: () => version,
     subscribe(listener) {
       listeners.add(listener);
