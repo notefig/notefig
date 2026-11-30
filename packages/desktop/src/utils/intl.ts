@@ -728,6 +728,7 @@ i18n
           gitCredential_account: "Using your Git accounts sign-in ({{username}})",
           gitCredential_git: "Using your git credentials ({{username}})",
           gitCredential_github_cli: "Using the GitHub CLI's sign-in",
+          gitCredential_gitlab_cli: "Using the GitLab CLI's sign-in",
           gitCredential_stored: "Using the token you pasted",
           gitCredentialNone: "No git credentials found for this remote",
           syncTitle: "Sync",
