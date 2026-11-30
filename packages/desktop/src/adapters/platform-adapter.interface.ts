@@ -660,7 +660,7 @@ export interface GitHttpSurface {
 /** Where a remote's credential comes from, in the order tried: a token
  *  pasted for the project, the user's Git accounts token for the host,
  *  git's credential helper, the GitHub CLI. */
-export type CredentialSource = "stored" | "account" | "git" | "github-cli";
+export type CredentialSource = "stored" | "account" | "git" | "github-cli" | "gitlab-cli";
 
 /** The credential used for a remote: never the secret. */
 export interface CredentialStatus {

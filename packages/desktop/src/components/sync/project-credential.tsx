@@ -68,6 +68,16 @@ function modeOf(status: CredentialStatus | null, url: string): Mode {
   return remoteHost(url) in ACCOUNT_HOSTS ? "account" : "token";
 }
 
+/** What requests sign in with, under the row; nothing when the account
+ *  picker already names the added account in use. */
+function useSignInLine(url: string, current: CredentialStatus | null, pending: boolean): string | undefined {
+  const { t } = useTranslation();
+  const listed = (useHostAccounts(remoteHost(url)).data ?? []).some((account) => account.login && !account.rejected);
+  if (pending) return t("syncLookingForCredentials");
+  if (listed && current?.source === "account" && modeOf(current, url) === "account") return undefined;
+  return describe(current, url, t);
+}
+
 function HttpsCredential({ workspacePath, url, onChanged }: { workspacePath: string; url: string; onChanged?: () => void }) {
   const { t } = useTranslation();
   const { status, gitRemote } = useRemoteCredential(workspacePath, url);
@@ -80,12 +90,10 @@ function HttpsCredential({ workspacePath, url, onChanged }: { workspacePath: str
   const current = status.data ?? null;
   const mode = modeOf(current, url);
   const covered = remoteHost(url) in ACCOUNT_HOSTS;
+  const description = useSignInLine(url, current, status.isPending);
   return (
     <div data-sync-credential={current?.source ?? "none"}>
-      <SettingRow
-        title={t(covered ? "syncAccount" : "syncSignIn")}
-        description={status.isPending ? t("syncLookingForCredentials") : describe(current, url, t)}
-      >
+      <SettingRow title={t(covered ? "syncAccount" : "syncSignIn")} description={description}>
         {mode === "account" && <AccountPicker url={url} action={action} change={change} />}
       </SettingRow>
       <div className="space-y-2 pb-2 text-sm">

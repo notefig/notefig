@@ -159,8 +159,8 @@ describe("a project's Sync settings", () => {
   it("offers to turn on a project, naming the remote and the account it signs in with, and shows what to fix", async () => {
     const { sync, text } = await render({ setup: "off" });
     expect(document.querySelector("[data-sync-remote]")?.textContent).toContain("github.com/team/notesmain");
-    expect(text()).toContain("Everyone who opens the project is asked");
-    expect(text()).toContain("Signing in as ada.");
+    expect(text()).toContain("Share edits through this repository");
+    expect(document.querySelector<HTMLElement>('[aria-label="Account"]')!.textContent).toBe("Default (ada)");
 
     vi.mocked(sync.turnOn).mockRejectedValueOnce(new Error("These credentials can't push."));
     await click("Turn on sync");
@@ -170,7 +170,7 @@ describe("a project's Sync settings", () => {
 
   it("asks this device with a switch, and the switch stops it here again", async () => {
     const asked = await render({ setup: "ask" });
-    expect(asked.text()).toContain("Sync it on this device?");
+    expect(asked.text()).toContain("This project syncs. Turn it on to sync here too.");
     expect(deviceSwitch()?.getAttribute("aria-checked")).toBe("false");
     await click("Sync on this device");
     expect(asked.sync.turnOn).toHaveBeenCalled();
@@ -191,7 +191,8 @@ describe("a project's Sync settings", () => {
     await pickOption("ada-work");
     expect(credentials.setRemoteAccount).toHaveBeenCalledWith(remote.url, "ada-work");
     expect(trigger().textContent).toBe("ada-work");
-    expect(text()).toContain("Signing in as ada-work.");
+    // The picker names the account; no line repeats it.
+    expect(text()).not.toContain("Signing in as");
 
     await openSelect(trigger());
     await pickOption("Default (ada)");
@@ -212,7 +213,7 @@ describe("a project's Sync settings", () => {
     await click("Use my accounts instead");
     await settle();
     expect(credentials.delete).toHaveBeenCalledWith(remote.url, workspacePath);
-    expect(text()).toContain("Signing in as ada.");
+    expect(text()).not.toContain("Using a token saved for this repository.");
   });
 
   it("takes a token for a remote on a host accounts don't cover", async () => {
@@ -309,7 +310,7 @@ describe("a project's Sync settings", () => {
         { deviceId: "c", name: null, colour: "#fff", cursor: null, claims: [], wip: null },
       ],
     });
-    expect(text()).toContain("Also syncing now: Bob (plan.md), Someone");
+    expect(document.querySelector("[data-sync-peers]")?.textContent).toBe("Bob (plan.md), Someone");
     await show({ setup: "on" });
     expect(text()).not.toContain("Bob");
   });
@@ -333,27 +334,18 @@ describe("a project's Sync settings", () => {
     expect(sync.syncNow).not.toHaveBeenCalled();
   });
 
-  it("syncs now from the header while running", async () => {
+  it("syncs now from the status card while running", async () => {
     const { sync } = await render({ setup: "on" });
     await click("Sync now");
     expect(sync.syncNow).toHaveBeenCalled();
     expect(sync.resume).not.toHaveBeenCalled();
-  });
-
-  it("turns off for everyone only after a confirming dialog", async () => {
-    const { sync } = await render({ setup: "on" });
-    await click("Turn off…");
-    expect(sync.turnOffForEveryone).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Turn off sync for everyone?");
-    await click("Turn off for everyone");
-    expect(sync.turnOffForEveryone).toHaveBeenCalled();
   });
 });
 
 describe("Sync settings for a folder with no remote", () => {
   it("creates a repository on an account it's signed in to, shows what goes, then publishes", async () => {
     const { sync, credentials, text } = await render({ setup: "unpublished", remote: null }, ada, [signedIn]);
-    expect(text()).toContain("This folder has no remote yet.");
+    expect(text()).toContain("Publish this folder to a new repository to sync it.");
     expect((document.querySelector('[aria-label="Repository name"]') as HTMLInputElement).value).toBe("notes");
 
     await click("Create on GitHub");
@@ -399,6 +391,6 @@ describe("Sync settings for a folder with no remote", () => {
     await click("Next");
     expect(text()).toContain("3 files go to gitlab.com/team/wiki");
     await click("Cancel");
-    expect(text()).toContain("This folder has no remote yet.");
+    expect(text()).toContain("Publish this folder to a new repository to sync it.");
   });
 });

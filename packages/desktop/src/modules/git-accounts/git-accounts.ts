@@ -32,12 +32,15 @@ export const ACCOUNT_HOSTS: Record<string, string> = { "github.com": "GitHub", "
 
 export const hostLabel = (host: string) => ACCOUNT_HOSTS[host] ?? host;
 
+/** How each covered host's own CLI signs in, which Notefig then reads. */
+export const HOST_CLI_LOGIN: Record<string, string> = { "github.com": "gh auth login", "gitlab.com": "glab auth login" };
+
 export interface GitAccounts {
   /** The platform keeps credentials (desktop). Elsewhere nothing shows. */
   readonly supported: boolean;
   /** Every account on each covered host, each host's default first. */
   list(): Promise<GitAccount[]>;
-  /** Look again, for a sign-in made outside Notefig (`gh auth login`,
+  /** Look again, for a sign-in made outside Notefig (`gh` or `glab auth login`,
    *  git's helper): every remote's credential is looked up afresh. */
   refresh(): Promise<GitAccount[]>;
   /** Add an account on `host` with a token, once the host accepts it.

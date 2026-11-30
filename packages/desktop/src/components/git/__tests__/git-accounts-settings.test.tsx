@@ -135,6 +135,8 @@ describe("Settings → Git accounts", () => {
   it("says why the host refused a token, and keeps the form for another", async () => {
     const { credentials } = await render([]);
     expect(hostGroup("gitlab.com").textContent).toContain("No accounts.");
+    // Each host names its own CLI's sign-in.
+    expect(hostGroup("gitlab.com").querySelector("code")?.textContent).toBe("glab auth login");
     vi.mocked(credentials.addAccount).mockRejectedValueOnce(new Error("GitLab didn't accept that token."));
     await click(hostGroup("gitlab.com"), "Add account");
     await paste(hostGroup("gitlab.com"), "nope");

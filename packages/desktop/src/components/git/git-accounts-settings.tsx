@@ -5,13 +5,13 @@
  * with where its token comes from and, for one added here, a menu to make
  * it the default or remove it. "Add account" opens a token field under
  * the host. Accounts the user's own tools sign in with (git's credential
- * helper, `gh auth login`) show too; "Check again" after signing in there.
+ * helper, `gh` for GitHub, `glab` for GitLab) show too; "Check again" after signing in there.
  *
  * A project's remote can pick another account than the default, in its
  * Sync settings.
  */
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Github, Gitlab, KeyRound, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { Button } from "@notefig/ui/button";
@@ -24,7 +24,7 @@ import {
 import { cn } from "@notefig/ui/utils";
 import { useCore } from "@notefig/core/react";
 import type { GitAccount } from "@/adapters/platform-adapter.interface";
-import { ACCOUNT_HOSTS, hostLabel, tokenHelp } from "@/modules/git-accounts";
+import { ACCOUNT_HOSTS, HOST_CLI_LOGIN, hostLabel, tokenHelp } from "@/modules/git-accounts";
 import { useGitAccounts } from "@/modules/git-accounts/react";
 import { useAction, type Runner } from "@/hooks/use-action";
 import { SettingsSectionActions } from "@/components/editor/settings-section";
@@ -104,7 +104,11 @@ function HostAccounts({ host, accounts, pending }: { host: string; accounts: Git
       ) : (
         !pending && (
           <p className="rounded-md border border-dashed border-border px-3 py-2.5 text-sm text-muted-foreground">
-            {t("gitAccountNone")}
+            <Trans
+              i18nKey="gitAccountNone"
+              values={{ command: HOST_CLI_LOGIN[host] }}
+              components={{ code: <code className="rounded bg-muted px-1 font-mono text-xs text-foreground" /> }}
+            />
           </p>
         )
       )}

@@ -1,10 +1,11 @@
 /**
  * Settings → (project) → Sync: the focused project's remote and its sync,
  * in Settings like Obsidian's Sync pane and GitHub Desktop's repository
- * settings, not in the sidebar. The state and "sync now" sit in the
- * section's header; then a row each for where it syncs, how it signs in,
- * and whether this device syncs; what a stop needs, under them; the text
- * a merge replaced; and turning it off for everyone, last, confirmed.
+ * settings, not in the sidebar. A card says where it syncs and how it's
+ * going (with sync now); what a stop needs, under it; then a row each for
+ * how it signs in and whether this device syncs; and the text a merge
+ * replaced. Turning sync off for everyone stays in the module, with no
+ * control here.
  *
  * A folder with no remote gets the publish form instead; one that isn't a
  * git repository, or the web, says why there's nothing here.
@@ -12,26 +13,16 @@
  * One snapshot drives it (`useSyncState`); the sign-in is read through
  * the project's git remote (`useRemoteCredential`).
  */
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { GitBranch, RefreshCw } from "lucide-react";
+import { GitBranch, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@notefig/ui/button";
 import { Switch } from "@notefig/ui/switch";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@notefig/ui/alert-dialog";
 import { cn } from "@notefig/ui/utils";
 import { useWorkspaceModule } from "@notefig/core/react";
 import { remoteLabel } from "@notefig/git";
-import { SettingRow, SettingsSectionActions } from "@/components/editor/settings-section";
+import { SettingRow } from "@/components/editor/settings-section";
 import { Link, SettingsButton } from "@/components/ui/quiet-controls";
 import { useAction, type Runner } from "@/hooks/use-action";
 import type { SyncOverwrite, SyncState, WorkspaceSync } from "@/modules/sync";
@@ -58,14 +49,14 @@ export function ProjectSync({ sync, state }: { sync: WorkspaceSync; state: SyncS
   const usable = state.setup !== "unavailable" && state.remote !== null;
   return (
     <div data-sync-settings={statusOf(state)} className="space-y-1">
-      <StateBadge sync={sync} state={state} action={action} />
       {state.setup === "unavailable" && (
         <p className="text-sm text-muted-foreground">{state.reason ?? t("syncNotARepository")}</p>
       )}
       {state.setup === "unpublished" && <PublishForm sync={sync} />}
       {usable && (
         <>
-          <RemoteRow state={state} />
+          <Summary sync={sync} state={state} action={action} />
+          <Stop sync={sync} state={state} action={action} />
           <ProjectCredential
             workspacePath={sync.workspacePath}
             url={state.remote!.url}
@@ -73,35 +64,59 @@ export function ProjectSync({ sync, state }: { sync: WorkspaceSync; state: SyncS
             onChanged={() => state.fault === "auth-error" && void sync.resume()}
           />
           <DeviceRow sync={sync} state={state} action={action} />
-          <Stop sync={sync} state={state} action={action} />
           {action.error && <p className="text-sm text-destructive">{action.error}</p>}
           {state.overwritten.length > 0 && <Overwritten sync={sync} items={state.overwritten} />}
-          {state.setup !== "off" && <TurnOffRow sync={sync} action={action} />}
         </>
       )}
     </div>
   );
 }
 
-/** The state, in the section's header, and while on, sync now. */
-function StateBadge({ sync, state, action }: { sync: WorkspaceSync; state: SyncState; action: Runner }) {
+/** Where the project syncs and how it's going, in one card: the state
+ *  (a dot in its tone), the repository and branch, who else is on it now,
+ *  and, while it runs, sync now. */
+function Summary({ sync, state, action }: { sync: WorkspaceSync; state: SyncState; action: Runner }) {
   const { t } = useTranslation();
   const look = lookOf(state);
-  const Icon = look.icon;
+  const remote = state.remote!;
   // A stop waits for its way on, below; sync now does nothing then.
   const running = state.setup === "on" && !["auth-error", "diverged", "paused"].includes(state.fault ?? "");
-  if (state.setup === "unavailable" || state.setup === "unpublished") return null;
   return (
-    <SettingsSectionActions>
-      <span data-sync-state="" className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Icon className={cn("h-4 w-4", look.tone, look.spin && "animate-spin")} />
-        {t(look.label)}
-      </span>
+    <div data-sync-remote="" className="mb-2 flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+      {look.spin ? (
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+      ) : (
+        <span className={cn("size-2 shrink-0 rounded-full", look.tone?.replace("text-", "bg-") ?? "bg-muted-foreground/50")} />
+      )}
+      <div className="min-w-0 flex-1">
+        <div data-sync-state="" className="text-sm font-medium">
+          {t(look.label)}
+        </div>
+        <div className="flex min-w-0 items-center gap-x-2 text-xs text-muted-foreground">
+          <span className="truncate" title={remote.url} aria-label={t("syncRepository")}>
+            {remoteLabel(remote.url)}
+          </span>
+          <span className="flex shrink-0 items-center gap-1" aria-label={t("syncBranch")}>
+            <GitBranch className="h-3 w-3" />
+            {remote.branch}
+          </span>
+          {state.peers.length > 0 && (
+            <span data-sync-peers="" className="flex min-w-0 items-center gap-1.5" aria-label={t("syncPeers")}>
+              <PeerDots peers={state.peers} />
+              <span className="truncate">
+                {state.peers
+                  .map((peer) => `${peer.name ?? t("syncUnnamedPeer")}${peer.cursor ? ` (${peer.cursor.path.split("/").pop()})` : ""}`)
+                  .join(", ")}
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
       {running && (
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 text-muted-foreground"
+          className="h-7 w-7 shrink-0 text-muted-foreground"
           title={t("syncNow")}
           aria-label={t("syncNow")}
           disabled={action.busy !== null}
@@ -109,37 +124,6 @@ function StateBadge({ sync, state, action }: { sync: WorkspaceSync; state: SyncS
         >
           <RefreshCw className={cn("h-4 w-4", action.busy === "now" && "animate-spin")} />
         </Button>
-      )}
-    </SettingsSectionActions>
-  );
-}
-
-/** Where it syncs: the repository, its branch, and who else is on it now. */
-function RemoteRow({ state }: { state: SyncState }) {
-  const { t } = useTranslation();
-  const remote = state.remote!;
-  return (
-    <div data-sync-remote="" className="py-2">
-      <h3 className="text-sm font-medium">{t("syncRepository")}</h3>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
-        <span className="truncate" title={remote.url} aria-label={t("syncRepository")}>
-          {remoteLabel(remote.url)}
-        </span>
-        <span className="flex items-center gap-1" aria-label={t("syncBranch")}>
-          <GitBranch className="h-3.5 w-3.5 shrink-0" />
-          {remote.branch}
-        </span>
-      </div>
-      {state.peers.length > 0 && (
-        <div data-sync-peers="" className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" aria-label={t("syncPeers")}>
-          <PeerDots peers={state.peers} />
-          <span className="truncate">
-            {t("syncPeers")}:{" "}
-            {state.peers
-              .map((peer) => `${peer.name ?? t("syncUnnamedPeer")}${peer.cursor ? ` (${peer.cursor.path.split("/").pop()})` : ""}`)
-              .join(", ")}
-          </span>
-        </div>
       )}
     </div>
   );
@@ -171,10 +155,10 @@ function DeviceRow({ sync, state, action }: { sync: WorkspaceSync; state: SyncSt
   );
 }
 
-function deviceMessage(state: SyncState, t: TFunction): string {
+function deviceMessage(state: SyncState, t: TFunction): string | undefined {
   if (state.setup === "ask") return t("syncAskDescription");
   if (state.setup === "declined") return t("syncDeclinedDescription");
-  return t("syncOnDescription");
+  return undefined;
 }
 
 /** What carries on from a stop, under what it is. */
@@ -216,35 +200,6 @@ function Stop({ sync, state, action }: { sync: WorkspaceSync; state: SyncState; 
         </SettingsButton>
       )}
     </div>
-  );
-}
-
-/** Turning sync off for everyone, confirmed: it's committed to the project. */
-function TurnOffRow({ sync, action }: { sync: WorkspaceSync; action: Runner }) {
-  const { t } = useTranslation();
-  const [confirming, setConfirming] = useState(false);
-  return (
-    <>
-      <SettingRow title={t("syncTurnOff")} description={t("syncTurnOffDescription")}>
-        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirming(true)}>
-          {t("syncTurnOffButton")}
-        </Button>
-      </SettingRow>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("syncTurnOffTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("syncTurnOffDescription")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void action.run("turnOff", () => sync.turnOffForEveryone())}>
-              {t("syncTurnOff")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
   );
 }
 

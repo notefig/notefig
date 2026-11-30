@@ -56,7 +56,7 @@ import {
 } from "./hotkey-catalog";
 import { useCore } from "@notefig/core/react";
 import { RELEASE_NOTES_TAB_ID } from "@/modules/tabs";
-import { useFocusedWorkspace } from "@/modules/workspaces/react";
+import { useFocusedWorkspace, useOpenWorkspacePaths } from "@/modules/workspaces/react";
 import { dictationHoldKey, holdKeyLabel } from "@notefig/dictation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -93,10 +93,12 @@ const SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
 ];
 
 /**
- * The focused project's sections, after the app's, under its name: what is
- * set for that project rather than for the app (as JetBrains marks a
- * project's settings, and Linear groups a workspace's). Each renders for
- * the project's path; a new project setting is a new entry here.
+ * One open project's sections, after the app's: what is set for that
+ * project rather than for the app. A picker heads them in the index, as
+ * VS Code's settings pick a folder of a multi-root workspace: the focused
+ * project first, any other open one a pick away, so the scroll holds one
+ * project at a time. Each renders for the project's path; a new project
+ * setting is a new entry here.
  */
 const PROJECT_SECTIONS: (SettingsSectionDefinition & {
   title: string;
@@ -124,35 +126,35 @@ interface SettingsState {
   language: string;
 }
 
-export function SettingsModal({
-  direction,
-  onFocusTab,
-}: SettingsModalProps) {
-  const { t } = useTranslation();
-  const { value: sectionParam, setValue: setSectionParam } =
-    useSearchParamValue("settings", { replace: true });
-  const isSettingsOpen = sectionParam !== null;
-  const project = useFocusedWorkspace();
-  const targetSection = resolveSection(sectionParam, project !== null);
+/** The project whose settings show: the focused one, or another open one
+ *  picked; each opening starts on the focused one again. */
+function useShownProject(isSettingsOpen: boolean) {
+  const focused = useFocusedWorkspace();
+  const projects = useOpenWorkspacePaths();
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isSettingsOpen) setPicked(null);
+  }, [isSettingsOpen]);
+  const project = picked && projects.includes(picked) ? picked : focused;
+  return { project, projects, pick: setPicked };
+}
 
-  const handleCloseAutoFocus = (event: Event) => {
-    event.preventDefault();
-    onFocusTab();
-  };
-  const [settings, setSettings] = useState<SettingsState>({
-    language: "english",
-  });
-
-  const { setContainer, activeId, scrollToSection } = useScrollSpy();
-
-  useHotkey({ key: ",", mod: true, shift: true }, () => {
-    setSectionParam(isSettingsOpen ? null : DEFAULT_SETTINGS_SECTION);
-  });
-
-  useHotkey({ key: "u", mod: true, shift: true }, () => {
-    setSectionParam("usage");
-  });
-
+/** The open section and the URL's `?settings=` follow each other. */
+function useSectionInUrl({
+  isSettingsOpen,
+  sectionParam,
+  setSectionParam,
+  targetSection,
+  activeId,
+  scrollToSection,
+}: {
+  isSettingsOpen: boolean;
+  sectionParam: string | null;
+  setSectionParam: (value: string | null) => void;
+  targetSection: string;
+  activeId: string | null;
+  scrollToSection: ReturnType<typeof useScrollSpy>["scrollToSection"];
+}) {
   // URL -> scroll, on entry only: opening the modal, or a section arriving in
   // the URL from outside, jumps there. Deliberately not re-run on `activeId`:
   // a smooth scroll reports every section it passes, and re-scrolling to the
@@ -180,6 +182,43 @@ export function SettingsModal({
     appliedSection.current = activeId;
     setSectionParam(activeId);
   }, [isSettingsOpen, activeId, sectionParam, setSectionParam]);
+}
+
+export function SettingsModal({
+  direction,
+  onFocusTab,
+}: SettingsModalProps) {
+  const { t } = useTranslation();
+  const { value: sectionParam, setValue: setSectionParam } =
+    useSearchParamValue("settings", { replace: true });
+  const isSettingsOpen = sectionParam !== null;
+  const { project, projects, pick } = useShownProject(isSettingsOpen);
+  const targetSection = resolveSection(sectionParam, project !== null);
+
+  const handleCloseAutoFocus = (event: Event) => {
+    event.preventDefault();
+    onFocusTab();
+  };
+  const [settings, setSettings] = useState<SettingsState>({
+    language: "english",
+  });
+
+  const { setContainer, activeId, scrollToSection } = useScrollSpy();
+
+  const pickProject = (path: string) => {
+    pick(path);
+    requestAnimationFrame(() => scrollToSection(PROJECT_SECTION));
+  };
+
+  useHotkey({ key: ",", mod: true, shift: true }, () => {
+    setSectionParam(isSettingsOpen ? null : DEFAULT_SETTINGS_SECTION);
+  });
+
+  useHotkey({ key: "u", mod: true, shift: true }, () => {
+    setSectionParam("usage");
+  });
+
+  useSectionInUrl({ isSettingsOpen, sectionParam, setSectionParam, targetSection, activeId, scrollToSection });
 
   return (
     <Dialog
@@ -207,22 +246,13 @@ export function SettingsModal({
                   />
                 ))}
                 {project && (
-                  <>
-                    <div
-                      className="truncate px-2 pb-1 pt-4 text-xs font-medium text-muted-foreground"
-                      title={project}
-                    >
-                      {pathutil.basename(project)}
-                    </div>
-                    {PROJECT_SECTIONS.map((section) => (
-                      <SettingsIndexItem
-                        key={section.id}
-                        section={section}
-                        active={activeId === section.id}
-                        onSelect={() => scrollToSection(section.id)}
-                      />
-                    ))}
-                  </>
+                  <ProjectIndex
+                    projects={projects}
+                    project={project}
+                    onPick={pickProject}
+                    activeId={activeId}
+                    onSelect={scrollToSection}
+                  />
                 )}
               </div>
             </ScrollArea>
@@ -260,33 +290,106 @@ export function SettingsModal({
               <PrivacySettings />
             </SettingsSection>
 
-            {project && (
-              <>
-                <div data-settings-project={project} className="flex items-baseline gap-2 border-b border-border pb-3 pt-8">
-                  <FolderCog className="h-4 w-4 shrink-0 self-center text-muted-foreground" />
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {t("projectSettings")}
-                  </span>
-                  <span className="truncate text-sm font-medium" title={project}>
-                    {pathutil.basename(project)}
-                  </span>
-                </div>
-                {PROJECT_SECTIONS.map(({ id, title, Section }, index) => (
-                  <SettingsSection
-                    key={id}
-                    id={id}
-                    title={t(title)}
-                    last={index === PROJECT_SECTIONS.length - 1}
-                  >
-                    <Section workspacePath={project} />
-                  </SettingsSection>
-                ))}
-              </>
-            )}
+            {project && <ProjectSections project={project} />}
           </ScrollArea>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The index's project part: the picker, then the project's sections. */
+function ProjectIndex({
+  projects,
+  project,
+  onPick,
+  activeId,
+  onSelect,
+}: {
+  projects: string[];
+  project: string;
+  onPick: (path: string) => void;
+  activeId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <>
+      <ProjectPicker projects={projects} project={project} onPick={onPick} />
+      {PROJECT_SECTIONS.map((section) => (
+        <SettingsIndexItem
+          key={section.id}
+          section={section}
+          active={activeId === section.id}
+          onSelect={() => onSelect(section.id)}
+        />
+      ))}
+    </>
+  );
+}
+
+/** One project's sections, its name heading the first. */
+function ProjectSections({ project }: { project: string }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {PROJECT_SECTIONS.map(({ id, title, Section }, index) => (
+        <SettingsSection
+          key={`${project} ${id}`}
+          id={id}
+          title={t(title)}
+          level="sub"
+          heading={
+            index === 0 && (
+              <div data-settings-project={project} className="flex items-center gap-2 pb-2 pt-2">
+                <FolderCog className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="truncate text-lg font-semibold" title={project}>
+                  {pathutil.basename(project)}
+                </span>
+              </div>
+            )
+          }
+          last={index === PROJECT_SECTIONS.length - 1}
+        >
+          <Section workspacePath={project} />
+        </SettingsSection>
+      ))}
+    </>
+  );
+}
+
+/** The index's project heading: which open project's settings show,
+ *  picked from every open one; just its name while only one is open. */
+function ProjectPicker({ projects, project, onPick }: { projects: string[]; project: string; onPick: (path: string) => void }) {
+  const { t } = useTranslation();
+  const label = (
+    <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("projectSettings")}</span>
+  );
+  if (projects.length < 2) {
+    return (
+      <div className="space-y-0.5 px-2 pb-1 pt-4">
+        {label}
+        <div className="truncate text-sm font-medium" title={project}>
+          {pathutil.basename(project)}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1 px-2 pb-1 pt-4">
+      {label}
+      <Select value={project} onValueChange={onPick}>
+        <SelectTrigger data-settings-project-picker="" aria-label={t("projectSettings")} className="h-8 w-full" title={project}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {projects.map((path) => (
+            <SelectItem key={path} value={path} title={path}>
+              {pathutil.basename(path)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 

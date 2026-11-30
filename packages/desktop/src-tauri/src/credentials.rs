@@ -44,6 +44,7 @@ pub enum Source {
     Account,
     Git,
     GithubCli,
+    GitlabCli,
 }
 
 impl Source {
@@ -188,10 +189,28 @@ async fn git_fill(key: &str, repo: Option<&str>) -> Option<Credential> {
     Some(Credential { username, token, source: Source::Git, login: None })
 }
 
-async fn github_cli(key: &str) -> Option<Credential> {
-    let (host, _) = key.split_once('/')?;
+async fn github_cli(host: &str) -> Option<Credential> {
     let token = run_tool("gh", &["auth", "token", "--hostname", host], None, None).await?.trim().to_string();
     (!token.is_empty()).then(|| Credential { username: "x-access-token".into(), token, source: Source::GithubCli, login: None })
+}
+
+async fn gitlab_cli(host: &str) -> Option<Credential> {
+    let token = run_tool("glab", &["config", "get", "token", "--host", host], None, None).await?.trim().to_string();
+    (!token.is_empty()).then(|| Credential { username: "oauth2".into(), token, source: Source::GitlabCli, login: None })
+}
+
+/// Which host CLI signs in to `host`: `glab` for GitLab, `gh` otherwise.
+fn cli_source(host: &str) -> Source {
+    if host == "gitlab.com" || host.starts_with("gitlab.") { Source::GitlabCli } else { Source::GithubCli }
+}
+
+/// The host's own CLI sign-in, for the remote `key` (`host/path`).
+async fn host_cli(key: &str) -> Option<Credential> {
+    let (host, _) = key.split_once('/')?;
+    match cli_source(host) {
+        Source::GitlabCli => gitlab_cli(host).await,
+        _ => github_cli(host).await,
+    }
 }
 
 // ── The user's accounts (Settings → Git accounts) ──────────────────────
@@ -360,14 +379,15 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
         // the tool would.
         None => account_for_remote(key).await.filter(|found| found.source.pasted() || !refused(found.source)),
     };
+    let cli = cli_source(key.split_once('/').map_or(key, |(host, _)| host));
     let found = match stored {
         Some(found) => Some(found),
         None if !refused(Source::Git) => match git_fill(key, repo).await {
             Some(found) => Some(found),
-            None if !refused(Source::GithubCli) => github_cli(key).await,
+            None if !refused(cli) => host_cli(key).await,
             None => None,
         },
-        None if !refused(Source::GithubCli) => github_cli(key).await,
+        None if !refused(cli) => host_cli(key).await,
         None => None,
     };
     remember(context, found.as_ref(), generation);
@@ -389,7 +409,7 @@ fn remember(context: Context, found: Option<&Credential>, generation: u64) {
 }
 
 /// What the user's own tools sign in to a whole host with: git's helper
-/// (asked for the host alone), and the GitHub CLI.
+/// (asked for the host alone), and the host's CLI (`gh` or `glab`).
 pub(crate) async fn user_tools(host: &str) -> [Option<Credential>; 2] {
     let input = format!("protocol=https\nhost={host}\n\n");
     let git = run_tool("git", &["credential", "fill"], Some(input), None)
@@ -397,7 +417,7 @@ pub(crate) async fn user_tools(host: &str) -> [Option<Credential>; 2] {
         .as_deref()
         .and_then(parse_fill)
         .map(|(username, token)| Credential { username, token, source: Source::Git, login: None });
-    [git, github_cli(&format!("{host}/")).await]
+    [git, host_cli(&format!("{host}/")).await]
 }
 
 /// The credential for a request to the remote `key`.
@@ -502,6 +522,14 @@ pub async fn credentials_set_remote_account(remote_url: String, login: Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gitlab_signs_in_through_glab_and_other_hosts_through_gh() {
+        assert_eq!(cli_source("gitlab.com"), Source::GitlabCli);
+        assert_eq!(cli_source("gitlab.example.org"), Source::GitlabCli);
+        assert_eq!(cli_source("github.com"), Source::GithubCli);
+        assert_eq!(cli_source("git.example.org"), Source::GithubCli);
+    }
 
     #[test]
     fn reads_git_credential_fill_output() {
