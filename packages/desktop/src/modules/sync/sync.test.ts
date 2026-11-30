@@ -11,7 +11,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { defineModule, type Core } from "@notefig/core";
 import type { Editor } from "@tiptap/core";
 import { createTestCore } from "@/testing/test-core";
-import { createTestRemote, inProcessGit, inProcessGitWorker, nodeFs, runGit, type TestRemote } from "@/testing/test-sync";
+import { createTestRemote, inProcessGit, nodeFs, runGit, type TestRemote } from "@/testing/test-sync";
 import { createDocuments } from "@/modules/documents";
 import { createWorkspaceFiles, type WorkspaceFiles } from "@/modules/files";
 import { createEditors } from "@/modules/editors";
@@ -64,8 +64,9 @@ async function setup(mode: "synced" | "asked" | "plain" = "synced", extra: Recor
   const fs = nodeFs();
   const filesByPath = new Map<string, WorkspaceFiles>();
   const editors = createEditors();
-  const gitWorker = inProcessGitWorker(fs, remote.http);
-  const created = vi.spyOn(gitWorker, "register");
+  const worker = inProcessGit(fs, remote.http);
+  const created = vi.spyOn(worker, "create");
+  const gitWorker = defineModule({ name: "gitWorker", register: () => worker });
   const goodbyes = new Set<() => Promise<void>>();
   const onQuit = (prepare: () => Promise<void>) => (goodbyes.add(prepare), () => void goodbyes.delete(prepare));
   const quit = () => Promise.all([...goodbyes].map((run) => run()));
@@ -228,10 +229,12 @@ describe("sync: publishing a folder with no remote", () => {
   }
 
   it("offers publishing once asked, and previews what goes without touching the folder", async () => {
-    const { sync, folder, url } = await unpublished({ "a.md": "A\n", "notes/b.md": "B\n", ".claude/x.json": "{}", ".DS_Store": "" });
+    const { sync, folder, url, created } = await unpublished({ "a.md": "A\n", "notes/b.md": "B\n", ".claude/x.json": "{}", ".DS_Store": "" });
     expect(sync.state().setup).toBe("unavailable");
     await sync.inspect();
     expect(sync.state().setup).toBe("unpublished");
+    // Settings asks on every open: a folder with no repository starts no git worker.
+    expect(created.mock.calls.filter(([repo]) => repo.repoPath === folder)).toEqual([]);
 
     expect(await sync.previewPublish(url)).toEqual({ files: 3, excluded: [".DS_Store", ".claude"], branch: "main", commits: 0 });
     await expect(fsp.access(join(folder, ".git"))).rejects.toThrow();

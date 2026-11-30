@@ -434,6 +434,10 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
       await ready;
       // A folder that isn't a repo stopped at open without reading git.
       if (state.setup !== "off" && !(state.setup === "unavailable" && deps.supported)) return;
+      // A folder with no repository can be published as it is; starting a
+      // git worker to learn that would keep one alive for the workspace.
+      const [repo] = await deps.fs.exists([gitDir]);
+      if (!repo?.exists) return dispatch({ type: "setup", setup: "unpublished", remote: null });
       const remote = await readRemote();
       if (!("reason" in remote)) dispatch({ type: "setup", setup: "off", remote });
       else if (remote.publishable) dispatch({ type: "setup", setup: "unpublished", remote: null });
