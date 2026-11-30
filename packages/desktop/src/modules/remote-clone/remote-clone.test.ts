@@ -6,7 +6,7 @@ import { promises as fsp } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestRemote, inProcessGit, nodeFs, runGit, type TestRemote } from "@/testing/test-sync";
-import { CloneCancelled, createRemoteClone, repoNameOf } from "./remote-clone";
+import { CloneCancelled, SignInNeeded, createRemoteClone, repoNameOf } from "./remote-clone";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -36,11 +36,13 @@ describe("remote clone", () => {
     expect(repoNameOf("https://example.com/")).toBe("project");
   });
 
-  it("lists the branches, and says when a token would help", async () => {
+  it("lists the branches, and says when signing in would help", async () => {
     const { clone, remote, dest } = await setup();
     expect(await clone.branches(remote.url, dest)).toEqual({ head: "main", branches: ["main"] });
     remote.mode = "unauthorized";
-    await expect(clone.branches(remote.url, dest)).rejects.toThrow(/paste a token with read access/);
+    const refused = clone.branches(remote.url, dest);
+    await expect(refused).rejects.toBeInstanceOf(SignInNeeded);
+    await expect(refused).rejects.toThrow(/Sign in to 127.0.0.1/);
     await expect(clone.branches("ftp://nope", dest)).rejects.toThrow(/HTTPS or SSH/);
     expect(await exists(dest)).toBe(false);
   });
@@ -84,7 +86,7 @@ describe("remote clone", () => {
     expect(await exists(dest)).toBe(false);
 
     remote.mode = "unauthorized";
-    await expect(clone.start({ url: remote.url, branch: "main", dest }).done).rejects.toThrow(/paste a token/);
+    await expect(clone.start({ url: remote.url, branch: "main", dest }).done).rejects.toBeInstanceOf(SignInNeeded);
     expect(await exists(dest)).toBe(false);
     expect(await exists(join(remote.root, "Notefig"))).toBe(true);
   });

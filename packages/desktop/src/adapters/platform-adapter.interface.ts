@@ -653,8 +653,9 @@ export interface GitHttpSurface {
 }
 
 /** Where a remote's credential comes from, in the order tried: a token
- *  pasted into Notefig, git's credential helper, the GitHub CLI. */
-export type CredentialSource = "stored" | "git" | "github-cli";
+ *  pasted for the project, the user's Git accounts token for the host,
+ *  git's credential helper, the GitHub CLI. */
+export type CredentialSource = "stored" | "account" | "git" | "github-cli";
 
 /** The credential used for a remote: never the secret. */
 export interface CredentialStatus {
@@ -675,12 +676,31 @@ export interface CredentialsSurface {
   set(remoteUrl: string, repoPath: string, token: string): Promise<CredentialStatus | null>;
   /** Forget the pasted token: back to the user's git credentials. */
   delete(remoteUrl: string, repoPath: string): Promise<CredentialStatus | null>;
-  /** The user's repositories on each host their tools sign in to as a
-   *  whole (git's helper, the GitHub CLI); hosts they don't are left out. */
+  /** The user's account on each host Git accounts covers (GitHub,
+   *  GitLab), signed in or not. */
+  accounts(): Promise<GitAccount[]>;
+  /** Sign in to `host` with a pasted token, once the host accepts it.
+   *  Rejects with why it didn't. */
+  setAccount(host: string, token: string): Promise<GitAccount>;
+  /** Forget the token pasted for `host`: back to the user's own tools. */
+  deleteAccount(host: string): Promise<GitAccount>;
+  /** The user's repositories on each host they're signed in to as a
+   *  whole (`accounts`); hosts they aren't are left out. */
   hostRepos(): Promise<HostListing[]>;
   /** Create an empty private repository under the signed-in account on
    *  `host` (one of `hostRepos`' hosts). Rejects with what to do instead. */
   createHostRepo(host: string, name: string): Promise<HostRepo>;
+}
+
+/** Who the user is on a host, and how Notefig signs in there. */
+export interface GitAccount {
+  host: string;
+  /** Where the token comes from; null: not signed in. */
+  source: Exclude<CredentialSource, "stored"> | null;
+  /** Their login on the host, when it answered. */
+  login: string | null;
+  /** The host refused the token. */
+  rejected: boolean;
 }
 
 /** A repository on a host, from its API. */

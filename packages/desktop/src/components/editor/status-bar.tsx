@@ -15,8 +15,8 @@ interface StatusBarProps {
   /** The tab in front; its file content, if it is a file, is counted. */
   activeTabId: string | null;
   direction?: "ltr" | "rtl";
-  /** Show the focused workspace's Remote tool in the sidebar. */
-  onOpenRemote: () => void;
+  /** Open the focused project's Sync settings. */
+  onOpenSync: () => void;
 }
 
 /** The active tab's file content, "" unless a file tab is active and its
@@ -72,7 +72,7 @@ function useDebouncedSyncState(
  *  bottom corner at the reading-direction end (the shell root is its
  *  containing block, so it sits under the root padding, flush with the
  *  window edge). */
-export function StatusBar({ activeTabId, direction = "ltr", onOpenRemote }: StatusBarProps) {
+export function StatusBar({ activeTabId, direction = "ltr", onOpenSync }: StatusBarProps) {
   const content = useActiveFileContent(activeTabId);
   const wordCount = useMemo(() => countWords(content), [content]);
   const debouncedSynced = useDebouncedSyncState(!useContentFetching());
@@ -86,7 +86,7 @@ export function StatusBar({ activeTabId, direction = "ltr", onOpenRemote }: Stat
       )}
     >
       <SaveCell synced={debouncedSynced} />
-      <SyncStatusCell workspacePath={focusedWorkspace} onOpen={onOpenRemote} />
+      <SyncStatusCell workspacePath={focusedWorkspace} onOpen={onOpenSync} />
       {wordCount !== null && <WordCountCell count={wordCount} />}
       <TunnelStatus />
     </div>

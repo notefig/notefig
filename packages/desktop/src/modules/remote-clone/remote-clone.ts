@@ -2,7 +2,9 @@
  * `core.remoteClone`: bring a project down from its git remote into a new
  * folder, for "Open from remote" (MET-276). The clone runs in the git
  * worker with `@notefig/git`'s own transport (no system git), and the
- * credential is the one the remote's requests resolve in Rust.
+ * credential is the one the remote's requests resolve in Rust: the user's
+ * Git accounts, or their own tools'. Signing in isn't done here; a remote
+ * that needs it rejects with `SignInNeeded`, pointing at Git accounts.
  *
  * A clone goes into a folder that doesn't exist yet, so a failed or
  * cancelled one is undone by removing that folder: nothing is left behind.
@@ -66,6 +68,12 @@ export class CloneCancelled extends Error {
   }
 }
 
+/** The remote needs a sign-in it didn't get: the user signs in under
+ *  Settings → Git accounts, then tries again. */
+export class SignInNeeded extends Error {
+  override name = "SignInNeeded";
+}
+
 export interface RemoteClone {
   /** The platform can clone (desktop). Elsewhere nothing offers it. */
   readonly available: boolean;
@@ -93,11 +101,15 @@ export function repoNameOf(url: string): string {
   return name.replace(/\.git$/, "") || "project";
 }
 
-/** What each refusal means for reading `url`. */
+/** The refusals that a sign-in fixes, and what each means for `url`. */
+const SIGN_IN_PROBLEMS: Partial<Record<string, (url: string) => string>> = {
+  AuthRequired: (url) => `Sign in to ${remoteHost(url)} to read ${remoteLabel(url)}.`,
+  AuthFailed: (url) => `Your sign-in for ${remoteHost(url)} can't read ${remoteLabel(url)}.`,
+};
+
+/** What each other refusal means for reading `url`. */
 const ACCESS_PROBLEMS: Partial<Record<string, (url: string) => string>> = {
-  AuthRequired: (url) => `Sign in to read ${remoteLabel(url)}: paste a token with read access.`,
-  AuthFailed: (url) => `These credentials can't read ${remoteLabel(url)}.`,
-  RepoNotFound: (url) => `${remoteLabel(url)} wasn't found, or these credentials can't see it.`,
+  RepoNotFound: (url) => `${remoteLabel(url)} wasn't found, or your sign-in can't see it.`,
   Network: (url) => `Couldn't reach ${remoteHost(url)}. Check the connection and try again.`,
   Throttled: (url) => `${remoteHost(url)} is rate limiting requests. Try again in a minute.`,
 };
@@ -106,7 +118,11 @@ const ACCESS_PROBLEMS: Partial<Record<string, (url: string) => string>> = {
 function accessError(error: unknown, url: string): Error {
   if (!(error instanceof GitError)) return error instanceof Error ? error : new Error(String(error));
   if (error.code === "Cancelled") return new CloneCancelled();
-  const problem = (isSshRemote(url) ? sshProblemOf(error.code, url) : undefined) ?? ACCESS_PROBLEMS[error.code]?.(url);
+  const ssh = isSshRemote(url) ? sshProblemOf(error.code, url) : undefined;
+  if (ssh) return new Error(ssh);
+  const signIn = SIGN_IN_PROBLEMS[error.code]?.(url);
+  if (signIn) return new SignInNeeded(signIn);
+  const problem = ACCESS_PROBLEMS[error.code]?.(url);
   return problem ? new Error(problem) : error;
 }
 

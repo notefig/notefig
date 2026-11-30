@@ -2,12 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { defineModule } from "@notefig/core";
 import { CoreProvider } from "@notefig/core/react";
 import "@/utils/intl";
 import { createTestCore } from "@/testing/test-core";
-import type { CredentialStatus, CredentialsSurface, HostListing } from "@/adapters/platform-adapter.interface";
+import type { CredentialStatus, CredentialsSurface, GitAccount } from "@/adapters/platform-adapter.interface";
+import { SettingsSection } from "@/components/editor/settings-section";
+import { gitAccountsModule } from "@/modules/git-accounts";
+import { createWorkspaceGitRemote } from "@/modules/git-remote";
 import { INITIAL_SYNC_STATE, type SyncState, type WorkspaceSync } from "@/modules/sync";
-import { SyncPanel } from "../remote-panel";
+import { ProjectSync } from "../sync-settings";
 
 let root: Root | null = null;
 
@@ -18,7 +22,8 @@ afterEach(() => {
 });
 
 const remote = { url: "https://github.com/team/notes.git", branch: "main" };
-const ada: CredentialStatus = { source: "git", username: "ada" };
+const ada: CredentialStatus = { source: "account", username: "ada" };
+const signedIn: GitAccount = { host: "github.com", source: "account", login: "ada", rejected: false };
 
 const workspacePath = "/work/notes";
 
@@ -37,13 +42,19 @@ function fakeSync(): WorkspaceSync {
   } as unknown as WorkspaceSync;
 }
 
-async function render(state: Partial<SyncState>, credential: CredentialStatus | null = ada, hosts: HostListing[] = []) {
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+async function render(state: Partial<SyncState>, credential: CredentialStatus | null = ada, accounts: GitAccount[] = []) {
+  let current = credential;
   const credentials: CredentialsSurface = {
     supported: true,
-    status: vi.fn(async () => credential),
-    set: vi.fn(async () => ({ source: "stored", username: "x-access-token" }) as const),
-    delete: vi.fn(async () => ada),
-    hostRepos: vi.fn(async () => hosts),
+    status: vi.fn(async () => current),
+    set: vi.fn(async () => (current = { source: "stored", username: "x-access-token" })),
+    delete: vi.fn(async () => (current = credential)),
+    accounts: vi.fn(async () => accounts),
+    setAccount: vi.fn(),
+    deleteAccount: vi.fn(),
+    hostRepos: vi.fn(async () => []),
     createHostRepo: vi.fn(async (host: string, name: string) => ({
       host,
       fullName: `ada/${name}`,
@@ -53,7 +64,27 @@ async function render(state: Partial<SyncState>, credential: CredentialStatus | 
       sizeKb: null,
     })),
   };
-  const core = createTestCore({ platform: { credentials } });
+  const core = createTestCore({
+    modules: [
+      gitAccountsModule,
+      defineModule({
+        name: "gitRemote",
+        needs: [gitAccountsModule],
+        workspace: {
+          create: (ctx) =>
+            createWorkspaceGitRemote({
+              workspacePath: ctx.workspace.path,
+              gitWorker: { create: vi.fn(), dispose: vi.fn() },
+              credentials,
+              announce: (host) => ctx.hooks.emit("git:credentials-changed", { host }),
+            }),
+        },
+      }),
+    ],
+    platform: { credentials },
+  });
+  await core.boot();
+  await core.workspace(workspacePath).open();
   const sync = fakeSync();
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -67,36 +98,43 @@ async function render(state: Partial<SyncState>, credential: CredentialStatus | 
           { client },
           createElement(CoreProvider, {
             core,
-            children: createElement(SyncPanel, { sync, state: { ...INITIAL_SYNC_STATE, remote, ...next } }),
+            children: createElement(SettingsSection, {
+              id: "sync",
+              title: "Sync",
+              children: createElement(ProjectSync, { sync, state: { ...INITIAL_SYNC_STATE, remote, ...next } }),
+            }),
           }),
         ),
       ),
     );
   await show(state);
-  // The credential query resolves.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  return { sync, credentials, text: () => host.textContent ?? "", show };
+  // The section's header slot mounts, then the credential query resolves.
+  await settle();
+  await settle();
+  return { sync, credentials, core, text: () => host.textContent ?? "", show };
 }
 
 const button = (label: string) =>
-  [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label)!;
+  [...document.querySelectorAll<HTMLElement>('button, [role="switch"]')].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label)!;
 const click = (label: string) => act(async () => button(label).click());
-/** The buttons under the message: the way on from where sync is. */
-const actions = () => [...document.querySelectorAll("[data-sync-actions] button")].map((b) => b.textContent?.trim());
-/** The tool bar's controls, by label. */
-const bar = () => ["Sync now", "More"].filter((label) => button(label));
-/** Open the tool bar's menu (Radix opens it on pointerdown). */
-const openMenu = () =>
+/** The way on from a stop. */
+const stopActions = () => [...document.querySelectorAll("[data-sync-stop] button")].map((b) => b.textContent?.trim());
+/** The section header's controls, by label. */
+const header = () => ["Sync now"].filter((label) => button(label));
+const deviceSwitch = () => document.querySelector<HTMLElement>('[role="switch"]');
+const type = (input: HTMLInputElement, value: string) =>
   act(async () => {
-    button("More").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setValue.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-describe("the Remote tool", () => {
-  it("offers to turn on a project, naming the remote and the credential, and shows what to fix", async () => {
+describe("a project's Sync settings", () => {
+  it("offers to turn on a project, naming the remote and the account it signs in with, and shows what to fix", async () => {
     const { sync, text } = await render({ setup: "off" });
     expect(document.querySelector("[data-sync-remote]")?.textContent).toContain("github.com/team/notesmain");
     expect(text()).toContain("Everyone who opens the project is asked");
-    expect(text()).toContain("Using your git credentials (ada).");
+    expect(text()).toContain("Using your GitHub account (ada).");
 
     vi.mocked(sync.turnOn).mockRejectedValueOnce(new Error("These credentials can't push."));
     await click("Turn on sync");
@@ -104,30 +142,33 @@ describe("the Remote tool", () => {
     expect(text()).toContain("These credentials can't push.");
   });
 
-  it("asks this device, and saying no keeps a local copy", async () => {
-    const { sync, text } = await render({ setup: "ask" });
-    expect(text()).toContain("Sync it on this device?");
-    await click("Not now");
-    expect(sync.decline).toHaveBeenCalled();
+  it("asks this device with a switch, and the switch stops it here again", async () => {
+    const asked = await render({ setup: "ask" });
+    expect(asked.text()).toContain("Sync it on this device?");
+    expect(deviceSwitch()?.getAttribute("aria-checked")).toBe("false");
+    await click("Sync on this device");
+    expect(asked.sync.turnOn).toHaveBeenCalled();
+    act(() => root?.unmount());
+
+    const on = await render({ setup: "on" });
+    expect(deviceSwitch()?.getAttribute("aria-checked")).toBe("true");
+    await click("Sync on this device");
+    expect(on.sync.decline).toHaveBeenCalled();
   });
 
-  it("switches to a pasted token in place, without asking Rust again", async () => {
+  it("uses a token of the project's own, read again in place, and goes back to the account", async () => {
     const { credentials, text } = await render({ setup: "on" });
-    await click("Use a token instead");
-    const input = document.querySelector("input")!;
-    await act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setValue.call(input, "ghp_x");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await click("Use a token for this project only");
+    await type(document.querySelector('input[type="password"]')!, "ghp_x");
     await click("Save");
+    await settle();
 
     expect(credentials.set).toHaveBeenCalledWith(remote.url, workspacePath, "ghp_x");
-    expect(text()).toContain("Using a pasted token.");
-    expect(credentials.status).toHaveBeenCalledTimes(1);
-    await click("Use my git credentials");
+    expect(text()).toContain("Using this project's own token.");
+    await click("Use my account instead");
+    await settle();
     expect(credentials.delete).toHaveBeenCalledWith(remote.url, workspacePath);
-    expect(text()).toContain("Using your git credentials (ada).");
+    expect(text()).toContain("Using your GitHub account (ada).");
   });
 
   it("signs in over SSH with the ssh-agent, with no token to paste", async () => {
@@ -137,17 +178,18 @@ describe("the Remote tool", () => {
     expect(document.querySelector('input[type="password"]')).toBeNull();
   });
 
-  it("asks for a token when no credential is found", async () => {
-    const { text } = await render({ setup: "off" }, null);
-    expect(text()).toContain("No git credentials found");
-    expect(document.querySelector('input[type="password"]')).not.toBeNull();
-    expect(text()).toContain("Create a token with only this access");
+  it("sends a remote nothing signs in to to Git accounts, without asking for a token", async () => {
+    const { text, core } = await render({ setup: "off" }, null);
+    expect(text()).toContain("Not signed in to GitHub. Sign in under Git accounts.");
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    await click("Git accounts");
+    expect(new URLSearchParams(core.url.search()).get("settings")).toBe("git-accounts");
   });
 
   it("shows why sync stopped, and the way on", async () => {
     const rewritten = await render({ setup: "on", fault: "diverged", detail: "It was force-pushed." });
     expect(rewritten.text()).toContain("It was force-pushed.");
-    expect(actions()).toEqual(["Use the remote's version"]);
+    expect(stopActions()).toEqual(["Use the remote's version"]);
     await click("Use the remote's version");
     expect(rewritten.sync.takeRemote).toHaveBeenCalled();
     act(() => root?.unmount());
@@ -163,27 +205,27 @@ describe("the Remote tool", () => {
   });
 
   it.each([
-    ["off", { setup: "off" }, ["Turn on sync"], []],
-    ["ask", { setup: "ask" }, ["Sync on this device", "Not now"], []],
-    ["declined", { setup: "declined" }, ["Turn on sync"], []],
-    ["idle", { setup: "on" }, [], ["Sync now", "More"]],
-    ["pushing", { setup: "on", activity: "pushing" }, [], ["Sync now", "More"]],
-    ["offline", { setup: "on", fault: "offline", detail: "Can't reach it." }, [], ["Sync now", "More"]],
-    ["throttled", { setup: "on", fault: "throttled", detail: "Slow down." }, [], ["Sync now", "More"]],
-    ["auth-error", { setup: "on", fault: "auth-error", detail: "Rejected." }, ["Try again"], ["More"]],
-    ["diverged", { setup: "on", fault: "diverged", detail: "a.md" }, ["Use the remote's version"], ["More"]],
+    ["off", { setup: "off" }, [], []],
+    ["ask", { setup: "ask" }, [], []],
+    ["declined", { setup: "declined" }, [], []],
+    ["idle", { setup: "on" }, [], ["Sync now"]],
+    ["pushing", { setup: "on", activity: "pushing" }, [], ["Sync now"]],
+    ["offline", { setup: "on", fault: "offline", detail: "Can't reach it." }, [], ["Sync now"]],
+    ["throttled", { setup: "on", fault: "throttled", detail: "Slow down." }, [], ["Sync now"]],
+    ["auth-error", { setup: "on", fault: "auth-error", detail: "Rejected." }, ["Try again"], []],
+    ["diverged", { setup: "on", fault: "diverged", detail: "a.md" }, ["Use the remote's version"], []],
     [
       "paused",
       { setup: "on", fault: "paused", summary: { since: null, localFiles: [], remoteFiles: [], people: [] } },
       ["Go on"],
-      ["More"],
+      [],
     ],
-  ] as const)("lays out %s the same way: the remote's rows, a message, its way on", async (status, state, ways, controls) => {
+  ] as const)("lays out %s the same way: the remote's rows, then what a stop needs", async (status, state, ways, controls) => {
     await render(state as Partial<SyncState>);
-    expect(document.querySelector("[data-sync-panel]")?.getAttribute("data-sync-panel")).toBe(status);
+    expect(document.querySelector("[data-sync-settings]")?.getAttribute("data-sync-settings")).toBe(status);
     expect(document.querySelector("[data-sync-remote]")?.textContent).toContain("github.com/team/notes");
-    expect(actions()).toEqual(ways);
-    expect(bar()).toEqual(controls);
+    expect(stopActions()).toEqual(ways);
+    expect(header()).toEqual(controls);
   });
 
   it("lists the text a merge replaced, newest first, with where it's kept, until dismissed", async () => {
@@ -200,8 +242,7 @@ describe("the Remote tool", () => {
       "img.pngYour version of this file was replaced.Kept on this device: git show refs/notefig/recovery/2-def:img.png",
       "a.mdMine, first.Kept on this device: git show refs/notefig/recovery/1-abc:a.md",
     ]);
-    // Running sync's own message and buttons stay as they are.
-    expect(actions()).toEqual([]);
+    expect(stopActions()).toEqual([]);
     await click("Dismiss");
     expect(sync.dismissOverwritten).toHaveBeenCalled();
   });
@@ -214,7 +255,7 @@ describe("the Remote tool", () => {
         { deviceId: "c", name: null, colour: "#fff", cursor: null, claims: [], wip: null },
       ],
     });
-    expect(text()).toContain("Bob (plan.md), Someone");
+    expect(text()).toContain("Also syncing now: Bob (plan.md), Someone");
     await show({ setup: "on" });
     expect(text()).not.toContain("Bob");
   });
@@ -238,21 +279,16 @@ describe("the Remote tool", () => {
     expect(sync.syncNow).not.toHaveBeenCalled();
   });
 
-  it("syncs now from the tool bar while running", async () => {
+  it("syncs now from the header while running", async () => {
     const { sync } = await render({ setup: "on" });
     await click("Sync now");
     expect(sync.syncNow).toHaveBeenCalled();
     expect(sync.resume).not.toHaveBeenCalled();
   });
 
-  it("stops on this device, or turns off for everyone after a confirming dialog, from the menu", async () => {
+  it("turns off for everyone only after a confirming dialog", async () => {
     const { sync } = await render({ setup: "on" });
-    await openMenu();
-    await click("Stop on this device");
-    expect(sync.decline).toHaveBeenCalled();
-
-    await openMenu();
-    await click("Turn off for everyone…");
+    await click("Turn off…");
     expect(sync.turnOffForEveryone).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Turn off sync for everyone?");
     await click("Turn off for everyone");
@@ -260,16 +296,9 @@ describe("the Remote tool", () => {
   });
 });
 
-describe("the Remote tool, for a folder with no remote", () => {
-  const type = (input: HTMLInputElement, value: string) =>
-    act(async () => {
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setValue.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-
-  it("creates a repository on a host it's signed in to, shows what goes, then publishes", async () => {
-    const { sync, credentials, text } = await render({ setup: "unpublished", remote: null }, ada, [{ host: "github.com", repos: [] }]);
+describe("Sync settings for a folder with no remote", () => {
+  it("creates a repository on an account it's signed in to, shows what goes, then publishes", async () => {
+    const { sync, credentials, text } = await render({ setup: "unpublished", remote: null }, ada, [signedIn]);
     expect(text()).toContain("This folder has no remote yet.");
     expect((document.querySelector('[aria-label="Repository name"]') as HTMLInputElement).value).toBe("notes");
 
@@ -284,12 +313,12 @@ describe("the Remote tool, for a folder with no remote", () => {
     expect(sync.publish).toHaveBeenCalledWith("https://github.com/ada/notes.git");
   });
 
-  it("takes an empty repository's address, signing in for it, and says what's wrong with it", async () => {
+  it("takes an empty repository's address, says how it signs in, and what's wrong with it", async () => {
     const { sync, text } = await render({ setup: "unpublished", remote: null });
     expect(button("Create on GitHub")).toBeUndefined();
     await type(document.querySelector('[aria-label="Repository"]')!, "https://gitlab.com/team/wiki.git");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(text()).toContain("Using your git credentials (ada).");
+    await settle();
+    expect(text()).toContain("Using your GitLab account (ada).");
 
     vi.mocked(sync.previewPublish).mockRejectedValueOnce(new Error("gitlab.com/team/wiki isn't empty."));
     await click("Next");

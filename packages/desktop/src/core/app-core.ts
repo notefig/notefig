@@ -37,6 +37,7 @@ import { scratchpadLandingModule } from "@/modules/scratchpads";
 import { scratchpadsModule } from "@/modules/scratchpads";
 import { gitRemoteModule } from "@/modules/git-remote";
 import { remoteCloneModule } from "@/modules/remote-clone";
+import { gitAccountsModule } from "@/modules/git-accounts";
 import { seenModule } from "@/modules/seen";
 import { syncModule } from "@/modules/sync";
 import { sessionModule } from "@/modules/session";
@@ -78,6 +79,7 @@ export function runtimeModules(): AnyModule[] {
     scratchpadsModule,
     // `.notefig/` stays out of the user's own git.
     appDirExcludeModule,
+    gitAccountsModule,
     gitRemoteModule,
     remoteCloneModule,
     // A project whose config says so syncs with its git remote.

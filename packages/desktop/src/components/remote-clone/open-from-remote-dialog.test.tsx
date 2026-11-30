@@ -6,12 +6,13 @@ import { defineModule } from "@notefig/core";
 import { CoreProvider } from "@notefig/core/react";
 import "@/utils/intl";
 import { createTestCore } from "@/testing/test-core";
-import type { CredentialStatus, CredentialsSurface, HostListing } from "@/adapters/platform-adapter.interface";
+import type { CredentialsSurface, HostListing } from "@/adapters/platform-adapter.interface";
+import { gitAccountsModule } from "@/modules/git-accounts";
 import { kvModule } from "@/modules/kv";
 import { workspacesModule } from "@/modules/workspaces";
 import { INITIAL_SYNC_STATE, type SyncState, type WorkspaceSync } from "@/modules/sync";
-import type { CloneJob, RemoteClone } from "./remote-clone";
-import { OpenFromRemoteDialog } from "./react";
+import { SignInNeeded, type CloneJob, type RemoteClone } from "@/modules/remote-clone";
+import { OpenFromRemoteDialog } from "./open-from-remote-dialog";
 
 let root: Root | null = null;
 
@@ -24,7 +25,6 @@ afterEach(() => {
 const PARENT = "/Users/ada/Documents/Notefig";
 const notes = { host: "github.com", fullName: "ada/notes", url: "https://github.com/ada/notes.git", private: true, defaultBranch: "main", sizeKb: 10 };
 const big = { ...notes, fullName: "ada/big", url: "https://github.com/ada/big.git", sizeKb: 900_000 };
-const ada: CredentialStatus = { source: "git", username: "ada" };
 
 function job(): CloneJob & { finish(): void; fail(error: Error): void } {
   let finish!: () => void;
@@ -33,7 +33,7 @@ function job(): CloneJob & { finish(): void; fail(error: Error): void } {
   return { progress: () => null, subscribe: () => () => {}, cancel: vi.fn(), done, finish, fail };
 }
 
-async function render({ hosts = [{ host: "github.com", repos: [notes, big] }] as HostListing[], credential = ada as CredentialStatus | null } = {}) {
+async function render({ hosts = [{ host: "github.com", repos: [notes, big] }] as HostListing[] } = {}) {
   let open = true;
   const listeners = new Set<() => void>();
   const running = job();
@@ -54,17 +54,14 @@ async function render({ hosts = [{ host: "github.com", repos: [notes, big] }] as
     checkDest: vi.fn(async () => null),
     start: vi.fn(() => running),
   };
-  const credentials: CredentialsSurface = {
+  const credentials = {
     supported: true,
-    status: vi.fn(async () => credential),
-    set: vi.fn(async () => ({ source: "stored", username: "x-access-token" }) as const),
-    delete: vi.fn(async () => ada),
     hostRepos: vi.fn(async () => hosts),
-    createHostRepo: vi.fn(),
-  };
+  } as unknown as CredentialsSurface;
   const sync = { state: (): SyncState => ({ ...INITIAL_SYNC_STATE, setup: "ask" }), whenReady: async () => {}, turnOn: vi.fn(async () => {}) };
   const core = createTestCore({
     modules: [
+      gitAccountsModule,
       kvModule,
       workspacesModule,
       defineModule({ name: "remoteClone", register: () => remoteClone }),
@@ -82,7 +79,7 @@ async function render({ hosts = [{ host: "github.com", repos: [notes, big] }] as
     ),
   );
   await settle();
-  return { remoteClone, credentials, running, sync, core };
+  return { remoteClone, running, sync, core };
 }
 
 const settle = (ms = 0) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -118,7 +115,8 @@ describe("Open from Remote", () => {
 
     expect(remoteClone.branches).toHaveBeenCalledWith(notes.url, `${PARENT}/notes`);
     expect(text()).toContain(`Saves to ${PARENT}/notes`);
-    expect(text()).toContain("Using your git credentials (ada).");
+    // Signing in is Git accounts' business, never this dialog's.
+    expect(document.querySelector('input[type="password"]')).toBeNull();
     expect(document.querySelector('[aria-label="Branch"]')?.textContent).toBe("main");
 
     await click("Open");
@@ -141,19 +139,30 @@ describe("Open from Remote", () => {
     expect(remoteClone.start).toHaveBeenCalledWith(expect.objectContaining({ dest: "/Volumes/Work/big", shallow: true }));
   });
 
-  it("reads a pasted address once typing stops, and asks for a token when it needs one", async () => {
-    const { remoteClone, credentials } = await render({ hosts: [], credential: null });
-    vi.mocked(remoteClone.branches).mockRejectedValueOnce(new Error("Sign in to read gitlab.com/team/wiki: paste a token with read access."));
+  it("reads a pasted address once typing stops, and sends a sign-in to Git accounts", async () => {
+    const { remoteClone, core } = await render({ hosts: [] });
+    vi.mocked(remoteClone.branches).mockRejectedValueOnce(new SignInNeeded("Sign in to gitlab.com to read gitlab.com/team/wiki."));
     await type(urlInput(), "https://gitlab.com/team/wiki.git");
     expect(remoteClone.branches).not.toHaveBeenCalled();
     await settle(450);
     await settle();
-    expect(text()).toContain("Sign in to read gitlab.com/team/wiki");
+    expect(text()).toContain("Sign in to gitlab.com to read gitlab.com/team/wiki.");
+    expect(document.querySelector('input[type="password"]')).toBeNull();
     expect(button("Open")).toHaveProperty("disabled", true);
 
-    await type(document.querySelector<HTMLInputElement>('input[type="password"]')!, "glpat-x");
-    await click("Save");
-    expect(credentials.set).toHaveBeenCalledWith("https://gitlab.com/team/wiki.git", `${PARENT}/wiki`, "glpat-x");
+    await click("Open Git accounts");
+    expect(remoteClone.close).toHaveBeenCalled();
+    expect(new URLSearchParams(core.url.search()).get("settings")).toBe("git-accounts");
+  });
+
+  it("reads the branches again once the user signs in elsewhere", async () => {
+    const { remoteClone, core } = await render({ hosts: [] });
+    vi.mocked(remoteClone.branches).mockRejectedValueOnce(new SignInNeeded("Sign in to gitlab.com to read gitlab.com/team/wiki."));
+    await type(urlInput(), "https://gitlab.com/team/wiki.git");
+    await settle(450);
+    await settle();
+    expect(button("Open")).toHaveProperty("disabled", true);
+    await act(async () => core.hooks.emit("git:credentials-changed", { host: "gitlab.com" }));
     await settle();
     expect(remoteClone.branches).toHaveBeenCalledTimes(2);
     expect(button("Open")).toHaveProperty("disabled", false);

@@ -10,6 +10,7 @@ import { ThemeProvider } from "../../theme-provider";
 import { createTestCore, memoryUrlState } from "@/testing/test-core";
 import { kvModule } from "@/modules/kv";
 import { workspacesModule } from "@/modules/workspaces";
+import { gitAccountsModule } from "@/modules/git-accounts";
 import { createFeedback } from "@/modules/feedback";
 import "@/utils/intl";
 
@@ -42,9 +43,12 @@ let root: Root | null = null;
 function createSettingsCore(initialSearch: string) {
   return createTestCore({
     url: memoryUrlState(initialSearch),
+    // No credentials here: Git accounts says it needs the desktop app.
+    platform: { credentials: { supported: false } as never },
     modules: [
       kvModule,
       workspacesModule,
+      gitAccountsModule,
       defineModule({
         name: "feedback",
         register: () =>

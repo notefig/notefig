@@ -1,12 +1,17 @@
 /**
  * `core.workspace(ws).gitRemote`: push and pull the checked-out branch when
- * asked (the command palette), in the git worker. Nothing runs otherwise.
+ * asked (the command palette), in the git worker, and how the project's
+ * remotes sign in: the credential in use, and a token of the project's own
+ * in place of the user's Git accounts. Nothing runs otherwise.
  *
  * What a pull changes reaches open editors the way a terminal `git pull`
  * does: through the file watcher.
  */
 import { defineModule } from "@notefig/core";
 import { GitError, isHttpsRemote, isSshRemote, remoteHost, remoteLabel, sshDestination, type GitBranchTarget, type GitDirection, type GitRemote, type GitService } from "@notefig/git";
+import type { CredentialStatus, CredentialsSurface } from "@/adapters/platform-adapter.interface";
+import { platformModule } from "@/core/services";
+import { gitAccountsModule } from "@/modules/git-accounts";
 import { gitWorkerModule, type GitWorker } from "@/modules/git-worker";
 import { path as pathutil } from "@/utils/path";
 
@@ -23,6 +28,14 @@ export interface WorkspaceGitRemote {
   push(): Promise<{ branch: string; pushed: boolean }>;
   /** Fast-forward; how many files changed. Rejects with what to fix. */
   pull(): Promise<number>;
+  /** What a request to the HTTPS remote `url` signs in with now; null:
+   *  nothing found. `url` needn't be configured yet (publishing). */
+  credential(url: string): Promise<CredentialStatus | null>;
+  /** Sign in to `url` with a token of this project's own, ahead of the
+   *  user's account; answers with the credential now in use. */
+  setToken(url: string, token: string): Promise<CredentialStatus | null>;
+  /** Forget the project's own token: back to the user's account. */
+  clearToken(url: string): Promise<CredentialStatus | null>;
   dispose(): void;
 }
 
@@ -46,7 +59,7 @@ function problemOf(error: unknown, url: string): string {
   if (sshProblem) return sshProblem;
   const where = remoteLabel(url);
   const code = error instanceof GitError ? error.code : "";
-  if (code === "AuthRequired") return `No credentials work for ${where}. Run "Git: Use a Token for This Remote".`;
+  if (code === "AuthRequired") return `No credentials work for ${where}. Sign in under Settings → Git accounts.`;
   if (code === "AuthFailed") return `These credentials can't access ${where}. It needs write access to its contents.`;
   if (code === "RepoNotFound") return `${where} wasn't found, or these credentials can't see it.`;
   if (code === "Network") return `Couldn't reach ${remoteHost(url)}. Check the connection and try again.`;
@@ -55,7 +68,15 @@ function problemOf(error: unknown, url: string): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function createWorkspaceGitRemote(deps: { workspacePath: string; gitWorker: GitWorker }): WorkspaceGitRemote {
+export interface WorkspaceGitRemoteDeps {
+  workspacePath: string;
+  gitWorker: GitWorker;
+  credentials: Pick<CredentialsSurface, "status" | "set" | "delete">;
+  /** Announces that how `host`'s remotes sign in changed. */
+  announce: (host: string) => void;
+}
+
+export function createWorkspaceGitRemote(deps: WorkspaceGitRemoteDeps): WorkspaceGitRemote {
   const root = pathutil.normalize(deps.workspacePath);
   const gitDir = pathutil.join(root, ".git");
   let git: GitService | null = null;
@@ -66,6 +87,12 @@ export function createWorkspaceGitRemote(deps: { workspacePath: string; gitWorke
     const run = operation.then(work);
     operation = run.then(() => undefined, () => undefined);
     return run;
+  };
+
+  const changing = async (url: string, work: Promise<CredentialStatus | null>) => {
+    const status = await work;
+    deps.announce(remoteHost(url));
+    return status;
   };
 
   const target = async (direction: GitDirection): Promise<GitBranchTarget | { problem: string }> => {
@@ -106,6 +133,9 @@ export function createWorkspaceGitRemote(deps: { workspacePath: string; gitWorke
         pushed: await service().pushBranch(remote, found),
       }))),
     pull: () => exclusive(() => onTarget("pull", (remote, found) => service().pullBranch(remote, found))),
+    credential: (url) => deps.credentials.status(url, root),
+    setToken: (url, token) => changing(url, deps.credentials.set(url, root, token)),
+    clearToken: (url) => changing(url, deps.credentials.delete(url, root)),
     dispose() {
       if (git) deps.gitWorker.dispose(gitDir);
     },
@@ -114,9 +144,15 @@ export function createWorkspaceGitRemote(deps: { workspacePath: string; gitWorke
 
 export const gitRemoteModule = defineModule({
   name: "gitRemote",
-  needs: [gitWorkerModule],
+  needs: [platformModule, gitWorkerModule, gitAccountsModule],
   workspace: {
-    create: (ctx) => createWorkspaceGitRemote({ workspacePath: ctx.workspace.path, gitWorker: ctx.use("gitWorker") }),
+    create: (ctx) =>
+      createWorkspaceGitRemote({
+        workspacePath: ctx.workspace.path,
+        gitWorker: ctx.use("gitWorker"),
+        credentials: ctx.use("platform").credentials,
+        announce: (host) => ctx.hooks.emit("git:credentials-changed", { host }),
+      }),
     dispose: (remote) => remote.dispose(),
   },
 });

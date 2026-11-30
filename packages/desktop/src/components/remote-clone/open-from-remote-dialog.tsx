@@ -3,16 +3,17 @@
  * menu or the command palette (`core.remoteClone.open()`).
  *
  * One form: the repository (a pasted address, or one of the user's own,
- * filtered as they type), its branch, the folder it goes into
- * (`<Documents>/Notefig/<repo>` unless they pick another parent) and how it
- * signs in. Opening clones it with progress in place, then enters the
- * project, and syncs it on this device if the project syncs.
+ * filtered as they type), its branch, and the folder it goes into
+ * (`<Documents>/Notefig/<repo>` unless they pick another parent). It signs
+ * in as the user's Git accounts do, and asks nothing about it: a remote
+ * that needs a sign-in says so, with the way to Git accounts. Opening
+ * clones it with progress in place, then enters the project, and syncs it
+ * on this device if the project syncs.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
 import { GitBranch, Lock } from "lucide-react";
-import { isHttpsRemote, isSshRemote, remoteLabel, type GitCloneProgress } from "@notefig/git";
+import { remoteLabel, type GitCloneProgress } from "@notefig/git";
 import { Button } from "@notefig/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@notefig/ui/dialog";
 import { Input } from "@notefig/ui/input";
@@ -20,21 +21,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@notefig/ui/utils";
 import { useCore } from "@notefig/core/react";
 import type { HostRepo } from "@/adapters/platform-adapter.interface";
-import { Link } from "@/components/sync/controls";
-import { RemoteCredential } from "@/components/sync/credential";
-import { useOpenProject } from "@/hooks/use-open-project";
-import { path as pathutil } from "@/utils/path";
-import { CloneCancelled, SHALLOW_ABOVE_KB, repoNameOf, type CloneInput, type CloneJob } from "./remote-clone";
+import { GIT_ACCOUNTS_SECTION } from "@/components/git/sections";
+import { Link } from "@/components/ui/quiet-controls";
+import { useOpenSettingsSection } from "@/hooks/use-open-settings-section";
+import { SHALLOW_ABOVE_KB, SignInNeeded, type CloneJob } from "@/modules/remote-clone";
+import {
+  isRemoteUrl,
+  useCloneTarget,
+  useDebounced,
+  useOpenFromRemoteOpen,
+  useRepoMatches,
+  useStartClone,
+  type CloneTarget,
+} from "@/modules/remote-clone/react";
 
 /** A typed address is read once typing pauses. */
 const TYPING_PAUSE_MS = 400;
 const COMPACT_BUTTON = "h-7 px-2.5 text-xs";
-
-/** Whether the dialog is open, live. */
-export function useOpenFromRemoteOpen(): boolean {
-  const { remoteClone } = useCore();
-  return useSyncExternalStore(remoteClone.subscribe, remoteClone.isOpen);
-}
 
 /** Nothing where cloning isn't possible (the web). */
 export function OpenFromRemoteDialog() {
@@ -49,104 +52,6 @@ export function OpenFromRemoteDialog() {
       </DialogContent>
     </Dialog>
   );
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
-}
-
-const isRemoteUrl = (text: string) => isHttpsRemote(text.trim()) || isSshRemote(text.trim());
-
-/** The user's repositories whose name has `text` in it, while it isn't
- *  an address; none once one is picked. */
-function useMatches(text: string, picked: HostRepo | null): { matches: HostRepo[]; any: boolean } {
-  const { platform } = useCore();
-  const hostRepos = useQuery({ queryKey: ["host-repos"], queryFn: () => platform.credentials.hostRepos(), staleTime: 60_000 });
-  const repos = useMemo(() => (hostRepos.data ?? []).flatMap((listing) => listing.repos), [hostRepos.data]);
-  const query = text.trim().toLowerCase();
-  const hidden = picked !== null || isRemoteUrl(query);
-  const matches = hidden ? [] : repos.filter((repo) => repo.fullName.toLowerCase().includes(query)).slice(0, 50);
-  return { matches, any: repos.length > 0 };
-}
-
-/**
- * Where a clone of `url` goes and what it would check out: the folder
- * (`<parent>/<repo>`), whether it's free, the remote's branches (read
- * again after a credential change) and the one chosen.
- */
-function useCloneTarget(url: string | null) {
-  const { t } = useTranslation();
-  const { remoteClone, platform } = useCore();
-  const [parent, setParent] = useState<string | null>(null);
-  const [branch, setBranch] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  const defaultParent = useQuery({ queryKey: ["remote-clone-parent"], queryFn: () => remoteClone.defaultParent(), staleTime: Infinity });
-  const folder = parent ?? defaultParent.data ?? null;
-  const dest = url && folder ? pathutil.join(folder, repoNameOf(url)) : null;
-  const branches = useQuery({
-    queryKey: ["remote-clone-branches", url, dest, round],
-    queryFn: () => remoteClone.branches(url!, dest!),
-    enabled: dest !== null,
-    retry: false,
-  });
-  const taken = useQuery({ queryKey: ["remote-clone-dest", dest], queryFn: () => remoteClone.checkDest(dest!), enabled: dest !== null });
-  // The remote's default branch, until the user picks another.
-  useEffect(() => setBranch(null), [url]);
-  const chosen = branch ?? branches.data?.head ?? branches.data?.branches[0] ?? null;
-  return {
-    dest,
-    branches,
-    taken: taken.data ?? null,
-    chosen,
-    setBranch,
-    ready: chosen !== null && dest !== null && taken.data === null && !branches.isFetching,
-    credentialChanged: () => setRound((r) => r + 1),
-    pickParent: async () => {
-      const next = await platform.ui.pickDirectory(t("cloneChooseParent"));
-      if (next) setParent(next);
-    },
-  };
-}
-
-/** Clone, then enter the project and sync it here if it syncs. While a
- *  clone runs, the form gives way to its progress. */
-function useStartClone() {
-  const core = useCore();
-  const openProject = useOpenProject();
-  const [job, setJob] = useState<CloneJob | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Closing the dialog however it closes (Escape, outside) stops a clone
-  // still running; one that finished ignores it.
-  const running = useRef<CloneJob | null>(null);
-  useEffect(() => () => running.current?.cancel(), []);
-
-  const start = async (input: CloneInput) => {
-    setError(null);
-    const started = core.remoteClone.start(input);
-    setJob(started);
-    running.current = started;
-    const failed = await started.done.then(() => null, (thrown: unknown) => thrown);
-    running.current = null;
-    if (failed instanceof CloneCancelled) return;
-    if (failed) {
-      setJob(null);
-      setError(failed instanceof Error ? failed.message : String(failed));
-      return;
-    }
-    core.remoteClone.close();
-    if (!(await openProject(input.dest))) return;
-    // Opening it from its remote is this device's answer: a project that
-    // syncs syncs here. If this device can't push, the Remote tool asks.
-    const sync = core.workspace(input.dest).sync;
-    await sync.whenReady();
-    if (sync.state().setup === "ask") await sync.turnOn().catch(() => {});
-  };
-  return { job, error, start };
 }
 
 function OpenFromRemoteForm() {
@@ -191,7 +96,7 @@ function OpenFromRemoteForm() {
           setText(repo.url);
         }}
       />
-      {url && <TargetFields url={url} target={target} />}
+      {url && <TargetFields target={target} />}
       {error && <p className="text-destructive">{error}</p>}
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" variant="ghost" className={COMPACT_BUTTON} onClick={() => remoteClone.close()}>
@@ -218,10 +123,10 @@ function RepositoryField({
   onPick: (repo: HostRepo) => void;
 }) {
   const { t } = useTranslation();
-  const { matches, any } = useMatches(text, picked);
+  const { matches, any } = useRepoMatches(text, picked);
   return (
     <div className="space-y-1.5">
-      <label className="text-muted-foreground" htmlFor="remote-clone-url">
+      <label className="block text-muted-foreground" htmlFor="remote-clone-url">
         {t("syncRepository")}
       </label>
       <Input
@@ -255,8 +160,8 @@ function RepositoryField({
   );
 }
 
-/** The branch, the folder and the sign-in, once there's an address. */
-function TargetFields({ url, target }: { url: string; target: ReturnType<typeof useCloneTarget> }) {
+/** The branch and the folder, once there's an address. */
+function TargetFields({ target }: { target: CloneTarget }) {
   const { t } = useTranslation();
   const { dest } = target;
   return (
@@ -272,21 +177,34 @@ function TargetFields({ url, target }: { url: string; target: ReturnType<typeof 
         <Link onClick={() => void target.pickParent()}>{t("cloneChange")}</Link>
       </div>
       {target.taken && <p className="text-destructive">{target.taken}</p>}
-      {dest && (
-        <div className="text-muted-foreground">
-          {isSshRemote(url) ? (
-            t("syncCredential-ssh")
-          ) : (
-            // A credential found for another address doesn't carry over.
-            <RemoteCredential key={url} url={url} repo={dest} onChanged={target.credentialChanged} />
-          )}
-        </div>
-      )}
     </div>
   );
 }
 
-function BranchPicker({ target }: { target: ReturnType<typeof useCloneTarget> }) {
+/** Why the branches couldn't be read; for a sign-in, the way to Git
+ *  accounts (this dialog closes: it reads them again when reopened). */
+function BranchProblem({ error }: { error: Error }) {
+  const { t } = useTranslation();
+  const { remoteClone } = useCore();
+  const openSection = useOpenSettingsSection();
+  return (
+    <p data-clone-problem="" className="min-w-0 text-destructive">
+      {error.message}{" "}
+      {error instanceof SignInNeeded && (
+        <Link
+          onClick={() => {
+            remoteClone.close();
+            openSection(GIT_ACCOUNTS_SECTION);
+          }}
+        >
+          {t("cloneOpenGitAccounts")}
+        </Link>
+      )}
+    </p>
+  );
+}
+
+function BranchPicker({ target }: { target: CloneTarget }) {
   const { t } = useTranslation();
   const { branches, chosen } = target;
   const names = branches.data?.branches ?? [];
@@ -307,7 +225,7 @@ function BranchPicker({ target }: { target: ReturnType<typeof useCloneTarget> })
     );
   }
   if (branches.isFetching) return <span className="text-muted-foreground">{t("cloneReadingBranches")}</span>;
-  if (branches.error) return <span className="text-destructive">{branches.error.message}</span>;
+  if (branches.error) return <BranchProblem error={branches.error} />;
   return branches.data ? <span className="text-muted-foreground">{t("cloneEmptyRepository")}</span> : null;
 }
 

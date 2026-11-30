@@ -131,6 +131,29 @@ describe("tauri host repositories and the Documents folder", () => {
     ]);
   });
 
+  it("signs in and out of Git accounts in Rust, passing on why a token was refused", async () => {
+    const ada = { host: "github.com", source: "account", login: "ada", rejected: false };
+    const tauri = withMockedTauri({
+      git_accounts_list: () => [ada],
+      git_accounts_set: (payload) => {
+        if ((payload as { token: string }).token === "bad") throw "GitHub didn't accept that token.";
+        return ada;
+      },
+      git_accounts_delete: () => ({ ...ada, source: null, login: null }),
+    });
+    const { credentials } = new TauriPlatformAdapter();
+    await expect(credentials.accounts()).resolves.toEqual([ada]);
+    await expect(credentials.setAccount("github.com", "ghp_x")).resolves.toEqual(ada);
+    await expect(credentials.setAccount("github.com", "bad")).rejects.toThrow("GitHub didn't accept that token.");
+    await expect(credentials.deleteAccount("github.com")).resolves.toMatchObject({ source: null });
+    expect(tauri.invocations.map(({ cmd, payload }) => [cmd, payload])).toEqual([
+      ["git_accounts_list", {}],
+      ["git_accounts_set", { host: "github.com", token: "ghp_x" }],
+      ["git_accounts_set", { host: "github.com", token: "bad" }],
+      ["git_accounts_delete", { host: "github.com" }],
+    ]);
+  });
+
   it("reads the Documents folder from Tauri's path plugin", async () => {
     withMockedTauri({ "plugin:path|resolve_directory": () => "/Users/ada/Documents" });
     await expect(new TauriPlatformAdapter().ui.documentsDir()).resolves.toBe("/Users/ada/Documents");
@@ -149,6 +172,7 @@ describe("browser git remote surfaces", () => {
       PlatformUnsupportedError,
     );
     await expect(credentials.hostRepos()).rejects.toBeInstanceOf(PlatformUnsupportedError);
+    await expect(credentials.accounts()).rejects.toBeInstanceOf(PlatformUnsupportedError);
     await expect(new BrowserPlatformAdapter().ui.documentsDir()).resolves.toBeNull();
   });
 });

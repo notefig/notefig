@@ -22,6 +22,7 @@ import type {
   IgnoreRulesOption,
   CredentialStatus,
   CredentialsSurface,
+  GitAccount,
   HostListing,
   HostRepo,
   GitHttpRequestSpec,
@@ -103,6 +104,13 @@ function appStatusActivations(status: AppStatus): Map<string, () => void> {
 }
 
 // ---------- Git HTTP and credentials ----------
+
+/** Rust rejects with the sentence to show, as a string. */
+const sentence = <T>(call: Promise<T>): Promise<T> =>
+  call.catch((error: unknown) => {
+    throw new Error(String(error));
+  });
+
 // `git_http.rs` takes the body raw on the IPC channel and the rest in one
 // header, and answers with one buffer: a 4-byte big-endian length, the
 // JSON `{status, headers}` it measures, then the body.
@@ -214,12 +222,11 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
       invoke<CredentialStatus | null>("credentials_set", { remoteUrl, repoPath, token }),
     delete: (remoteUrl, repoPath) =>
       invoke<CredentialStatus | null>("credentials_delete", { remoteUrl, repoPath }),
+    accounts: () => invoke<GitAccount[]>("git_accounts_list"),
+    setAccount: (host, token) => sentence(invoke<GitAccount>("git_accounts_set", { host, token })),
+    deleteAccount: (host) => sentence(invoke<GitAccount>("git_accounts_delete", { host })),
     hostRepos: () => invoke<HostListing[]>("host_repos_list"),
-    createHostRepo: (host, name) =>
-      invoke<HostRepo>("host_repos_create", { host, name }).catch((error: unknown) => {
-        // Rust answers with the sentence to show.
-        throw new Error(String(error));
-      }),
+    createHostRepo: (host, name) => sentence(invoke<HostRepo>("host_repos_create", { host, name })),
   };
 
   private async pickDirectory(title: string): Promise<string | null> {

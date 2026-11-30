@@ -25,6 +25,8 @@ import {
   Sparkles,
   Shield,
   BarChart3,
+  KeyRound,
+  Cloud,
 } from "lucide-react";
 import {
   updateTelemetryConsent,
@@ -32,7 +34,11 @@ import {
 } from "@/telemetry/telemetry";
 import { HarnessSettings } from "@/components/agent/harness-settings";
 import { UsageSettings } from "@/components/agent/usage-settings";
-import { SettingsSection } from "./settings-section";
+import { GitAccountsSettings } from "@/components/git/git-accounts-settings";
+import { GIT_ACCOUNTS_SECTION, SYNC_SECTION } from "@/components/git/sections";
+import { SyncSettings } from "@/components/sync/sync-settings";
+import { path as pathutil } from "@/utils/path";
+import { SettingRow, SettingsSection } from "./settings-section";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../theme-provider";
 import { useAppSettings } from "@/hooks/use-app-settings";
@@ -70,8 +76,8 @@ interface SettingsSectionDefinition {
 }
 
 /**
- * Every section, in the order they stack inside the one scroll container. The
- * left rail is an index into this list, not a router.
+ * Every app-wide section, in the order they stack inside the one scroll
+ * container. The left rail is an index into this list, not a router.
  */
 const SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
   // `label` holds an i18n key, resolved where the rail renders.
@@ -80,17 +86,29 @@ const SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
   { id: "hotkeys", label: "hotkeys", icon: Keyboard },
   { id: "harnesses", label: "harnessSettingsTitle", icon: Sparkles },
   { id: "usage", label: "usageSettingsTitle", icon: BarChart3 },
+  { id: GIT_ACCOUNTS_SECTION, label: "gitAccounts", icon: KeyRound },
   { id: "privacy", label: "privacySettings", icon: Shield },
+];
+
+/**
+ * The focused project's sections, after the app's, under its name: what is
+ * set for that project rather than for the app (as JetBrains marks a
+ * project's settings, and Linear groups a workspace's).
+ */
+const PROJECT_SECTIONS: SettingsSectionDefinition[] = [
+  { id: SYNC_SECTION, label: "syncSettingsTitle", icon: Cloud },
 ];
 
 export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0].id;
 
 /**
  * `?settings=<section>` carries both facts: absent means the modal is closed,
- * present names the open section. An unknown value still opens, on General.
+ * present names the open section. An unknown value still opens, on General;
+ * a project's section does too while no project is focused.
  */
-function resolveSection(param: string | null) {
-  return SETTINGS_SECTIONS.some((section) => section.id === param)
+function resolveSection(param: string | null, hasProject: boolean) {
+  const known = [...SETTINGS_SECTIONS, ...(hasProject ? PROJECT_SECTIONS : [])];
+  return known.some((section) => section.id === param)
     ? (param as string)
     : DEFAULT_SETTINGS_SECTION;
 }
@@ -108,7 +126,8 @@ export function SettingsModal({
   const { value: sectionParam, setValue: setSectionParam } =
     useSearchParamValue("settings", { replace: true });
   const isSettingsOpen = sectionParam !== null;
-  const targetSection = resolveSection(sectionParam);
+  const project = useFocusedWorkspace();
+  const targetSection = resolveSection(sectionParam, project !== null);
 
   const handleCloseAutoFocus = (event: Event) => {
     event.preventDefault();
@@ -181,6 +200,24 @@ export function SettingsModal({
                     onSelect={() => scrollToSection(section.id)}
                   />
                 ))}
+                {project && (
+                  <>
+                    <div
+                      className="truncate px-2 pb-1 pt-4 text-xs font-medium text-muted-foreground"
+                      title={project}
+                    >
+                      {pathutil.basename(project)}
+                    </div>
+                    {PROJECT_SECTIONS.map((section) => (
+                      <SettingsIndexItem
+                        key={section.id}
+                        section={section}
+                        active={activeId === section.id}
+                        onSelect={() => scrollToSection(section.id)}
+                      />
+                    ))}
+                  </>
+                )}
               </div>
             </ScrollArea>
           </div>
@@ -211,9 +248,23 @@ export function SettingsModal({
               <UsageSettings />
             </SettingsSection>
 
-            <SettingsSection id="privacy" last>
+            <SettingsSection id={GIT_ACCOUNTS_SECTION} title={t("gitAccounts")}>
+              <GitAccountsSettings />
+            </SettingsSection>
+
+            <SettingsSection id="privacy" last={!project}>
               <PrivacySettings />
             </SettingsSection>
+
+            {project && (
+              <SettingsSection
+                id={SYNC_SECTION}
+                title={t("syncSettingsTitleFor", { project: pathutil.basename(project) })}
+                last
+              >
+                <SyncSettings workspacePath={project} />
+              </SettingsSection>
+            )}
           </ScrollArea>
         </div>
       </DialogContent>
@@ -701,34 +752,5 @@ function DebugModeToggle() {
     <SettingRow title={t("debugMode")} description={t("debugModeDesc")}>
       <Switch checked={isDebugActive} onCheckedChange={handleToggle} />
     </SettingRow>
-  );
-}
-
-function SettingRow({
-  title,
-  description,
-  link,
-  children,
-}: {
-  title: string;
-  description: string;
-  link?: { text: string; href: string };
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 py-2">
-      <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-medium">{title}</h3>
-        <p className="text-sm text-muted-foreground break-words">
-          {description}
-        </p>
-        {link && (
-          <a href={link.href} className="text-sm text-primary hover:underline">
-            {link.text}
-          </a>
-        )}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
   );
 }

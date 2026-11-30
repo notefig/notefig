@@ -1,23 +1,24 @@
 /**
- * The Remote tool for a folder with no remote yet (`setup: "unpublished"`):
+ * Sync settings for a folder with no remote yet (`setup: "unpublished"`):
  * publish it to a new, empty repository, then it syncs.
  *
  * Two steps, so nothing leaves the device unseen: the repository (created
- * on the user's GitHub or GitLab account when they're signed in there, or
- * an empty one's address pasted), then what would be pushed, to confirm.
+ * on one of the user's Git accounts, or an empty one's address pasted),
+ * then what would be pushed, to confirm.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
 import { isHttpsRemote, isSshRemote, remoteLabel } from "@notefig/git";
 import { Input } from "@notefig/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@notefig/ui/select";
 import { useCore } from "@notefig/core/react";
+import { Link, SettingsButton } from "@/components/ui/quiet-controls";
+import { useAction, type Runner } from "@/hooks/use-action";
+import { hostLabel } from "@/modules/git-accounts";
+import { useGitAccounts } from "@/modules/git-accounts/react";
 import type { PublishPreview, WorkspaceSync } from "@/modules/sync";
 import { getFileName } from "@/utils/fs";
-import { Link, Small, useAction, type Runner } from "./controls";
-import { RemoteCredential } from "./credential";
-
-const HOST_LABELS: Record<string, string> = { "github.com": "GitHub", "gitlab.com": "GitLab" };
+import { ProjectCredential } from "./project-credential";
 
 interface Checked {
   url: string;
@@ -34,7 +35,7 @@ export function PublishForm({ sync }: { sync: WorkspaceSync }) {
       setChecked({ url: target, preview: await sync.previewPublish(target) });
     });
   return (
-    <div className="space-y-2">
+    <div data-sync-publish="" className="space-y-2 py-2 text-sm">
       {checked ? (
         <ConfirmPublish sync={sync} checked={checked} action={action} onBack={() => setChecked(null)} />
       ) : (
@@ -66,13 +67,13 @@ function ConfirmPublish({
         <p className="leading-snug text-muted-foreground">{t("syncPublishLeftOut", { names: excluded.join(", ") })}</p>
       )}
       <div className="flex items-center gap-1.5">
-        <Small
+        <SettingsButton
           busy={action.busy === "publish"}
           disabled={action.busy !== null}
           onClick={() => void action.run("publish", () => sync.publish(checked.url))}
         >
           {t("syncPublish")}
-        </Small>
+        </SettingsButton>
         <Link onClick={onBack}>{t("cancel")}</Link>
       </div>
     </div>
@@ -91,21 +92,22 @@ function PickRepository({
   check: (name: string, url: () => Promise<string>) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const { platform } = useCore();
+  const { gitAccounts } = useCore();
   const [url, setUrl] = useState("");
-  const hosts = useQuery({ queryKey: ["host-repos"], queryFn: () => platform.credentials.hostRepos(), staleTime: 60_000 });
+  const accounts = useGitAccounts();
+  const signedIn = (accounts.data ?? []).filter((account) => account.source && !account.rejected);
   const address = url.trim();
   const valid = isHttpsRemote(address) || isSshRemote(address);
   return (
     <div data-sync-publish="pick" className="space-y-2.5">
       <p className="leading-snug text-muted-foreground">{t("syncUnpublishedDescription")}</p>
       <CreateOnHost
-        hosts={(hosts.data ?? []).map((listing) => listing.host)}
+        hosts={signedIn.map((account) => account.host)}
         defaultName={getFileName(workspacePath)}
         action={action}
         onCreate={(host, name) =>
           check(`create ${host}`, async () => {
-            const created = await platform.credentials.createHostRepo(host, name);
+            const created = await gitAccounts.createRepo(host, name);
             setUrl(created.url);
             return created.url;
           })
@@ -123,26 +125,22 @@ function PickRepository({
             aria-label={t("syncRepository")}
             autoComplete="off"
             spellCheck={false}
-            className="h-6 min-w-0 flex-1 px-2 text-xs"
+            className="h-8 min-w-0 flex-1 text-sm"
             placeholder={t("syncPublishUrlPlaceholder")}
             value={url}
             onChange={(event) => setUrl(event.target.value)}
           />
-          <Small type="submit" busy={action.busy === "preview"} disabled={!valid || action.busy !== null}>
+          <SettingsButton type="submit" busy={action.busy === "preview"} disabled={!valid || action.busy !== null}>
             {t("syncPublishNext")}
-          </Small>
+          </SettingsButton>
         </div>
-        {valid && isHttpsRemote(address) && (
-          <div className="text-muted-foreground">
-            <RemoteCredential key={address} url={address} repo={workspacePath} />
-          </div>
-        )}
+        {valid && isHttpsRemote(address) && <ProjectCredential key={address} workspacePath={workspacePath} url={address} />}
       </form>
     </div>
   );
 }
 
-/** A name, and one button per host the user is signed in to. */
+/** A name, the account to create it on (when there's a choice), and Create. */
 function CreateOnHost({
   hosts,
   defaultName,
@@ -156,28 +154,39 @@ function CreateOnHost({
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(defaultName);
+  const [chosen, setChosen] = useState<string | null>(null);
   if (hosts.length === 0) return null;
+  const host = chosen && hosts.includes(chosen) ? chosen : hosts[0]!;
   return (
-    <div className="space-y-1.5">
+    <div className="flex items-center gap-1.5">
       <Input
         aria-label={t("syncPublishName")}
-        className="h-6 px-2 text-xs"
+        className="h-8 min-w-0 flex-1 text-sm"
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      <div className="flex flex-wrap items-center gap-1.5">
-        {hosts.map((host) => (
-          <Small
-            key={host}
-            type="button"
-            busy={action.busy === `create ${host}`}
-            disabled={action.busy !== null || !name.trim()}
-            onClick={() => onCreate(host, name.trim())}
-          >
-            {t("syncPublishCreate", { host: HOST_LABELS[host] ?? host })}
-          </Small>
-        ))}
-      </div>
+      {hosts.length > 1 && (
+        <Select value={host} onValueChange={setChosen}>
+          <SelectTrigger aria-label={t("syncPublishOn")} className="h-8 w-32">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {hosts.map((each) => (
+              <SelectItem key={each} value={each}>
+                {hostLabel(each)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      <SettingsButton
+        type="button"
+        busy={action.busy === `create ${host}`}
+        disabled={action.busy !== null || !name.trim()}
+        onClick={() => onCreate(host, name.trim())}
+      >
+        {hosts.length > 1 ? t("syncPublishCreateHere") : t("syncPublishCreate", { host: hostLabel(host) })}
+      </SettingsButton>
     </div>
   );
 }

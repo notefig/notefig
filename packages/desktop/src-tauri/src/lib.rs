@@ -78,6 +78,9 @@ pub fn register_handlers<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         credentials::credentials_status,
         credentials::credentials_set,
         credentials::credentials_delete,
+        host_repos::git_accounts_list,
+        host_repos::git_accounts_set,
+        host_repos::git_accounts_delete,
         // The user's repositories on GitHub and GitLab
         host_repos::host_repos_list,
         host_repos::host_repos_create,
