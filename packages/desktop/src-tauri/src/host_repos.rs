@@ -129,18 +129,32 @@ async fn call_with(host: Host, token: &str, method: reqwest::Method, path: &str,
     Ok((status, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
 }
 
-/// One account's repositories on `host`; None if it couldn't list them.
+/// Repositories a host lists per page, and the most pages read.
+const PAGE_SIZE: usize = 100;
+const MAX_PAGES: usize = 10;
+
+/// One account's repositories on `host`, page by page until a short page
+/// (or `MAX_PAGES`); None if it couldn't list the first.
 async fn list_account(host: Host, credential: &Credential, login: Option<String>) -> Option<Vec<HostRepo>> {
-    let path = match host {
-        Host::GitHub => "/user/repos?per_page=100&sort=pushed",
-        Host::GitLab => "/projects?membership=true&order_by=last_activity_at&per_page=100&simple=true",
+    let query = match host {
+        Host::GitHub => "/user/repos?sort=pushed",
+        Host::GitLab => "/projects?membership=true&order_by=last_activity_at&simple=true",
     };
-    let (status, body) = call_with(host, &credential.token, reqwest::Method::GET, path, None).await.ok()?;
-    if status != 200 {
-        return None;
+    let mut repos = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let path = format!("{query}&per_page={PAGE_SIZE}&page={page}");
+        let listed = match call_with(host, &credential.token, reqwest::Method::GET, &path, None).await {
+            Ok((200, body)) => body.as_array().cloned(),
+            _ => None,
+        };
+        // A later page that fails keeps what the earlier ones found.
+        let Some(listed) = listed else { return (page > 1).then_some(repos) };
+        repos.extend(listed.iter().filter_map(|value| repo_of(host, value)).map(|repo| HostRepo { account: login.clone(), ..repo }));
+        if listed.len() < PAGE_SIZE {
+            break;
+        }
     }
-    let repos = body.as_array()?.iter().filter_map(|value| repo_of(host, value));
-    Some(repos.map(|repo| HostRepo { account: login.clone(), ..repo }).collect())
+    Some(repos)
 }
 
 /// Every account's repositories on `host`, each listed once (under the
