@@ -16,10 +16,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitBranch, Loader2, MoreHorizontal, RefreshCw } from "lucide-react";
+import { GitBranch, MoreHorizontal, RefreshCw } from "lucide-react";
 import { Button } from "@notefig/ui/button";
-import { Input } from "@notefig/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,13 +36,15 @@ import {
   AlertDialogTitle,
 } from "@notefig/ui/alert-dialog";
 import { cn } from "@notefig/ui/utils";
-import { useCore, useWorkspaceModule } from "@notefig/core/react";
+import { useWorkspaceModule } from "@notefig/core/react";
 import { isSshRemote, remoteLabel } from "@notefig/git";
 import { SidebarSeparator, ToolBar } from "@/components/editor/tool-bar";
-import type { CredentialStatus } from "@/adapters/platform-adapter.interface";
 import type { SyncOverwrite, SyncState, WorkspaceSync } from "@/modules/sync";
 import { useSyncState } from "@/modules/sync/react";
 import { PeerDots } from "./peer-dots";
+import { Link, Small, useAction, type Runner } from "./controls";
+import { RemoteCredential } from "./credential";
+import { PublishForm } from "./publish-form";
 import { lookOf, statusOf } from "./sync-look";
 
 /** The focused workspace's Remote tool. */
@@ -61,48 +61,6 @@ export function RemotePanel({ workspacePath }: { workspacePath: string }) {
       </p>
     );
   return <SyncPanel sync={sync} state={state} />;
-}
-
-/** One action at a time, with its error; `busy` names the one running. */
-function useAction() {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const run = async (name: string, work: () => unknown) => {
-    setBusy(name);
-    setError(null);
-    try {
-      await work();
-    } catch (thrown) {
-      setError(thrown instanceof Error ? thrown.message : String(thrown));
-    } finally {
-      setBusy(null);
-    }
-  };
-  return { busy, error, run };
-}
-
-type Runner = ReturnType<typeof useAction>;
-
-/** The tool's one kind of button, sized as the sidebar's (Sessions' new
- *  session): small, quiet, outlined. */
-function Small({
-  busy,
-  children,
-  ...props
-}: { busy?: boolean; children: ReactNode } & Omit<
-  React.ComponentProps<typeof Button>,
-  "variant" | "size"
->) {
-  return (
-    <Button
-      variant="outline"
-      className="h-6 gap-1 px-2 text-xs font-normal [&_svg]:size-3"
-      {...props}
-    >
-      {busy && <Loader2 className="animate-spin" />}
-      {children}
-    </Button>
-  );
 }
 
 export function SyncPanel({
@@ -123,9 +81,13 @@ export function SyncPanel({
       <div className="flex-1 space-y-3 overflow-y-auto px-3 py-2 text-xs">
         {usable && <RemoteRows sync={sync} state={state} />}
         {usable && <SidebarSeparator className="mx-0" />}
-        <Message state={state} error={action.error}>
-          {usable && <Actions sync={sync} state={state} action={action} />}
-        </Message>
+        {state.setup === "unpublished" ? (
+          <PublishForm sync={sync} />
+        ) : (
+          <Message state={state} error={action.error}>
+            {usable && <Actions sync={sync} state={state} action={action} />}
+          </Message>
+        )}
         {state.overwritten.length > 0 && (
           <>
             <SidebarSeparator className="mx-0" />
@@ -296,7 +258,12 @@ function RemoteRows({
         {isSshRemote(remote.url) ? (
           t("syncCredential-ssh")
         ) : (
-          <TokenCredential sync={sync} state={state} />
+          <RemoteCredential
+            url={remote.url}
+            repo={sync.workspacePath}
+            // Carry on if sync stopped for it.
+            onChanged={() => state.fault === "auth-error" && sync.resume()}
+          />
         )}
       </div>
     </div>
@@ -341,6 +308,8 @@ function messageOf(state: SyncState, t: TFunction): string | null {
   switch (state.setup) {
     case "unavailable":
       return state.reason ?? t("syncNotARepository");
+    case "unpublished":
+      return null;
     case "off":
       return t("syncOffDescription");
     case "ask":
@@ -449,162 +418,5 @@ function Overwritten({
         ))}
       </ul>
     </div>
-  );
-}
-
-/** Where to create a token with only what sync needs. */
-function tokenHelp(url: string): string | null {
-  const { host, pathname } = new URL(url);
-  if (host === "github.com") {
-    const owner = pathname.split("/")[1] ?? "";
-    return `https://github.com/settings/personal-access-tokens/new?name=Notefig+sync&target_name=${owner}&contents=write`;
-  }
-  if (host.includes("gitlab")) {
-    return `https://${host}/-/user_settings/personal_access_tokens?name=Notefig+sync&scopes=read_repository,write_repository`;
-  }
-  return null;
-}
-
-/** A quiet inline link, for switching how it signs in. */
-function Link({
-  onClick,
-  children,
-}: {
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className="text-foreground/80 underline decoration-border underline-offset-2 hover:text-foreground hover:decoration-foreground/40"
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** An HTTPS remote's credential, and switching it. */
-function TokenCredential({
-  sync,
-  state,
-}: {
-  sync: WorkspaceSync;
-  state: SyncState;
-}) {
-  const { t } = useTranslation();
-  const { platform } = useCore();
-  const queryClient = useQueryClient();
-  const url = state.remote!.url;
-  // The repository whose git config applies when finding the credential.
-  const repo = sync.workspacePath;
-  const queryKey = ["sync-credential", repo, url];
-  const credential = useQuery({
-    queryKey,
-    queryFn: () => platform.credentials.status(url, repo),
-    staleTime: Infinity,
-  });
-  const [pasting, setPasting] = useState(false);
-  const action = useAction();
-
-  /** Replace the status in place, and carry on if sync stopped for it. */
-  const change = (name: string, work: () => Promise<CredentialStatus | null>) =>
-    action.run(name, async () => {
-      queryClient.setQueryData(queryKey, await work());
-      setPasting(false);
-      if (state.fault === "auth-error") sync.resume();
-    });
-
-  if (credential.isPending)
-    return (
-      <span className="text-muted-foreground">
-        {t("syncLookingForCredentials")}
-      </span>
-    );
-  const status = credential.data ?? null;
-  return (
-    <div className="space-y-1.5">
-      <div>
-        {status
-          ? t(`syncCredential-${status.source}`, { username: status.username })
-          : t("syncNoCredentials")}
-      </div>
-      {status && !pasting && (
-        <Link
-          onClick={() =>
-            status.source === "stored"
-              ? void change("switch", () =>
-                  platform.credentials.delete(url, repo),
-                )
-              : setPasting(true)
-          }
-        >
-          {t(
-            status.source === "stored"
-              ? "syncUseGitCredentials"
-              : "syncUseToken",
-          )}
-        </Link>
-      )}
-      {(pasting || !status) && (
-        <TokenForm
-          url={url}
-          busy={action.busy === "save"}
-          onCancel={status ? () => setPasting(false) : undefined}
-          onSave={(token) =>
-            change("save", () => platform.credentials.set(url, repo, token))
-          }
-        />
-      )}
-      {action.error && <p className="text-destructive">{action.error}</p>}
-    </div>
-  );
-}
-
-function TokenForm({
-  url,
-  busy,
-  onSave,
-  onCancel,
-}: {
-  url: string;
-  busy: boolean;
-  onSave: (token: string) => Promise<void>;
-  onCancel?: () => void;
-}) {
-  const { t } = useTranslation();
-  const { platform } = useCore();
-  const [token, setToken] = useState("");
-  const help = tokenHelp(url);
-  return (
-    <form
-      className="space-y-1.5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void onSave(token).then(() => setToken(""));
-      }}
-    >
-      <div className="flex items-center gap-1.5">
-        <Input
-          type="password"
-          autoComplete="off"
-          className="h-6 min-w-0 flex-1 px-2 text-xs"
-          placeholder={t("syncTokenPlaceholder")}
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-        />
-        <Small type="submit" busy={busy} disabled={!token.trim() || busy}>
-          {t("syncSaveToken")}
-        </Small>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {help && (
-          <Link onClick={() => void platform.ui.openExternal(help)}>
-            {t("syncCreateToken")}
-          </Link>
-        )}
-        {onCancel && <Link onClick={onCancel}>{t("cancel")}</Link>}
-      </div>
-    </form>
   );
 }

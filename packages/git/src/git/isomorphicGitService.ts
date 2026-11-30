@@ -8,6 +8,10 @@ import {
   GitError,
   type GitAddInput,
   type GitBranchTarget,
+  type GitCloneInput,
+  type GitCloneProgress,
+  type GitNoTarget,
+  type GitRemoteBranches,
   type GitDirection,
   type GitStatusInput,
   type GitCheckoutPathsInput,
@@ -312,6 +316,8 @@ export class IsomorphicGitService implements GitService {
    * so a deleted/rebuilt gitdir never serves ghosts.
    */
   private cache: Record<string, unknown> = {};
+  /** The clone running here, read by `cloneProgress` and `cancelClone`. */
+  private cloning: { progress: GitCloneProgress; cancelled: boolean } | null = null;
 
   constructor(
     private readonly host: GitStorageHost,
@@ -953,19 +959,19 @@ export class IsomorphicGitService implements GitService {
     return { name, url: (await this.config(`remote.${name}.pushurl`)) ?? (await this.config(`remote.${name}.url`)) };
   }
 
-  async remoteTarget(direction: GitDirection): Promise<GitBranchTarget | { problem: string }> {
+  async remoteTarget(direction: GitDirection): Promise<GitBranchTarget | GitNoTarget> {
     try {
       const branch = await git.currentBranch({ fs: this.fsClient, dir: this.dir, gitdir: this.gitdir });
-      if (!branch) return { problem: "Check out a branch first." };
+      if (!branch) return { problem: "Check out a branch first.", kind: "detached" };
       const tracking = await this.config(`branch.${branch}.remote`);
       const { name, url } = await this.pickRemote(branch, direction, tracking);
-      if (!url) return { problem: `This repository has no remote for ${branch}.` };
+      if (!url) return { problem: `This repository has no remote for ${branch}.`, kind: "no-remote" };
       const own = `refs/heads/${branch}`;
       const upstream = (await this.config(`branch.${branch}.merge`)) ?? own;
       if (direction === "pull") return { remote: name, url, branch, remoteRef: upstream, upstreamRenamed: false };
       return { remote: name, url, branch, remoteRef: own, upstreamRenamed: name === tracking && upstream !== own };
     } catch {
-      return { problem: "This folder isn't a git repository." };
+      return { problem: "This folder isn't a git repository.", kind: "not-a-repository" };
     }
   }
 
@@ -1261,6 +1267,85 @@ export class IsomorphicGitService implements GitService {
     } catch (error) {
       throw this.fail(error);
     }
+  }
+
+  async setConfig(path: string, value: string): Promise<void> {
+    try {
+      await git.setConfig({ fs: this.fsClient, dir: this.dir, gitdir: this.gitdir, path, value });
+    } catch (error) {
+      throw this.fail(error);
+    }
+  }
+
+  async remoteBranches(remote: GitRemote): Promise<GitRemoteBranches> {
+    try {
+      const refs = await git.listServerRefs({ ...this.remote(remote), protocolVersion: 1, symrefs: true });
+      const branches = refs
+        .flatMap(({ ref }) => (ref.startsWith("refs/heads/") ? [ref.slice("refs/heads/".length)] : []))
+        .sort();
+      const target = refs.find(({ ref }) => ref === "HEAD")?.target;
+      const head = target?.startsWith("refs/heads/") ? target.slice("refs/heads/".length) : null;
+      return { head: head && branches.includes(head) ? head : null, branches };
+    } catch (error) {
+      throw this.fail(error);
+    }
+  }
+
+  async clone(input: GitCloneInput): Promise<void> {
+    if (this.cloning) throw new GitError("InvalidInput", "A clone is already running here.");
+    const cloning = { progress: { phase: "fetching", loaded: 0, total: null } as GitCloneProgress, cancelled: false };
+    this.cloning = cloning;
+    const check = () => {
+      if (cloning.cancelled) throw new GitError("Cancelled", "The clone was cancelled.");
+    };
+    const onProgress = ({ phase, loaded, total }: { phase: string; loaded: number; total?: number }) => {
+      check();
+      const named = /^Receiving/.test(phase) ? "receiving" : /^Resolving/.test(phase) ? "resolving" : /workdir/i.test(phase) ? "checkout" : null;
+      if (named) cloning.progress = { phase: named, loaded, total: total ?? null };
+    };
+    const { branch } = input;
+    const remoteName = input.remote.name ?? DEFAULT_REMOTE;
+    try {
+      await this.init({ defaultBranch: branch });
+      check();
+      // The real URL, as git writes it: the ssh bridge is only what
+      // isomorphic-git is told for each request.
+      await this.setConfig(`remote.${remoteName}.url`, input.remote.url);
+      await this.setConfig(`remote.${remoteName}.fetch`, `+refs/heads/*:refs/remotes/${remoteName}/*`);
+      await this.setConfig(`branch.${branch}.remote`, remoteName);
+      await this.setConfig(`branch.${branch}.merge`, `refs/heads/${branch}`);
+      const { fetchHead } = await git.fetch({
+        fs: this.fsClient,
+        dir: this.dir,
+        gitdir: this.gitdir,
+        cache: this.cache,
+        ...this.remote(input.remote),
+        remote: remoteName,
+        remoteRef: `refs/heads/${branch}`,
+        singleBranch: true,
+        tags: false,
+        depth: input.depth,
+        onProgress,
+      });
+      check();
+      if (!fetchHead) throw new GitError("RepoNotFound", `The remote has no ${branch} branch.`);
+      await git.writeRef({ fs: this.fsClient, dir: this.dir, gitdir: this.gitdir, ref: `refs/heads/${branch}`, value: fetchHead, force: true });
+      cloning.progress = { phase: "checkout", loaded: 0, total: null };
+      await git.checkout({ fs: this.fsClient, dir: this.dir, gitdir: this.gitdir, cache: this.cache, ref: branch, onProgress });
+    } catch (error) {
+      if (cloning.cancelled) throw new GitError("Cancelled", "The clone was cancelled.");
+      throw this.fail(error);
+    } finally {
+      this.cloning = null;
+    }
+  }
+
+  async cloneProgress(): Promise<GitCloneProgress | null> {
+    return this.cloning?.progress ?? null;
+  }
+
+  async cancelClone(): Promise<void> {
+    if (this.cloning) this.cloning.cancelled = true;
   }
 
   async currentBranch(): Promise<string | null> {

@@ -214,6 +214,7 @@ export abstract class BaseBrowserAdapter implements IPlatformAdapter {
     // A tab closes without waiting.
     onQuit: () => () => {},
     pickDirectory: this.pickDirectory.bind(this),
+    documentsDir: async () => null,
     promptText: this.promptText.bind(this),
     openExternal: this.openExternal.bind(this),
     toggleFullscreen: this.toggleFullscreen.bind(this),
@@ -231,6 +232,8 @@ export abstract class BaseBrowserAdapter implements IPlatformAdapter {
     status: remoteUnsupported,
     set: remoteUnsupported,
     delete: remoteUnsupported,
+    hostRepos: remoteUnsupported,
+    createHostRepo: remoteUnsupported,
   };
 
   protected abstract pickDirectory(title: string): Promise<string | null>;

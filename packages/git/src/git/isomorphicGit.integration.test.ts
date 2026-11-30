@@ -532,7 +532,7 @@ describe("createIsomorphicGitFs + IsomorphicGitService", () => {
 
     it("says when there's no remote", async () => {
       const service = await withConfig("");
-      await expect(service.remoteTarget("push")).resolves.toEqual({ problem: expect.stringMatching(/no remote/) });
+      await expect(service.remoteTarget("push")).resolves.toEqual({ problem: expect.stringMatching(/no remote/), kind: "no-remote" });
     });
   });
 

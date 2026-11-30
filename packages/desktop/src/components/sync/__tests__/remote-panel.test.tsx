@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CoreProvider } from "@notefig/core/react";
 import "@/utils/intl";
 import { createTestCore } from "@/testing/test-core";
-import type { CredentialStatus, CredentialsSurface } from "@/adapters/platform-adapter.interface";
+import type { CredentialStatus, CredentialsSurface, HostListing } from "@/adapters/platform-adapter.interface";
 import { INITIAL_SYNC_STATE, type SyncState, type WorkspaceSync } from "@/modules/sync";
 import { SyncPanel } from "../remote-panel";
 
@@ -26,6 +26,8 @@ function fakeSync(): WorkspaceSync {
   return {
     workspacePath,
     turnOn: vi.fn(async () => {}),
+    previewPublish: vi.fn(async () => ({ files: 3, excluded: [".claude"], branch: "main" })),
+    publish: vi.fn(async () => {}),
     decline: vi.fn(async () => {}),
     turnOffForEveryone: vi.fn(async () => {}),
     resume: vi.fn(),
@@ -35,12 +37,21 @@ function fakeSync(): WorkspaceSync {
   } as unknown as WorkspaceSync;
 }
 
-async function render(state: Partial<SyncState>, credential: CredentialStatus | null = ada) {
+async function render(state: Partial<SyncState>, credential: CredentialStatus | null = ada, hosts: HostListing[] = []) {
   const credentials: CredentialsSurface = {
     supported: true,
     status: vi.fn(async () => credential),
     set: vi.fn(async () => ({ source: "stored", username: "x-access-token" }) as const),
     delete: vi.fn(async () => ada),
+    hostRepos: vi.fn(async () => hosts),
+    createHostRepo: vi.fn(async (host: string, name: string) => ({
+      host,
+      fullName: `ada/${name}`,
+      url: `https://${host}/ada/${name}.git`,
+      private: true,
+      defaultBranch: null,
+      sizeKb: null,
+    })),
   };
   const core = createTestCore({ platform: { credentials } });
   const sync = fakeSync();
@@ -246,5 +257,46 @@ describe("the Remote tool", () => {
     expect(document.body.textContent).toContain("Turn off sync for everyone?");
     await click("Turn off for everyone");
     expect(sync.turnOffForEveryone).toHaveBeenCalled();
+  });
+});
+
+describe("the Remote tool, for a folder with no remote", () => {
+  const type = (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setValue.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("creates a repository on a host it's signed in to, shows what goes, then publishes", async () => {
+    const { sync, credentials, text } = await render({ setup: "unpublished", remote: null }, ada, [{ host: "github.com", repos: [] }]);
+    expect(text()).toContain("This folder has no remote yet.");
+    expect((document.querySelector('[aria-label="Repository name"]') as HTMLInputElement).value).toBe("notes");
+
+    await click("Create on GitHub");
+    expect(credentials.createHostRepo).toHaveBeenCalledWith("github.com", "notes");
+    expect(sync.previewPublish).toHaveBeenCalledWith("https://github.com/ada/notes.git");
+    expect(text()).toContain("3 files go to github.com/ada/notes, on main.");
+    expect(text()).toContain("Left out: .claude.");
+    expect(sync.publish).not.toHaveBeenCalled();
+
+    await click("Publish");
+    expect(sync.publish).toHaveBeenCalledWith("https://github.com/ada/notes.git");
+  });
+
+  it("takes an empty repository's address, signing in for it, and says what's wrong with it", async () => {
+    const { sync, text } = await render({ setup: "unpublished", remote: null });
+    expect(button("Create on GitHub")).toBeUndefined();
+    await type(document.querySelector('[aria-label="Repository"]')!, "https://gitlab.com/team/wiki.git");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(text()).toContain("Using your git credentials (ada).");
+
+    vi.mocked(sync.previewPublish).mockRejectedValueOnce(new Error("gitlab.com/team/wiki isn't empty."));
+    await click("Next");
+    expect(text()).toContain("isn't empty");
+    await click("Next");
+    expect(text()).toContain("3 files go to gitlab.com/team/wiki");
+    await click("Cancel");
+    expect(text()).toContain("This folder has no remote yet.");
   });
 });

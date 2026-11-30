@@ -11,7 +11,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { defineModule, type Core } from "@notefig/core";
 import type { Editor } from "@tiptap/core";
 import { createTestCore } from "@/testing/test-core";
-import { createTestRemote, inProcessGitWorker, nodeFs, runGit, type TestRemote } from "@/testing/test-sync";
+import { createTestRemote, inProcessGit, inProcessGitWorker, nodeFs, runGit, type TestRemote } from "@/testing/test-sync";
 import { createDocuments } from "@/modules/documents";
 import { createWorkspaceFiles, type WorkspaceFiles } from "@/modules/files";
 import { createEditors } from "@/modules/editors";
@@ -21,6 +21,7 @@ import { disposeEditor, getOrCreateEditor, type EditorFs } from "@/components/ed
 import { getDocumentSync, whenDocumentSyncClean } from "@/utils/markdown-conversion";
 import { IDLE_COMMIT_MS, POLL_MS, SHARED_COMMIT_MS, SHARED_POLL_MS, pollInterval, syncModule } from "@/modules/sync";
 import { OFFLINE_RETURN_MS } from "./sync-engine";
+import { createRemoteClone } from "@/modules/remote-clone";
 import { HEARTBEAT_MS, PRESENCE_STALE_MS, SWEEP_STALE_MS } from "./sync-presence";
 import { docUnits } from "./sync-units";
 import * as merging from "./sync-merge";
@@ -183,6 +184,95 @@ describe("sync: a project's setting, each device's answer", () => {
     await vi.waitFor(() => expect(b.state().setup).toBe("off"));
     await expect(fsp.access(join(wsB, ".git", "notefig-sync.json"))).rejects.toThrow();
     void core;
+  });
+});
+
+describe("sync: a project opened from its remote", () => {
+  it("clones a synced project, which asks this device; yes syncs it", async () => {
+    const env = await setup("asked");
+    const worker = inProcessGit(env.fs, env.remote.http);
+    const clones = createRemoteClone({ supported: () => true, gitWorker: worker, fs: env.fs, ui: { documentsDir: async () => null } });
+    const dest = join(env.remote.root, "opened");
+    await clones.start({ url: env.remote.url, branch: "main", dest }).done;
+
+    const sync = await env.open(dest);
+    expect(sync.state()).toMatchObject({ setup: "ask", remote: { url: env.remote.url, branch: "main" } });
+    await sync.turnOn();
+    await fsp.writeFile(join(dest, "note.md"), "From the clone.\n");
+    written(env.core, join(dest, "note.md"));
+    await sync.syncNow();
+    expect(sync.state()).toMatchObject({ setup: "on", fault: null });
+    expect(await runGit(env.remote.bare, ["show", "main:note.md"])).toBe("From the clone.");
+  });
+});
+
+describe("sync: publishing a folder with no remote", () => {
+  /** An empty repository next to the test remote, and a folder to publish. */
+  async function unpublished(files: Record<string, string>, init?: "repo") {
+    const env = await setup("plain");
+    const empty = join(env.remote.root, "empty.git");
+    await runGit(env.remote.root, ["init", "-q", "--bare", "-b", "main", empty]);
+    await runGit(empty, ["config", "http.receivepack", "true"]);
+    const folder = join(env.remote.root, "folder");
+    for (const [path, text] of Object.entries(files)) {
+      await fsp.mkdir(join(folder, path, ".."), { recursive: true });
+      await fsp.writeFile(join(folder, path), text);
+    }
+    if (init) {
+      await runGit(folder, ["init", "-q", "-b", "trunk"]);
+      await runGit(folder, ["add", "-A"]);
+      await runGit(folder, ["commit", "-q", "-m", "history"]);
+    }
+    const sync = await env.open(folder);
+    return { ...env, sync, folder, empty, url: env.remote.url.replace("remote.git", "empty.git") };
+  }
+
+  it("offers publishing once asked, and previews what goes without touching the folder", async () => {
+    const { sync, folder, url } = await unpublished({ "a.md": "A\n", "notes/b.md": "B\n", ".claude/x.json": "{}", ".DS_Store": "" });
+    expect(sync.state().setup).toBe("unavailable");
+    await sync.inspect();
+    expect(sync.state().setup).toBe("unpublished");
+
+    expect(await sync.previewPublish(url)).toEqual({ files: 3, excluded: [".DS_Store", ".claude"], branch: "main" });
+    await expect(fsp.access(join(folder, ".git"))).rejects.toThrow();
+    await expect(fsp.access(join(folder, ".notefig", "publish-preview.git"))).rejects.toThrow();
+  });
+
+  it("publishes a first commit of what's in scope, then syncs it", async () => {
+    const { sync, folder, empty, url, core } = await unpublished({ "a.md": "A\n", ".claude/x.json": "{}" });
+    await sync.inspect();
+    await sync.publish(url);
+    await sync.syncNow();
+
+    expect(sync.state()).toMatchObject({ setup: "on", fault: null, remote: { url, branch: "main" } });
+    expect(await tree(empty)).toEqual([".notefig/config.json", "a.md"]);
+    expect(await runGit(folder, ["rev-parse", "--abbrev-ref", "main@{upstream}"])).toBe("origin/main");
+    await fsp.writeFile(join(folder, "a.md"), "A, edited.\n");
+    written(core, join(folder, "a.md"));
+    await sync.syncNow();
+    expect(await runGit(empty, ["show", "main:a.md"])).toBe("A, edited.");
+  });
+
+  it("pushes a repository's own history and branch", async () => {
+    const { sync, folder, empty, url } = await unpublished({ "a.md": "A\n" }, "repo");
+    await sync.inspect();
+    expect(sync.state().setup).toBe("unpublished");
+    expect(await sync.previewPublish(url)).toMatchObject({ files: 2, branch: "trunk" });
+
+    await sync.publish(url);
+    expect(sync.state()).toMatchObject({ setup: "on", remote: { branch: "trunk" } });
+    expect(await runGit(empty, ["log", "--format=%s", "trunk"])).toContain("history");
+    expect(await runGit(folder, ["rev-parse", "--abbrev-ref", "trunk@{upstream}"])).toBe("origin/trunk");
+  });
+
+  it("refuses a repository that isn't empty, or one it can't push to", async () => {
+    const { sync, remote, folder } = await unpublished({ "a.md": "A\n" });
+    await expect(sync.previewPublish(remote.url)).rejects.toThrow(/isn't empty/);
+    await expect(sync.publish(remote.url)).rejects.toThrow(/isn't empty/);
+    await expect(sync.previewPublish("not a url")).rejects.toThrow(/HTTPS or SSH/);
+    remote.mode = "unauthorized";
+    await expect(sync.publish(remote.url.replace("remote.git", "empty.git"))).rejects.toThrow(/Paste a token/);
+    await expect(fsp.access(join(folder, ".git"))).rejects.toThrow();
   });
 });
 

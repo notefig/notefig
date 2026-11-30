@@ -3,8 +3,10 @@
  * status bar and the sync popover all read the same `SyncState` snapshot,
  * replaced (never mutated) on each change.
  *
- * - `setup`: whether this device syncs. `unavailable` (no HTTPS remote, a
- *   detached HEAD), `off` (the project doesn't sync), `ask` (the project
+ * - `setup`: whether this device syncs. `unavailable` (not an HTTPS or SSH
+ *   remote, a detached HEAD), `unpublished` (a folder, or a branch, with no
+ *   remote yet: publishing it to an empty repository starts sync), `off`
+ *   (the project doesn't sync), `ask` (the project
  *   syncs and this device hasn't said yes or no), `declined` (not on this
  *   device: a local copy), `on`.
  * - `activity`: what the engine is doing right now.
@@ -19,7 +21,7 @@
  *   each other's claims on what they're editing), solo otherwise.
  */
 
-export type SyncSetup = "unavailable" | "off" | "ask" | "declined" | "on";
+export type SyncSetup = "unavailable" | "unpublished" | "off" | "ask" | "declined" | "on";
 export type SyncActivity = "idle" | "committing" | "pulling" | "pushing";
 export type SyncFault = "offline" | "throttled" | "auth-error" | "diverged" | "paused";
 

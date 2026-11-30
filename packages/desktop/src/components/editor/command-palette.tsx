@@ -27,6 +27,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   KeyRound,
+  CloudDownload,
 } from "lucide-react";
 import {
   Command,
@@ -359,6 +360,18 @@ function usePaletteCommands(props: PaletteCommandProps): CommandType[] {
         icon: FolderOpen,
         action: handleOpenFolder,
       },
+      ...(core.remoteClone.available
+        ? [
+            {
+              id: "open-from-remote",
+              labelKey: "openFromRemote",
+              groupKey: "file",
+              keywordKey: "commandKeywords.openFromRemote",
+              icon: CloudDownload,
+              action: core.remoteClone.open,
+            },
+          ]
+        : []),
       {
         id: "close-workspace",
         labelKey: "closeWorkspace",

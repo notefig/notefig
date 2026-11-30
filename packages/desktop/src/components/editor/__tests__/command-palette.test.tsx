@@ -7,6 +7,7 @@ import { CoreProvider } from "@notefig/core/react";
 import { CommandPalette } from "../command-palette";
 import { ThemeProvider } from "../../theme-provider";
 import { createTestCore } from "@/testing/test-core";
+import { remoteCloneModule } from "@/modules/remote-clone";
 import { filesModuleOf, testWorkspaceFiles } from "@/testing/test-files";
 import type { WorkspaceFiles } from "@/modules/files";
 import { kvModule } from "@/modules/kv";
@@ -124,6 +125,7 @@ beforeEach(async () => {
       filesModuleOf([files, files2]),
       workspacesModule,
       defineModule({ name: "feedback", register: () => feedback }),
+      remoteCloneModule,
     ],
     platform: { gitHttp: { supported: false, request: vi.fn() } },
   });

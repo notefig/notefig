@@ -14,6 +14,7 @@ pub mod db_ops;
 pub mod file_watcher;
 pub mod fs_ops;
 pub mod git_http;
+mod host_repos;
 mod git_ssh;
 pub mod line_stream;
 pub mod mcp_bridge;
@@ -77,6 +78,9 @@ pub fn register_handlers<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         credentials::credentials_status,
         credentials::credentials_set,
         credentials::credentials_delete,
+        // The user's repositories on GitHub and GitLab
+        host_repos::host_repos_list,
+        host_repos::host_repos_create,
         // macOS traffic-light pinning (errors-as-values pattern)
         traffic_lights::place_traffic_lights,
         // The menu-bar item, drawn from the frontend's status

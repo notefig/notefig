@@ -1,3 +1,4 @@
+import { useCore } from "@notefig/core/react";
 import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, Settings } from "lucide-react";
@@ -212,7 +213,7 @@ function AddWorkspaceButton() {
 
 /**
  * The add-workspace menu: recent projects not yet open, then the folder
- * picker. `children` is the trigger (wrapped in `DropdownMenuTrigger` by
+ * picker and, on desktop, opening a project from its remote. `children` is the trigger (wrapped in `DropdownMenuTrigger` by
  * the caller, so a tooltip can sit between). Shared by the rail's "+" and
  * the Everything view's "Open project" row.
  */
@@ -220,6 +221,7 @@ export function AddWorkspaceMenu({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const openProject = useOpenProject();
   const openFolder = useOpenProjectFromPicker();
+  const { remoteClone } = useCore();
   const { recentProjects } = useRecentProjects();
   const openRows = useOpenWorkspaces();
 
@@ -257,6 +259,11 @@ export function AddWorkspaceMenu({ children }: { children: ReactNode }) {
         >
           {t("openFolder")}
         </DropdownMenuItem>
+        {remoteClone.available && (
+          <DropdownMenuItem className="py-1 text-xs" onSelect={remoteClone.open}>
+            {t("openFromRemote")}…
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -285,11 +285,16 @@ export function nodeFs(): FileSystemSurface {
 
 // --- The git worker --------------------------------------------------------
 
-/** A `gitWorker` whose services run in-process over `fs` and `http`. */
-export function inProcessGitWorker(fs: FileSystemSurface, http: GitHttpClient) {
-  const worker: GitWorker = {
+/** A `GitWorker` whose services run in-process over `fs` and `http`. */
+export function inProcessGit(fs: FileSystemSurface, http: GitHttpClient): GitWorker {
+  return {
     create: (repo) => new IsomorphicGitService(createGitStorageHost(fs, repo.gitDir), repo, { http }),
     dispose: () => {},
   };
+}
+
+/** The `gitWorker` module over `inProcessGit`. */
+export function inProcessGitWorker(fs: FileSystemSurface, http: GitHttpClient) {
+  const worker = inProcessGit(fs, http);
   return defineModule({ name: "gitWorker", register: () => worker });
 }

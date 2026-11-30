@@ -563,6 +563,9 @@ export interface PlatformUiSurface {
    */
   pickDirectory(title: string): Promise<string | null>;
 
+  /** The user's Documents folder; null where there is none (the web). */
+  documentsDir(): Promise<string | null>;
+
   /**
    * Ask the user for a single line of text (e.g. a link URL).
    * window.prompt is not implemented inside the Tauri webview, so callers
@@ -672,6 +675,30 @@ export interface CredentialsSurface {
   set(remoteUrl: string, repoPath: string, token: string): Promise<CredentialStatus | null>;
   /** Forget the pasted token: back to the user's git credentials. */
   delete(remoteUrl: string, repoPath: string): Promise<CredentialStatus | null>;
+  /** The user's repositories on each host their tools sign in to as a
+   *  whole (git's helper, the GitHub CLI); hosts they don't are left out. */
+  hostRepos(): Promise<HostListing[]>;
+  /** Create an empty private repository under the signed-in account on
+   *  `host` (one of `hostRepos`' hosts). Rejects with what to do instead. */
+  createHostRepo(host: string, name: string): Promise<HostRepo>;
+}
+
+/** A repository on a host, from its API. */
+export interface HostRepo {
+  host: string;
+  /** `owner/name`. */
+  fullName: string;
+  /** Its HTTPS clone URL. */
+  url: string;
+  private: boolean;
+  defaultBranch: string | null;
+  /** In KiB, where the host says (GitHub). */
+  sizeKb: number | null;
+}
+
+export interface HostListing {
+  host: string;
+  repos: HostRepo[];
 }
 
 /**

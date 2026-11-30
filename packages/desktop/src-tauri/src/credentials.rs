@@ -213,6 +213,18 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
     found
 }
 
+/// The account the user's tools sign in to a whole host with (git's helper
+/// asked for the host alone, then the GitHub CLI), for the host's own API:
+/// listing and creating repositories (`host_repos.rs`). A pasted token is
+/// kept per repository, so it never answers for the host.
+pub(crate) async fn for_host(host: &str) -> Option<Credential> {
+    let input = format!("protocol=https\nhost={host}\n\n");
+    if let Some((username, token)) = run_tool("git", &["credential", "fill"], Some(input), None).await.as_deref().and_then(parse_fill) {
+        return Some(Credential { username, token, source: Source::Git });
+    }
+    github_cli(&format!("{host}/")).await
+}
+
 /// The credential for a request to the remote `key`.
 pub(crate) async fn for_remote(key: &str, repo: Option<&str>) -> Option<Credential> {
     resolve(key, false, repo).await

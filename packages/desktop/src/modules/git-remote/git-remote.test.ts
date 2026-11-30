@@ -42,7 +42,7 @@ describe("git remote", () => {
     await expect(ssh.remote.push()).resolves.toMatchObject({ pushed: true });
     await expect(ssh.remote.urls()).rejects.toThrow(/SSH keys/);
 
-    const none = setup({ remoteTarget: vi.fn(async () => ({ problem: "No remote." })) });
+    const none = setup({ remoteTarget: vi.fn(async () => ({ problem: "No remote.", kind: "no-remote" as const })) });
     await expect(none.remote.pull()).rejects.toThrow("No remote.");
   });
 

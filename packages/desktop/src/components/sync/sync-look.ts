@@ -14,7 +14,7 @@ export interface SyncLook {
 }
 
 export function lookOf(state: SyncState): SyncLook {
-  if (state.setup === "off" || state.setup === "unavailable") return { icon: CloudOff, label: "syncOff" };
+  if (state.setup === "off" || state.setup === "unavailable" || state.setup === "unpublished") return { icon: CloudOff, label: "syncOff" };
   if (state.setup !== "on") return { icon: CloudOff, label: "syncNotSyncing", tone: "text-warning" };
   switch (state.fault) {
     case "offline":

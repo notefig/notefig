@@ -1,0 +1,91 @@
+/**
+ * Cloning into a new folder over a real remote (`git http-backend`), with
+ * `@notefig/git` run in-process where the app runs it in the git worker.
+ */
+import { promises as fsp } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTestRemote, inProcessGit, nodeFs, runGit, type TestRemote } from "@/testing/test-sync";
+import { CloneCancelled, createRemoteClone, repoNameOf } from "./remote-clone";
+
+vi.setConfig({ testTimeout: 30_000 });
+
+let remote: TestRemote | null = null;
+
+afterEach(() => {
+  remote?.cleanup();
+  remote = null;
+});
+
+async function setup() {
+  remote = await createTestRemote({ "note.md": "# Note\n", "folder/deep.md": "Deep.\n" });
+  const fs = nodeFs();
+  const gitWorker = inProcessGit(fs, remote.http);
+  const clone = createRemoteClone({ supported: () => true, gitWorker, fs, ui: { documentsDir: async () => "/Users/ada/Documents" }, pollMs: 1 });
+  return { remote, clone, dest: join(remote.root, "Notefig", "remote") };
+}
+
+const exists = (path: string) => fsp.access(path).then(() => true, () => false);
+
+describe("remote clone", () => {
+  it("names the folder after the repository, under Documents/Notefig", async () => {
+    const { clone } = await setup();
+    expect(await clone.defaultParent()).toBe("/Users/ada/Documents/Notefig");
+    expect(repoNameOf("https://github.com/team/notes.git")).toBe("notes");
+    expect(repoNameOf("git@gitlab.com:team/sub/handbook.git")).toBe("handbook");
+    expect(repoNameOf("https://example.com/")).toBe("project");
+  });
+
+  it("lists the branches, and says when a token would help", async () => {
+    const { clone, remote, dest } = await setup();
+    expect(await clone.branches(remote.url, dest)).toEqual({ head: "main", branches: ["main"] });
+    remote.mode = "unauthorized";
+    await expect(clone.branches(remote.url, dest)).rejects.toThrow(/paste a token with read access/);
+    await expect(clone.branches("ftp://nope", dest)).rejects.toThrow(/HTTPS or SSH/);
+    expect(await exists(dest)).toBe(false);
+  });
+
+  it("clones the branch into a new folder, reporting progress, as git would have", async () => {
+    const { clone, remote, dest } = await setup();
+    const job = clone.start({ url: remote.url, branch: "main", dest });
+    const phases = new Set<string>();
+    job.subscribe(() => phases.add(job.progress()!.phase));
+    await job.done;
+
+    expect(await fsp.readFile(join(dest, "folder", "deep.md"), "utf8")).toBe("Deep.\n");
+    expect(await runGit(dest, ["status", "--porcelain"])).toBe("");
+    expect(await runGit(dest, ["rev-parse", "HEAD"])).toBe(await remote.tip());
+    expect(await runGit(dest, ["config", "remote.origin.url"])).toBe(remote.url);
+    expect(phases.size).toBeGreaterThan(0);
+  });
+
+  it("clones only the latest commit when shallow", async () => {
+    const { clone, remote, dest } = await setup();
+    const plain = await remote.clone("plain");
+    await remote.pushFromPlainGit(plain, { "note.md": "# Two\n" }, "two");
+    await clone.start({ url: remote.url, branch: "main", dest, shallow: true }).done;
+    expect(await runGit(dest, ["rev-list", "--count", "HEAD"])).toBe("1");
+  });
+
+  it("never clones over a folder that exists", async () => {
+    const { clone, remote, dest } = await setup();
+    await fsp.mkdir(dest, { recursive: true });
+    await fsp.writeFile(join(dest, "mine.md"), "Mine.\n");
+    expect(await clone.checkDest(dest)).toMatch(/already exists/);
+    await expect(clone.start({ url: remote.url, branch: "main", dest }).done).rejects.toThrow(/already exists/);
+    expect(await fsp.readFile(join(dest, "mine.md"), "utf8")).toBe("Mine.\n");
+  });
+
+  it("leaves nothing behind when cancelled or refused", async () => {
+    const { clone, remote, dest } = await setup();
+    const job = clone.start({ url: remote.url, branch: "main", dest });
+    job.cancel();
+    await expect(job.done).rejects.toBeInstanceOf(CloneCancelled);
+    expect(await exists(dest)).toBe(false);
+
+    remote.mode = "unauthorized";
+    await expect(clone.start({ url: remote.url, branch: "main", dest }).done).rejects.toThrow(/paste a token/);
+    expect(await exists(dest)).toBe(false);
+    expect(await exists(join(remote.root, "Notefig"))).toBe(true);
+  });
+});

@@ -110,6 +110,33 @@ describe("tauri credentials surface", () => {
   });
 });
 
+describe("tauri host repositories and the Documents folder", () => {
+  it("lists and creates repositories in Rust, and passes on why a create failed", async () => {
+    const repo = { host: "github.com", fullName: "ada/notes", url: "https://github.com/ada/notes.git", private: true, defaultBranch: null, sizeKb: 1 };
+    const tauri = withMockedTauri({
+      host_repos_list: () => [{ host: "github.com", repos: [repo] }],
+      host_repos_create: (payload) => {
+        if ((payload as { name: string }).name === "taken") throw "You already have a repository named taken on GitHub.";
+        return repo;
+      },
+    });
+    const { credentials } = new TauriPlatformAdapter();
+    await expect(credentials.hostRepos()).resolves.toEqual([{ host: "github.com", repos: [repo] }]);
+    await expect(credentials.createHostRepo("github.com", "notes")).resolves.toEqual(repo);
+    await expect(credentials.createHostRepo("github.com", "taken")).rejects.toThrow("You already have a repository named taken on GitHub.");
+    expect(tauri.invocations.map(({ cmd, payload }) => [cmd, payload])).toEqual([
+      ["host_repos_list", {}],
+      ["host_repos_create", { host: "github.com", name: "notes" }],
+      ["host_repos_create", { host: "github.com", name: "taken" }],
+    ]);
+  });
+
+  it("reads the Documents folder from Tauri's path plugin", async () => {
+    withMockedTauri({ "plugin:path|resolve_directory": () => "/Users/ada/Documents" });
+    await expect(new TauriPlatformAdapter().ui.documentsDir()).resolves.toBe("/Users/ada/Documents");
+  });
+});
+
 describe("browser git remote surfaces", () => {
   it("say they are unsupported", async () => {
     const { gitHttp, credentials } = new BrowserPlatformAdapter();
@@ -121,5 +148,7 @@ describe("browser git remote surfaces", () => {
     await expect(credentials.status("https://h/r.git", "/repo")).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
     );
+    await expect(credentials.hostRepos()).rejects.toBeInstanceOf(PlatformUnsupportedError);
+    await expect(new BrowserPlatformAdapter().ui.documentsDir()).resolves.toBeNull();
   });
 });

@@ -22,6 +22,8 @@ import type {
   IgnoreRulesOption,
   CredentialStatus,
   CredentialsSurface,
+  HostListing,
+  HostRepo,
   GitHttpRequestSpec,
   GitHttpResponseSpec,
   GitHttpSurface,
@@ -176,6 +178,7 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
 
   readonly ui: PlatformUiSurface = {
     pickDirectory: this.pickDirectory.bind(this),
+    documentsDir: async () => (await import("@tauri-apps/api/path")).documentDir(),
     promptText: this.promptText.bind(this),
     openExternal: this.openExternal.bind(this),
     revealInFolder: (path) => revealItemInDir(path),
@@ -211,6 +214,12 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
       invoke<CredentialStatus | null>("credentials_set", { remoteUrl, repoPath, token }),
     delete: (remoteUrl, repoPath) =>
       invoke<CredentialStatus | null>("credentials_delete", { remoteUrl, repoPath }),
+    hostRepos: () => invoke<HostListing[]>("host_repos_list"),
+    createHostRepo: (host, name) =>
+      invoke<HostRepo>("host_repos_create", { host, name }).catch((error: unknown) => {
+        // Rust answers with the sentence to show.
+        throw new Error(String(error));
+      }),
   };
 
   private async pickDirectory(title: string): Promise<string | null> {

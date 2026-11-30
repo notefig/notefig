@@ -560,6 +560,89 @@ describeIfGit("remote operations over git http-backend", () => {
     });
   });
 
+  describe("clone", () => {
+    it("lists the branches and the one HEAD points at", async () => {
+      await git(seed, "push", "-q", bare, "main:refs/heads/drafts");
+      expect(await serviceAt(join(root, "x")).remoteBranches(remote)).toEqual({ head: "main", branches: ["drafts", "main"] });
+    });
+
+    it("lists nothing in an empty repository", async () => {
+      await git(root, "init", "-q", "--bare", "-b", "main", join(root, "empty.git"));
+      const empty = { ...remote, url: remote.url.replace("remote.git", "empty.git") };
+      expect(await serviceAt(join(root, "x")).remoteBranches(empty)).toEqual({ head: null, branches: [] });
+    });
+
+    it("checks the branch out, tracking origin at the real URL, and plain git agrees", async () => {
+      await seedCommit("two\n");
+      const dir = join(root, "cloned");
+      const service = serviceAt(dir);
+      const seen: string[] = [];
+      const polling = setInterval(() => void service.cloneProgress().then((p) => p && seen.push(p.phase)), 1);
+      await service.clone({ remote, branch: "main" });
+      clearInterval(polling);
+
+      expect(readFileSync(join(dir, "note.md"), "utf8")).toBe("two\n");
+      expect(await git(dir, "status", "--porcelain")).toBe("");
+      expect(await git(dir, "rev-parse", "--abbrev-ref", "main@{upstream}")).toBe("origin/main");
+      expect(await git(dir, "config", "remote.origin.url")).toBe(remote.url);
+      expect(await git(dir, "log", "--format=%s")).toBe("two\nseed");
+      expect(await service.cloneProgress()).toBeNull();
+      expect(seen).toContain("fetching");
+      const target = await service.remoteTarget("push");
+      expect(target).toMatchObject({ remote: "origin", url: remote.url, branch: "main", remoteRef: "refs/heads/main" });
+    });
+
+    it("clones shallow, then fetches, merges and pushes on from the one commit", async () => {
+      await seedCommit("two\n");
+      await seedCommit("three\n");
+      const dir = join(root, "shallow");
+      const service = serviceAt(dir);
+      await service.clone({ remote, branch: "main", depth: 1 });
+      expect(await git(dir, "rev-list", "--count", "HEAD")).toBe("1");
+      const base = await git(dir, "rev-parse", "HEAD");
+      const theirs = await seedCommit("four\n");
+      const [fetched] = await service.fetchRefs(remote, ["refs/heads/main"]);
+      expect(fetched.oid).toBe(theirs);
+      expect(await service.mergeBase(base, theirs)).toBe(base);
+      writeFileSync(join(dir, "other.md"), "x\n");
+      await service.add({ filepath: "other.md" });
+      const ours = await service.commit({ message: "ours", author: GIT_AUTHOR });
+      expect(await service.mergeBase(ours, theirs)).toBe(base);
+      const merged = await service.merge({ ours: "main", theirs, author: GIT_AUTHOR, message: "m" });
+      await service.pushRef(remote, { ref: "refs/heads/main", oid: merged.oid!, expect: theirs });
+      expect(await bareRef("refs/heads/main")).toBe(merged.oid);
+      await git(bare, "fsck");
+    });
+
+    it("stops when cancelled, with Cancelled", async () => {
+      const dir = join(root, "cancelled");
+      const service = serviceAt(dir);
+      const cloning = service.clone({ remote, branch: "main" });
+      await service.cancelClone();
+      await expect(cloning).rejects.toMatchObject({ code: "Cancelled" });
+      expect(await service.cloneProgress()).toBeNull();
+    });
+
+    it("refuses a branch the remote doesn't have, and wants credentials", async () => {
+      await expect(serviceAt(join(root, "x")).clone({ remote, branch: "nope" })).rejects.toBeInstanceOf(Error);
+      await expect(serviceAt(join(root, "y")).clone({ remote: { url: remote.url }, branch: "main" })).rejects.toMatchObject({
+        code: "AuthRequired",
+      });
+    });
+
+    it("says why a branch has nowhere to go", async () => {
+      expect(await serviceAt(join(root, "none")).remoteTarget("push")).toMatchObject({ kind: "not-a-repository" });
+      const local = join(root, "local");
+      await git(root, "init", "-q", "-b", "main", local);
+      // A branch with no commits yet has no remote either.
+      expect(await serviceAt(local).remoteTarget("push")).toMatchObject({ kind: "no-remote" });
+      await git(local, ...SYSTEM_GIT_IDENTITY, "commit", "-q", "--allow-empty", "-m", "x");
+      expect(await serviceAt(local).remoteTarget("push")).toMatchObject({ kind: "no-remote" });
+      await git(local, "checkout", "-q", "--detach");
+      expect(await serviceAt(local).remoteTarget("push")).toMatchObject({ kind: "detached" });
+    });
+  });
+
   it("runs the remote operations through createRpcGitService", async () => {
     const { dir } = await clone("a");
     const api = createGitWorkerApi(() => new NodeGitStorageHost(dir), { http });
