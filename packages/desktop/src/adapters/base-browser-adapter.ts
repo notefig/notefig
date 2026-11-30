@@ -233,6 +233,7 @@ export abstract class BaseBrowserAdapter implements IPlatformAdapter {
     set: remoteUnsupported,
     delete: remoteUnsupported,
     accounts: remoteUnsupported,
+    refreshAccounts: remoteUnsupported,
     addAccount: remoteUnsupported,
     removeAccount: remoteUnsupported,
     setDefaultAccount: remoteUnsupported,
@@ -278,6 +279,7 @@ export abstract class BaseBrowserAdapter implements IPlatformAdapter {
   ): Promise<Result<DirectoryEntry[]>>;
   protected abstract createDirectories(
     paths: string[],
+    options?: { exclusive?: boolean },
   ): Promise<BatchResult<string>>;
   protected abstract deleteDirectories(
     paths: string[],

@@ -837,6 +837,10 @@ i18n
           syncPublishSummary_one: "{{count}} file goes to {{repo}}, on {{branch}}.",
           syncPublishSummary_other: "{{count}} files go to {{repo}}, on {{branch}}.",
           syncPublishLeftOut: "Left out: {{names}}.",
+          syncPublishHistory_one:
+            "Its 1 earlier commit goes too, with every file it held, even one deleted or left out since.",
+          syncPublishHistory_other:
+            "Its {{count}} earlier commits go too, with every file they held, even ones deleted or left out since.",
           syncPublish: "Publish",
           openFromRemote: "Open from Remote",
           openFromRemoteDescription: "Clone a project from GitHub, GitLab or any git host, and sync it.",

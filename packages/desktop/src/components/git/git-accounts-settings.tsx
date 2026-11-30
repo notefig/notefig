@@ -36,6 +36,7 @@ export function GitAccountsSettings() {
   const { t } = useTranslation();
   const { gitAccounts } = useCore();
   const accounts = useGitAccounts();
+  const checking = useAction();
   if (!gitAccounts.supported) {
     return <p className="text-sm text-muted-foreground">{t("syncUnsupported")}</p>;
   }
@@ -48,10 +49,10 @@ export function GitAccountsSettings() {
           className="h-7 w-7 text-muted-foreground"
           title={t("gitAccountsRefresh")}
           aria-label={t("gitAccountsRefresh")}
-          disabled={accounts.isFetching}
-          onClick={() => void accounts.refetch()}
+          disabled={accounts.isFetching || checking.busy !== null}
+          onClick={() => void checking.run("check", () => gitAccounts.refresh())}
         >
-          <RefreshCw className={cn("h-4 w-4", accounts.isFetching && "animate-spin")} />
+          <RefreshCw className={cn("h-4 w-4", (accounts.isFetching || checking.busy !== null) && "animate-spin")} />
         </Button>
       </SettingsSectionActions>
       <p className="text-sm text-muted-foreground">{t("gitAccountsDescription")}</p>

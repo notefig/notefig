@@ -88,6 +88,9 @@ struct Session {
     /// instead of running the helpers each time; an explicit status asks again.
     missing: HashSet<Context>,
     refused: HashSet<(Context, Source)>,
+    /// Bumped by every credential change: a lookup that started before one
+    /// doesn't save what it found.
+    generation: u64,
 }
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -310,12 +313,15 @@ pub(crate) async fn set_remote_account(key: &str, login: Option<String>) -> Resu
     Ok(())
 }
 
-/// The account a remote signs in with: the one chosen for it, else the
-/// host's default.
+/// The account a remote signs in with: the one chosen for it (added here,
+/// or one the user's own tools sign in as), else the host's default.
 async fn account_for_remote(key: &str) -> Option<Credential> {
     let host = key.split('/').next().unwrap_or(key);
     if let Some(login) = remote_account(key).await {
         if let Some(found) = account(host, &login).await {
+            return Some(found);
+        }
+        if let Some(found) = crate::host_repos::tool_account(host, &login).await {
             return Some(found);
         }
     }
@@ -336,7 +342,8 @@ pub(crate) fn clean_token(token: &str) -> Result<String, String> {
 async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Credential> {
     let _one = RESOLVING.lock().await;
     let context = context(key, repo);
-    let (found, missing) = session(|s| (s.found.get(&context).cloned(), s.missing.contains(&context)));
+    let (found, missing, generation) =
+        session(|s| (s.found.get(&context).cloned(), s.missing.contains(&context), s.generation));
     if found.is_some() || (missing && !ask_again) {
         return found;
     }
@@ -346,11 +353,13 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
         source: Source::Stored,
         login: None,
     });
+    let refused = |source| session(|s| s.refused.contains(&(context.clone(), source)));
     let stored = match stored {
         Some(found) => Some(found),
-        None => account_for_remote(key).await,
+        // A tool's account chosen for the remote gives way after a 401, as
+        // the tool would.
+        None => account_for_remote(key).await.filter(|found| found.source.pasted() || !refused(found.source)),
     };
-    let refused = |source| session(|s| s.refused.contains(&(context.clone(), source)));
     let found = match stored {
         Some(found) => Some(found),
         None if !refused(Source::Git) => match git_fill(key, repo).await {
@@ -361,7 +370,14 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
         None if !refused(Source::GithubCli) => github_cli(key).await,
         None => None,
     };
-    session(|s| match &found {
+    remember(context, found.as_ref(), generation);
+    found
+}
+
+/// Keep what a lookup found, unless credentials changed while it looked.
+fn remember(context: Context, found: Option<&Credential>, generation: u64) {
+    session(|s| match found {
+        _ if s.generation != generation => {}
         Some(found) => {
             s.missing.remove(&context);
             s.found.insert(context, found.clone());
@@ -370,7 +386,6 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
             s.missing.insert(context);
         }
     });
-    found
 }
 
 /// What the user's own tools sign in to a whole host with: git's helper
@@ -417,6 +432,7 @@ pub(crate) fn retry_after(key: &str, repo: Option<&str>, used: Option<&Credentia
 fn clear_host_session(host: &str) {
     let on_host = |remote: &str| remote.split('/').next() == Some(host);
     session(|s| {
+        s.generation += 1;
         s.found.retain(|ctx, _| !on_host(&ctx.remote));
         s.missing.retain(|ctx| !on_host(&ctx.remote));
         s.refused.retain(|(ctx, _)| !on_host(&ctx.remote));
@@ -425,10 +441,17 @@ fn clear_host_session(host: &str) {
 
 fn clear_remote_session(key: &str) {
     session(|s| {
+        s.generation += 1;
         s.found.retain(|ctx, _| ctx.remote != key);
         s.missing.retain(|ctx| ctx.remote != key);
         s.refused.retain(|(ctx, _)| ctx.remote != key);
     });
+}
+
+/// Forget everything found, missing or refused: the user signed in (or
+/// out) with their own tools, which Notefig only hears about when asked.
+pub(crate) fn forget_session() {
+    session(|s| *s = Session { generation: s.generation + 1, ..Session::default() });
 }
 
 fn key_of(remote_url: &str) -> Result<String, String> {
@@ -532,6 +555,18 @@ mod tests {
         let account = credential(Source::Account, "c");
         session(|s| s.found.insert(context(key, Some("/repo")), account.clone()));
         assert!(!retry_after(key, Some("/repo"), Some(&account), 401));
+    }
+
+    #[test]
+    fn a_lookup_started_before_a_credential_change_keeps_nothing() {
+        let ctx = context("github.com/team/stale", Some("/stale"));
+        let before = session(|s| s.generation);
+        clear_remote_session("github.com/team/stale");
+        remember(ctx.clone(), Some(&credential(Source::Git, "old")), before);
+        assert!(session(|s| !s.found.contains_key(&ctx)));
+        let now = session(|s| s.generation);
+        remember(ctx.clone(), Some(&credential(Source::Git, "new")), now);
+        assert!(session(|s| s.found.get(&ctx).is_some_and(|found| found.token == "new")));
     }
 
     #[test]

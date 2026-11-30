@@ -35,6 +35,7 @@ async function render(initial: GitAccount[]) {
   const credentials = {
     supported: true,
     accounts: vi.fn(async () => ordered()),
+    refreshAccounts: vi.fn(async () => ordered()),
     addAccount: vi.fn(async (host: string) => {
       accounts = [...accounts, account("pasted", { host })];
       return ordered();
@@ -142,10 +143,12 @@ describe("Settings → Git accounts", () => {
     expect(hostGroup("gitlab.com").querySelector('input[type="password"]')).not.toBeNull();
   });
 
-  it("checks again for a sign-in made outside Notefig", async () => {
-    const { credentials } = await render([]);
+  it("checks again for a sign-in made outside Notefig, looking up every remote's credential afresh", async () => {
+    const { credentials, core } = await render([]);
+    const version = core.gitAccounts.version();
     await act(async () => document.querySelector<HTMLElement>('[aria-label="Check again"]')!.click());
     await settle();
-    expect(credentials.accounts).toHaveBeenCalledTimes(2);
+    expect(credentials.refreshAccounts).toHaveBeenCalledTimes(1);
+    expect(core.gitAccounts.version()).toBeGreaterThan(version);
   });
 });

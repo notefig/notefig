@@ -257,9 +257,14 @@ export interface FileSystemSurface {
 
   /**
    * Create directories (creates parent directories if needed)
+   * @param options.exclusive - Fail on a directory that already exists, so
+   *   a caller that removes it on failure only removes one it made
    * @returns Batch result with succeeded paths and failed operations
    */
-  createDirectories(paths: string[]): Promise<BatchResult<string>>;
+  createDirectories(
+    paths: string[],
+    options?: { exclusive?: boolean },
+  ): Promise<BatchResult<string>>;
 
   /**
    * Delete directories
@@ -679,6 +684,9 @@ export interface CredentialsSurface {
   /** Every account on each host Git accounts covers (GitHub, GitLab),
    *  each host's default first: those added, then the user's own tools'. */
   accounts(): Promise<GitAccount[]>;
+  /** Forget what every remote was found to sign in with (or not), then
+   *  list the accounts: picks up a sign-in made with the user's own tools. */
+  refreshAccounts(): Promise<GitAccount[]>;
   /** Add an account on `host` with a pasted token, once the host accepts
    *  it (replacing the token of one already added). Rejects with why not;
    *  answers with every account after. */

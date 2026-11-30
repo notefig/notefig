@@ -131,6 +131,10 @@ export interface PublishPreview {
   /** Top-level files and folders here that stay out, sorted. */
   excluded: string[];
   branch: string;
+  /** The branch's commits, all pushed with it: whatever they held goes
+   *  too, even a file deleted or left out since. 0 for a folder that
+   *  isn't a repository yet. */
+  commits: number;
 }
 
 /** `.git/notefig-sync.json`: this clone's answer. */
@@ -467,9 +471,14 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
       try {
         if (scratch) await git.init({ defaultBranch: DEFAULT_BRANCH });
         await writeExcludes(scratch ?? gitDir, excludes);
-        const [files, entries, branch] = await Promise.all([filesToPublish(git, !scratch), deps.fs.readDirectory(root), git.currentBranch()]);
+        const [files, entries, branch, history] = await Promise.all([
+          filesToPublish(git, !scratch),
+          deps.fs.readDirectory(root),
+          git.currentBranch(),
+          scratch ? [] : git.log({ ref: "HEAD" }).catch(() => []),
+        ]);
         const names = entries.ok ? entries.value.map((entry) => getFileName(entry.path)) : [];
-        return { files: files.size, excluded: leftOut(names, files), branch: branch ?? DEFAULT_BRANCH };
+        return { files: files.size, excluded: leftOut(names, files), branch: branch ?? DEFAULT_BRANCH, commits: history.length };
       } finally {
         if (scratch) {
           deps.gitWorker.dispose(scratch);

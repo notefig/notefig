@@ -61,6 +61,19 @@ describe("remote clone", () => {
     expect(phases.size).toBeGreaterThan(0);
   });
 
+  it("clones a symlink as a file holding its target, as git does without symlinks", async () => {
+    const { clone, remote, dest } = await setup();
+    const seed = join(remote.root, "seed");
+    await fsp.symlink("note.md", join(seed, "link.md"));
+    await runGit(seed, ["add", "link.md"]);
+    await runGit(seed, ["commit", "-q", "-m", "link"]);
+    await runGit(seed, ["push", "-q", remote.bare, "main"]);
+
+    await clone.start({ url: remote.url, branch: "main", dest }).done;
+    expect(await fsp.readFile(join(dest, "link.md"), "utf8")).toBe("note.md");
+    expect(await fsp.readFile(join(dest, "note.md"), "utf8")).toBe("# Note\n");
+  });
+
   it("clones only the latest commit when shallow", async () => {
     const { clone, remote, dest } = await setup();
     const plain = await remote.clone("plain");
@@ -76,6 +89,21 @@ describe("remote clone", () => {
     expect(await clone.checkDest(dest)).toMatch(/already exists/);
     await expect(clone.start({ url: remote.url, branch: "main", dest }).done).rejects.toThrow(/already exists/);
     expect(await fsp.readFile(join(dest, "mine.md"), "utf8")).toBe("Mine.\n");
+  });
+
+  it("leaves alone a folder made after the check", async () => {
+    const { remote, dest } = await setup();
+    const fs = nodeFs();
+    // Another app makes the folder between the check and the clone's own.
+    const racing = { ...fs, exists: async (paths: string[]) => {
+      const found = await fs.exists(paths);
+      await fsp.mkdir(dest, { recursive: true });
+      await fsp.writeFile(join(dest, "theirs.md"), "Theirs.\n");
+      return found;
+    } };
+    const clone = createRemoteClone({ supported: () => true, gitWorker: inProcessGit(fs, remote.http), fs: racing, ui: { documentsDir: async () => null }, pollMs: 1 });
+    await expect(clone.start({ url: remote.url, branch: "main", dest }).done).rejects.toThrow(/already exists/);
+    expect(await fsp.readFile(join(dest, "theirs.md"), "utf8")).toBe("Theirs.\n");
   });
 
   it("leaves nothing behind when cancelled or refused", async () => {

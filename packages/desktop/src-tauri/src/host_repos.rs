@@ -190,6 +190,21 @@ async fn who(host: Host, credential: &Credential) -> (Option<String>, bool) {
 /// Every account the user can sign in to `host` as, the default first:
 /// those added (in order), then their own tools'. The same login through
 /// two ways is listed once, the first way.
+/// The credential one of the user's tools signs in to `host` with as
+/// `login`, if one does.
+pub(crate) async fn tool_account(host: &str, login: &str) -> Option<Credential> {
+    let host_name = host;
+    let host = Host::of(host)?;
+    for credential in credentials::user_tools(host_name).await.into_iter().flatten() {
+        if let (Some(found), false) = who(host, &credential).await {
+            if found == login {
+                return Some(Credential { login: Some(found), ..credential });
+            }
+        }
+    }
+    None
+}
+
 async fn accounts_on(host: Host) -> Vec<(GitAccount, Credential)> {
     let mut found = Vec::new();
     for added in credentials::added_accounts().await.into_iter().filter(|a| a.host == host.name()) {
@@ -221,6 +236,17 @@ fn host_of(name: &str) -> Result<Host, String> {
 /// Every account on each host, the default first.
 #[tauri::command]
 pub async fn git_accounts_list() -> Result<Vec<GitAccount>, String> {
+    list_accounts().await
+}
+
+/// Look again: forget what was found for every remote, then list.
+#[tauri::command]
+pub async fn git_accounts_refresh() -> Result<Vec<GitAccount>, String> {
+    credentials::forget_session();
+    list_accounts().await
+}
+
+async fn list_accounts() -> Result<Vec<GitAccount>, String> {
     let (github, gitlab) = tokio::join!(accounts_on(Host::GitHub), accounts_on(Host::GitLab));
     Ok(github.into_iter().chain(gitlab).map(|(account, _)| account).collect())
 }

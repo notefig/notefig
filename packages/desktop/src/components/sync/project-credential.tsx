@@ -132,7 +132,8 @@ function AccountPicker({
       </Button>
     );
   }
-  const value = chosen && accounts.some((account) => account.login === chosen) ? chosen : DEFAULT;
+  // The default, chosen by name or not, shows as "Default (login)".
+  const value = chosen && chosen !== fallback?.login && accounts.some((account) => account.login === chosen) ? chosen : DEFAULT;
   return (
     <Select
       value={value}

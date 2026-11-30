@@ -223,6 +223,7 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
     delete: (remoteUrl, repoPath) =>
       invoke<CredentialStatus | null>("credentials_delete", { remoteUrl, repoPath }),
     accounts: () => invoke<GitAccount[]>("git_accounts_list"),
+    refreshAccounts: () => invoke<GitAccount[]>("git_accounts_refresh"),
     addAccount: (host, token) => sentence(invoke<GitAccount[]>("git_accounts_set", { host, token })),
     removeAccount: (host, login) => sentence(invoke<GitAccount[]>("git_accounts_delete", { host, login })),
     setDefaultAccount: (host, login) => sentence(invoke<GitAccount[]>("git_accounts_set_default", { host, login })),
@@ -302,10 +303,12 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
 
   private async createDirectories(
     paths: string[],
+    options?: { exclusive?: boolean },
   ): Promise<BatchResult<string>> {
     try {
       const result = await invoke<BatchResult<string>>("create_directories", {
         paths,
+        exclusive: options?.exclusive ?? false,
       });
       return result;
     } catch (error) {

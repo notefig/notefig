@@ -233,7 +233,7 @@ describe("sync: publishing a folder with no remote", () => {
     await sync.inspect();
     expect(sync.state().setup).toBe("unpublished");
 
-    expect(await sync.previewPublish(url)).toEqual({ files: 3, excluded: [".DS_Store", ".claude"], branch: "main" });
+    expect(await sync.previewPublish(url)).toEqual({ files: 3, excluded: [".DS_Store", ".claude"], branch: "main", commits: 0 });
     await expect(fsp.access(join(folder, ".git"))).rejects.toThrow();
     await expect(fsp.access(join(folder, ".notefig", "publish-preview.git"))).rejects.toThrow();
   });
@@ -257,7 +257,8 @@ describe("sync: publishing a folder with no remote", () => {
     const { sync, folder, empty, url } = await unpublished({ "a.md": "A\n" }, "repo");
     await sync.inspect();
     expect(sync.state().setup).toBe("unpublished");
-    expect(await sync.previewPublish(url)).toMatchObject({ files: 2, branch: "trunk" });
+    // Its history goes with it, and the preview says so.
+    expect(await sync.previewPublish(url)).toMatchObject({ files: 2, branch: "trunk", commits: 1 });
 
     await sync.publish(url);
     expect(sync.state()).toMatchObject({ setup: "on", remote: { branch: "trunk" } });

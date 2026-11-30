@@ -37,6 +37,9 @@ export interface GitAccounts {
   readonly supported: boolean;
   /** Every account on each covered host, each host's default first. */
   list(): Promise<GitAccount[]>;
+  /** Look again, for a sign-in made outside Notefig (`gh auth login`,
+   *  git's helper): every remote's credential is looked up afresh. */
+  refresh(): Promise<GitAccount[]>;
   /** Add an account on `host` with a token, once the host accepts it.
    *  Rejects with why not. */
   add(host: string, token: string): Promise<GitAccount[]>;
@@ -77,6 +80,7 @@ export interface GitAccountsDeps {
     CredentialsSurface,
     | "supported"
     | "accounts"
+    | "refreshAccounts"
     | "addAccount"
     | "removeAccount"
     | "setDefaultAccount"
@@ -102,6 +106,11 @@ export function createGitAccounts({ credentials, announce }: GitAccountsDeps): G
       return credentials.supported;
     },
     list: () => credentials.accounts(),
+    async refresh() {
+      const accounts = await credentials.refreshAccounts();
+      for (const host of Object.keys(ACCOUNT_HOSTS)) announce(host);
+      return accounts;
+    },
     add: (host, token) => after(host, credentials.addAccount(host, token)),
     remove: (host, login) => after(host, credentials.removeAccount(host, login)),
     makeDefault: (host, login) => after(host, credentials.setDefaultAccount(host, login)),

@@ -60,13 +60,14 @@ function ConfirmPublish({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const { files, excluded, branch } = checked.preview;
+  const { files, excluded, branch, commits } = checked.preview;
   return (
     <div data-sync-publish="confirm" className="space-y-2">
       <p className="leading-snug">{t("syncPublishSummary", { count: files, repo: remoteLabel(checked.url), branch })}</p>
       {excluded.length > 0 && (
         <p className="leading-snug text-muted-foreground">{t("syncPublishLeftOut", { names: excluded.join(", ") })}</p>
       )}
+      {commits > 0 && <p className="leading-snug text-muted-foreground">{t("syncPublishHistory", { count: commits })}</p>}
       <div className="flex items-center gap-1.5">
         <SettingsButton
           busy={action.busy === "publish"}
@@ -137,8 +138,9 @@ function PickRepository({
             {t("syncPublishNext")}
           </SettingsButton>
         </div>
-        {valid && isHttpsRemote(address) && <ProjectCredential key={address} workspacePath={workspacePath} url={address} />}
       </form>
+      {/* Outside the form: its token form submits on its own. */}
+      {valid && isHttpsRemote(address) && <ProjectCredential key={address} workspacePath={workspacePath} url={address} />}
     </div>
   );
 }

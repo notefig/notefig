@@ -32,7 +32,7 @@ function fakeSync(): WorkspaceSync {
   return {
     workspacePath,
     turnOn: vi.fn(async () => {}),
-    previewPublish: vi.fn(async () => ({ files: 3, excluded: [".claude"], branch: "main" })),
+    previewPublish: vi.fn(async () => ({ files: 3, excluded: [".claude"], branch: "main", commits: 0 })),
     publish: vi.fn(async () => {}),
     decline: vi.fn(async () => {}),
     turnOffForEveryone: vi.fn(async () => {}),
@@ -54,6 +54,7 @@ async function render(state: Partial<SyncState>, credential: CredentialStatus | 
     set: vi.fn(async () => (current = { source: "stored", username: "x-access-token" })),
     delete: vi.fn(async () => (current = ada)),
     accounts: vi.fn(async () => accounts),
+    refreshAccounts: vi.fn(async () => accounts),
     addAccount: vi.fn(),
     removeAccount: vi.fn(),
     setDefaultAccount: vi.fn(),
@@ -195,6 +196,13 @@ describe("a project's Sync settings", () => {
     await openSelect(trigger());
     await pickOption("Default (ada)");
     expect(credentials.setRemoteAccount).toHaveBeenLastCalledWith(remote.url, null);
+  });
+
+  it("names the default as the default, even when it was picked by name", async () => {
+    const { core } = await render({ setup: "on" }, ada, [signedIn, work]);
+    await act(async () => core.gitAccounts.chooseFor(remote.url, "ada"));
+    await settle();
+    expect(document.querySelector<HTMLElement>('[aria-label="Account"]')!.textContent).toBe("Default (ada)");
   });
 
   it("drops a token saved for the repository from before accounts", async () => {
@@ -355,10 +363,18 @@ describe("Sync settings for a folder with no remote", () => {
     expect(sync.previewPublish).toHaveBeenCalledWith("https://github.com/ada/notes.git");
     expect(text()).toContain("3 files go to github.com/ada/notes, on main.");
     expect(text()).toContain("Left out: .claude.");
+    expect(text()).not.toContain("earlier commit");
     expect(sync.publish).not.toHaveBeenCalled();
 
     await click("Publish");
     expect(sync.publish).toHaveBeenCalledWith("https://github.com/ada/notes.git");
+  });
+
+  it("says a repository's earlier commits go with it", async () => {
+    const { sync, text } = await render({ setup: "unpublished", remote: null }, ada, [signedIn]);
+    vi.mocked(sync.previewPublish).mockResolvedValueOnce({ files: 3, excluded: [], branch: "main", commits: 12 });
+    await click("Create on GitHub");
+    expect(text()).toContain("Its 12 earlier commits go too, with every file they held, even ones deleted or left out since.");
   });
 
   it("creates it under another account, and pushes to it as that account", async () => {

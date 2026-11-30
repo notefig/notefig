@@ -207,8 +207,12 @@ export function createRemoteClone(deps: RemoteCloneDeps): RemoteClone {
         validate(input.url);
         const taken = await checkDest(repo.repoPath);
         if (taken) throw new Error(taken);
-        const made = await deps.fs.createDirectories([repo.repoPath]);
-        if (made.failed.length > 0) throw new Error(`Couldn't create ${repo.repoPath}: ${made.failed[0]!.message}`);
+        // Made here and only here: a folder that appeared since the check
+        // fails this, so cleaning up never removes someone else's files.
+        const made = await deps.fs.createDirectories([repo.repoPath], { exclusive: true });
+        const failure = made.failed[0];
+        if (failure?.type === "already_exists") throw new Error((await checkDest(repo.repoPath)) ?? failure.message);
+        if (failure) throw new Error(`Couldn't create ${repo.repoPath}: ${failure.message}`);
         created = true;
         if (cancelled) throw new CloneCancelled();
         const poll = setInterval(() => {
