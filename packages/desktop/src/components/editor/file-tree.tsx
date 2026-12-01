@@ -5,18 +5,16 @@ import {
   FileTree as TreesFileTree,
   type FileTreeProps as TreesFileTreeProps,
 } from "@pierre/trees/react";
-import {
-  type ContextMenuItem,
-  type ContextMenuOpenContext,
-} from "@pierre/trees";
-// Pierre's set, matching the rows @pierre/trees draws underneath this menu.
-// `menuButton` sizes them via [&_svg]:size-3.5 and they default to
+// Pierre's set, matching the rows @pierre/trees draws beside this menu.
+// The menu's items size them ([&_svg]:size-3.5) and they default to
 // `currentcolor`, so nothing is passed at the call sites.
 import { IconBin, IconPencil } from "@pierre/icons";
 import {
-  contextMenuItemClass,
-  contextMenuSeparatorClass,
-  contextMenuSurfaceClass,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
 } from "@notefig/ui/context-menu";
 import { OpenInNewTabIcon, openIntentOf } from "@notefig/ui/open-intent";
 import {
@@ -128,6 +126,9 @@ export function FileTree(props: FileTreeComponentProps) {
     />
   );
 }
+
+/** A tree row, as its right-click menu sees it (`path` is trees' own). */
+type MenuRow = { path: string; kind: "file" | "directory" };
 
 // fallow-ignore-next-line complexity
 function FileTreeInner({
@@ -610,123 +611,137 @@ function FileTreeInner({
     }
   }, [mode, entry, model, basePath, toRel, onModeChange]);
 
-  const renderContextMenu = useCallback(
-    (item: ContextMenuItem, context: ContextMenuOpenContext) => {
-      const abs = toAbs(item.path);
-      // App-owned paths (.notefig and its scratchpads folder) can't be
-      // renamed or deleted; creating files inside them stays allowed.
-      const isProtected = isProtectedTreePath(item.path.replace(/\/+$/, ""));
-      // ui/context-menu.tsx's classes (this menu is hand-rolled —
-      // @pierre/trees owns its rendering) so the file tree reads as the
-      // same menu as every other row's.
-      const menuButton = cn(
-        contextMenuItemClass,
-        "w-full text-left hover:bg-accent hover:text-accent-foreground disabled:opacity-50",
-      );
-      return (
-        <div
-          role="menu"
-          className={cn(contextMenuSurfaceClass, "w-max")}
-          data-file-tree-context-menu-root="true"
-        >
-          {item.kind === "file" && (
-            <button
-              type="button"
-              role="menuitem"
-              className={menuButton}
-              onClick={() => {
-                context.close();
-                openFileAtPath(item.path, { intent: "new-tab" });
+  // The row a right-click landed on, whose menu is open. The tree is one
+  // trigger (its rows live in a shadow root trees owns), so the row comes
+  // from the event, as clicks' do.
+  const [menuRow, setMenuRow] = useState<MenuRow | null>(null);
+  const renamingFromMenuRef = useRef(false);
+  const handleTreeContextMenu = useCallback(
+    (event: React.MouseEvent) => {
+      const row = findRowInComposedPath(event.nativeEvent);
+      // Off the rows (or mid-scroll, which trees claims): no menu at all.
+      if (!row || event.defaultPrevented) {
+        event.preventDefault();
+        return;
+      }
+      model.getItem(row.path)?.focus();
+      renamingFromMenuRef.current = false;
+      setMenuRow({
+        path: row.path,
+        kind: row.type === "folder" ? "directory" : "file",
+      });
+    },
+    [findRowInComposedPath, model],
+  );
+
+  const renderRowMenu = (item: MenuRow) => {
+    const abs = toAbs(item.path);
+    // App-owned paths (.notefig and its scratchpads folder) can't be
+    // renamed or deleted; creating files inside them stays allowed.
+    const isProtected = isProtectedTreePath(item.path.replace(/\/+$/, ""));
+    return (
+      <ContextMenuContent
+        onCloseAutoFocus={(event) => {
+          // Back to the row, as the tree's keyboard expects; not when the
+          // menu started a rename, whose input has the focus.
+          event.preventDefault();
+          if (!renamingFromMenuRef.current) model.getItem(item.path)?.focus();
+        }}
+      >
+        {item.kind === "file" && (
+          <ContextMenuItem
+            onSelect={() => openFileAtPath(item.path, { intent: "new-tab" })}
+          >
+            <OpenInNewTabIcon />
+            {t("openInNewTab")}
+          </ContextMenuItem>
+        )}
+        {ui.revealInFolder && (
+          <ContextMenuItem onSelect={() => reveal(ui, abs)}>
+            <FolderOpen />
+            {t(revealLabel())}
+          </ContextMenuItem>
+        )}
+        {item.kind === "directory" && (
+          <>
+            <ContextMenuItem
+              onSelect={() =>
+                onModeChange({
+                  type: "creating",
+                  parentPath: abs,
+                  itemType: "file",
+                })
+              }
+            >
+              <FilePlus />
+              {t("newFile", "New File")}
+            </ContextMenuItem>
+            <ContextMenuItem
+              onSelect={() =>
+                onModeChange({
+                  type: "creating",
+                  parentPath: abs,
+                  itemType: "directory",
+                })
+              }
+            >
+              <FolderPlus />
+              {t("newFolder", "New Folder")}
+            </ContextMenuItem>
+          </>
+        )}
+        {!isProtected && (
+          <>
+            <ContextMenuItem
+              disabled={containsOpenTab(abs)}
+              onSelect={() => {
+                renamingFromMenuRef.current = true;
+                model.startRenaming(item.path);
               }}
             >
-              <OpenInNewTabIcon />
-              {t("openInNewTab")}
-            </button>
-          )}
-          {ui.revealInFolder && (
-            <button
-              type="button"
-              role="menuitem"
-              className={menuButton}
-              onClick={() => {
-                context.close();
-                reveal(ui, abs);
-              }}
+              <IconPencil />
+              {t("rename", "Rename")}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={() => setPendingDelete({ path: abs, type: item.kind })}
             >
-              <FolderOpen />
-              {t(revealLabel())}
-            </button>
-          )}
-          {item.kind === "directory" && (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                className={menuButton}
-                onClick={() => {
-                  context.close();
-                  onModeChange({
-                    type: "creating",
-                    parentPath: abs,
-                    itemType: "file",
-                  });
-                }}
-              >
-                <FilePlus />
-                {t("newFile", "New File")}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className={menuButton}
-                onClick={() => {
-                  context.close();
-                  onModeChange({
-                    type: "creating",
-                    parentPath: abs,
-                    itemType: "directory",
-                  });
-                }}
-              >
-                <FolderPlus />
-                {t("newFolder", "New Folder")}
-              </button>
-            </>
-          )}
-          {!isProtected && (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                className={menuButton}
-                disabled={containsOpenTab(abs)}
-                onClick={() => {
-                  model.startRenaming(item.path);
-                  context.close({ restoreFocus: false });
-                }}
-              >
-                <IconPencil />
-                {t("rename", "Rename")}
-              </button>
-              <div role="separator" className={contextMenuSeparatorClass} />
-              <button
-                type="button"
-                role="menuitem"
-                className={`${menuButton} text-destructive`}
-                onClick={() => {
-                  context.close();
-                  setPendingDelete({ path: abs, type: item.kind });
-                }}
-              >
-                <IconBin />
-                {t("delete", "Delete")}
-              </button>
-            </>
-          )}
-        </div>
+              <IconBin />
+              {t("delete", "Delete")}
+            </ContextMenuItem>
+          </>
+        )}
+      </ContextMenuContent>
+    );
+  };
+
+  // The keyboard's way to a row's menu (Shift+F10, the menu key): the
+  // same right-click, at the focused row, so it opens there.
+  const openFocusedRowMenu = useCallback(
+    (event: React.KeyboardEvent) => {
+      const focused = model.getFocusedItem();
+      const rowEl = focused
+        ? model
+            .getFileTreeContainer()
+            ?.shadowRoot?.querySelector<HTMLElement>(
+              `[data-item-path="${CSS.escape(focused.getPath())}"]`,
+            )
+        : null;
+      if (!rowEl) return;
+      event.preventDefault();
+      const rect = rowEl.getBoundingClientRect();
+      rowEl.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clientX: rect.left + 16,
+          clientY: rect.bottom,
+        }),
       );
     },
-    [toAbs, openFileAtPath, onModeChange, containsOpenTab, model, t, ui],
+    [model],
   );
 
   const handleHostKeyDown = useCallback<
@@ -734,6 +749,13 @@ function FileTreeInner({
   >(
     // fallow-ignore-next-line complexity
     (event) => {
+      if (
+        event.key === "ContextMenu" ||
+        (event.shiftKey && event.key === "F10")
+      ) {
+        openFocusedRowMenu(event);
+        return;
+      }
       if (event.key === "Enter") {
         const inEditable = event.nativeEvent
           .composedPath()
@@ -801,73 +823,77 @@ function FileTreeInner({
   });
 
   return (
-    <div
-      className={cn(
-        "min-h-0 grow transition-colors",
-        "data-[mtr-drop-over=true]:shadow-[0_0_0_1px_hsl(var(--ring))_inset]",
-        "data-[mtr-drop-over=true]:bg-[hsl(var(--ring)/0.06)]",
-      )}
-      data-mtr-dropzone={treeDrop["data-mtr-dropzone"]}
-      ref={treeDrop.ref}
-    >
-      <TreesFileTree
-        model={model}
-        renderContextMenu={renderContextMenu}
-        onClick={handleHostClick}
-        onClickCapture={handleHostClickCapture}
-        onKeyDown={handleHostKeyDown}
-        onMouseOver={handleHostMouseOver}
-        onDragStart={handleHostDragStart}
-        onFocus={handleHostFocus}
-        tabIndex={-1}
-        data-focus-key="sidebar-first-file-item"
-        style={{ height: "100%" }}
-      />
-
-      {pendingDelete && (
-        <AlertDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setPendingDelete(null);
-          }}
+    <ContextMenu onOpenChange={(open) => !open && setMenuRow(null)}>
+      <ContextMenuTrigger asChild onContextMenu={handleTreeContextMenu}>
+        <div
+          className={cn(
+            "min-h-0 grow transition-colors",
+            "data-[mtr-drop-over=true]:shadow-[0_0_0_1px_hsl(var(--ring))_inset]",
+            "data-[mtr-drop-over=true]:bg-[hsl(var(--ring)/0.06)]",
+          )}
+          data-mtr-dropzone={treeDrop["data-mtr-dropzone"]}
+          ref={treeDrop.ref}
         >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t("deleteConfirmTitle", 'Delete "{{name}}"?', {
-                  name: getFileName(pendingDelete.path),
-                })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {pendingDelete.type === "directory"
-                  ? t(
-                      "deleteDirectoryConfirm",
-                      "This will permanently delete the folder and all its contents. This action cannot be undone.",
-                    )
-                  : t(
-                      "deleteFileConfirm",
-                      "This will permanently delete the file. This action cannot be undone.",
-                    )}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => setPendingDelete(null)}>
-                {t("cancel", "Cancel")}
-              </AlertDialogCancel>
-              <AlertDialogAction
-                onClick={() => {
-                  if (pendingDelete && onDelete) {
-                    onDelete(pendingDelete.path);
-                  }
-                  setPendingDelete(null);
-                }}
-              >
-                {t("delete", "Delete")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
-    </div>
+          <TreesFileTree
+            model={model}
+            onClick={handleHostClick}
+            onClickCapture={handleHostClickCapture}
+            onKeyDown={handleHostKeyDown}
+            onMouseOver={handleHostMouseOver}
+            onDragStart={handleHostDragStart}
+            onFocus={handleHostFocus}
+            tabIndex={-1}
+            data-focus-key="sidebar-first-file-item"
+            style={{ height: "100%" }}
+          />
+
+          {pendingDelete && (
+            <AlertDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setPendingDelete(null);
+              }}
+            >
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {t("deleteConfirmTitle", 'Delete "{{name}}"?', {
+                      name: getFileName(pendingDelete.path),
+                    })}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {pendingDelete.type === "directory"
+                      ? t(
+                          "deleteDirectoryConfirm",
+                          "This will permanently delete the folder and all its contents. This action cannot be undone.",
+                        )
+                      : t(
+                          "deleteFileConfirm",
+                          "This will permanently delete the file. This action cannot be undone.",
+                        )}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel onClick={() => setPendingDelete(null)}>
+                    {t("cancel", "Cancel")}
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={() => {
+                      if (pendingDelete && onDelete) {
+                        onDelete(pendingDelete.path);
+                      }
+                      setPendingDelete(null);
+                    }}
+                  >
+                    {t("delete", "Delete")}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
+        </div>
+      </ContextMenuTrigger>
+      {menuRow && renderRowMenu(menuRow)}
+    </ContextMenu>
   );
 }

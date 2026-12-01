@@ -4,18 +4,51 @@ import { Check, ChevronRight, Circle } from "lucide-react";
 
 import { cn } from "./utils";
 
-/**
- * The menu's look, as classes, for a menu this file cannot render: the
- * file tree's, which @pierre/trees owns. Every right-click menu in the app
- * shares these, whatever entity it is for, so they read as one menu.
- */
-export const contextMenuSurfaceClass =
+/** The menu's surface, shared by the menu and its submenus. */
+const contextMenuSurfaceClass =
   "min-w-[7rem] rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md";
-export const contextMenuItemClass =
+const contextMenuItemClass =
   "flex items-center gap-2 whitespace-nowrap rounded-sm px-1.5 py-1 text-xs [&_svg]:size-3.5 [&_svg]:shrink-0";
-export const contextMenuSeparatorClass = "-mx-1 my-1 h-px bg-border";
+const contextMenuSeparatorClass = "-mx-1 my-1 h-px bg-border";
 
-const ContextMenu = ContextMenuPrimitive.Root;
+/** A menu opened this soon after another closed is a switch between
+ *  menus (a right-click elsewhere closes the open one on its way down). */
+const MENU_SWITCH_MS = 150;
+/** When the last menu, any menu, closed. The one moment menus share, as
+ *  Radix's own layers share theirs; not app state. */
+let lastMenuClosedAt = Number.NEGATIVE_INFINITY;
+/** Whether this menu opened as a switch from another, so it skips the
+ *  enter animation. */
+const SwitchedContext = React.createContext(false);
+
+/**
+ * Non-modal, as the system's menus are: a right-click elsewhere while one
+ * is open opens the menu there in the same gesture, instead of only
+ * closing this one (a modal menu blocks the page's pointer events).
+ */
+function ContextMenu({
+  modal = false,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
+  const [switched, setSwitched] = React.useState(false);
+  return (
+    <SwitchedContext.Provider value={switched}>
+      <ContextMenuPrimitive.Root
+        modal={modal}
+        onOpenChange={(open) => {
+          if (open) {
+            setSwitched(performance.now() - lastMenuClosedAt < MENU_SWITCH_MS);
+          } else {
+            lastMenuClosedAt = performance.now();
+          }
+          onOpenChange?.(open);
+        }}
+        {...props}
+      />
+    </SwitchedContext.Provider>
+  );
+}
 
 const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
@@ -54,10 +87,7 @@ const ContextMenuSubContent = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ContextMenuPrimitive.SubContent
     ref={ref}
-    className={cn(
-      "z-50 min-w-[7rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-context-menu-content-transform-origin]",
-      className,
-    )}
+    className={cn(contextMenuSurfaceClass, "z-50 overflow-hidden", className)}
     {...props}
   />
 ));
@@ -75,6 +105,7 @@ const ContextMenuContent = React.forwardRef<
   // pointerdown occurred inside this menu content, which is deterministic and
   // event-based (no timers).
   const hadPointerDownRef = React.useRef(false);
+  const switched = React.useContext(SwitchedContext);
 
   const onPointerDownCapture = React.useCallback(() => {
     hadPointerDownRef.current = true;
@@ -94,12 +125,24 @@ const ContextMenuContent = React.forwardRef<
         alignOffset={alignOffset}
         className={cn(
           contextMenuSurfaceClass,
-          "z-50 max-h-[--radix-context-menu-content-available-height] overflow-y-auto overflow-x-hidden animate-in fade-in-80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 origin-[--radix-context-menu-content-transform-origin]",
+          "z-50 max-h-[--radix-context-menu-content-available-height] overflow-y-auto overflow-x-hidden",
+          // A short enter from the pointer's corner, and none on the way
+          // out. A menu opened while switching from another is there at
+          // once, as neighbouring tooltips are.
+          !switched &&
+            "origin-[--radix-context-menu-content-transform-origin] animate-in fade-in-0 zoom-in-95 duration-[120ms] ease-out motion-reduce:animate-none",
           className,
         )}
         onPointerDownCapture={onPointerDownCapture}
         onPointerUpCapture={onPointerUpCapture}
         {...props}
+        // Non-modal, the menu would close whenever focus moved out of it,
+        // and the app moves focus on its own (a row, an editor). It closes
+        // as the system's do: a click outside, Escape, or a choice.
+        onFocusOutside={(event) => {
+          props.onFocusOutside?.(event);
+          event.preventDefault();
+        }}
       />
     </ContextMenuPrimitive.Portal>
   );
