@@ -4,7 +4,9 @@
  *
  * Covers the runtime halves of:
  *  - Bug #2: task item checkbox and text must sit on the same line
- *  - Bug #3: drag handle must be block-scoped (small, near the hovered block)
+ *  - Bug #3: drag handle must be block-scoped (small, near the hovered block),
+ *    in a gutter clear of list markers and change bars, level with the
+ *    block's first line, reachable, and scrolling with its block
  *  - Bug #4: inserted 3x3 table must render 9 visibly bordered cells
  */
 import { openWorkspace } from "../setup/test-helpers";
@@ -35,6 +37,9 @@ const FIXTURE = [
   "Trailing paragraph so the document does not end inside the table.",
   "",
   "[open other](other.md) and [site](https://example.com/page)",
+  "",
+  "1. numbered item",
+  "   - nested bullet",
   "",
 ].join("\n");
 
@@ -245,6 +250,101 @@ test.describe("drag handle (Bug #3)", () => {
     await expect
       .poll(async () => (await handle.boundingBox())?.y, { timeout: 3_000 })
       .toBeGreaterThan(boxOnFirst!.y + 5);
+  });
+
+  test("handle sits in the gutter, clear of markers, checkboxes and change bars", async ({
+    page,
+  }) => {
+    await openFixtureFile(page);
+    const handle = page.locator(".drag-handle");
+    const editorBox = (await page.locator(".ProseMirror").boundingBox())!;
+    // Change bars are drawn 14px left of the editor's box, 3px wide
+    // (widgets' change-gutter.ts); the handle starts right of them.
+    const barRight = editorBox.x - 14 + 1.5;
+
+    for (const block of [
+      page.locator(".ProseMirror ol > li").first(),
+      page.locator(".ProseMirror ol li li").first(),
+      page.locator('ul[data-type="taskList"] > li').first(),
+    ]) {
+      await block.hover();
+      await expect(handle).toBeVisible();
+      const box = (await handle.boundingBox())!;
+      // A list's marker sits in its left padding, at the list's own edge
+      // or right of it; a task's checkbox inside its item.
+      const list = (await block.locator("xpath=..").boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(list.x);
+      expect(box.x).toBeGreaterThan(barRight);
+    }
+  });
+
+  test("handle is level with the block's first line", async ({ page }) => {
+    await openFixtureFile(page);
+    const handle = page.locator(".drag-handle");
+    for (const block of [
+      page.locator(".ProseMirror h1"),
+      page.locator(".ProseMirror ol > li").first(),
+    ]) {
+      await block.hover();
+      await expect(handle).toBeVisible();
+      const lineMid = await block.evaluate((el) => {
+        const text = document
+          .createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          .nextNode()!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const line = range.getClientRects()[0];
+        return line.top + line.height / 2;
+      });
+      await expect
+        .poll(async () => {
+          const box = (await handle.boundingBox())!;
+          return Math.abs(box.y + box.height / 2 - lineMid);
+        })
+        .toBeLessThan(2);
+    }
+  });
+
+  test("the pointer reaches the handle from anywhere on a tall block", async ({
+    page,
+  }) => {
+    await openFixtureFile(page);
+    const heading = page.locator(".ProseMirror h1");
+    const handle = page.locator(".drag-handle");
+    const box = (await heading.boundingBox())!;
+    // Low on the heading, below the handle's own row.
+    const y = box.y + box.height - 4;
+    await page.mouse.move(box.x + 40, y);
+    await expect(handle).toBeVisible();
+    const onHeading = (await handle.boundingBox())!;
+
+    await page.mouse.move(onHeading.x + onHeading.width / 2, y, { steps: 10 });
+    await expect(handle).toBeVisible();
+    expect((await handle.boundingBox())!.y).toBeCloseTo(onHeading.y, 0);
+  });
+
+  test("handle scrolls with its block", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await openFixtureFile(page);
+    const paragraph = page.locator(".ProseMirror p", {
+      hasText: "Second paragraph",
+    });
+    const handle = page.locator(".drag-handle");
+    await paragraph.hover();
+    await expect(handle).toBeVisible();
+    const before = (await handle.boundingBox())!.y;
+
+    const scrolled = await page
+      .locator(".tiptap-editor-wrapper")
+      .evaluate((el) => {
+        const top = el.scrollTop;
+        el.scrollTop = top + 80;
+        return el.scrollTop - top;
+      });
+    expect(scrolled).toBeGreaterThan(0);
+    await expect
+      .poll(async () => (await handle.boundingBox())!.y)
+      .toBeCloseTo(before - scrolled, 0);
   });
 });
 

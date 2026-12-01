@@ -55,11 +55,28 @@
   min-height: 100%;
   display: flex;
   flex-direction: column;
+  /* The drag handle's layer is placed against this box. Positioned, it is
+     inside the scroller, so a handle scrolls with its block instead of
+     staying put on screen. */
+  position: relative;
+  /* The left gutter holds, from the text outwards: the drag handle's
+     column (inside the editor's box, below), then the prompt change bars,
+     drawn 14px left of that box, 3px wide (widgets' change-gutter.ts). */
+  --change-bars: 16px;
+  --drag-handle-size: 1.75rem;
+  --drag-handle-gutter: calc(var(--drag-handle-size) + 4px);
+  padding-inline: calc(var(--change-bars) + var(--drag-handle-gutter));
 }
 
 .tiptap-editor-wrapper .ProseMirror {
   flex: 1 1 auto;
   min-height: 100%;
+  /* The handle's column is part of the editor's box, the text unmoved: a
+     pointer crossing it is still over the editor, and the plugin reads it
+     as the block on that row. So the way from any block (a tall heading
+     too) to its handle and back never loses the handle. */
+  margin-inline-start: calc(-1 * var(--drag-handle-gutter));
+  padding-inline-start: var(--drag-handle-gutter);
 }
 
 /* WebKit doesn't paint an outside ::marker for a list item whose content
@@ -222,16 +239,17 @@ ul[data-type="taskList"] > li > div p {
   cursor: col-resize;
 }
 
-/* Drag handle — the plugin positions a portal at left-start of each
-   hovered block. The handle must sit at or inside the block edge; any
-   negative margin pushes it outside the block's hover zone and the
-   plugin hides it before the cursor reaches it. */
+/* Drag handle — the plugin sets its top to the hovered block's; its left
+   is pinned here to the gutter's handle column, whatever the block's
+   depth, so it never covers a bullet, number, checkbox or change bar.
+   (The plugin's layer sits at the top-left of .prose.) */
 .drag-handle {
+  left: var(--change-bars) !important;
+  width: var(--drag-handle-size);
+  height: var(--drag-handle-size);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-left: 0;
-  padding: 0.375rem;
   border-radius: 0.25rem;
   cursor: grab;
   color: hsl(var(--muted-foreground) / 0.4);
