@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createContextMenuPolicy } from "./context-menu";
 
 let stop: (() => void) | null = null;
 
 afterEach(() => {
+  vi.restoreAllMocks();
   stop?.();
   stop = null;
   window.getSelection()?.removeAllRanges();
@@ -61,6 +62,30 @@ describe("the right-click policy", () => {
     range.selectNodeContents(shadow.querySelector("#line")!);
     window.getSelection()!.addRange(range);
     expect(rightClick(shadow.querySelector("#line")!, composed)).toBe(true);
+    // Where the browser says where the selection is, the rest is chrome.
+    expect(rightClick(shadow.querySelector("#gutter")!, composed)).toBe(false);
+  });
+
+  it("takes WebKit's collapsed-at-the-host shadow selection as covering the host", () => {
+    const body = page(`<div id="host"></div><p id="outside">Other</p>`);
+    const host = body.querySelector("#host")!;
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<span id="line">const a = 1;</span>`;
+    // What WebKit reports with lines selected inside the shadow root.
+    const collapsedAtHost = document.createRange();
+    collapsedAtHost.setStart(host, 0);
+    vi.spyOn(document, "getSelection").mockReturnValue({
+      anchorNode: host,
+      isCollapsed: true,
+      rangeCount: 1,
+      getRangeAt: () => collapsedAtHost,
+      toString: () => "const a = 1;",
+      removeAllRanges: () => {},
+    } as unknown as Selection);
+    expect(rightClick(shadow.querySelector("#line")!, { composed: true })).toBe(
+      true,
+    );
+    expect(rightClick(body.querySelector("#outside")!)).toBe(false);
   });
 
   it("keeps it on selected text, not on text outside the selection", () => {

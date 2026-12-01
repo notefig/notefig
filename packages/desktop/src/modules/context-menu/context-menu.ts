@@ -28,25 +28,23 @@ function isTextContext(event: MouseEvent): boolean {
   ) {
     return true;
   }
-  return isOnSelection(clicked, event.target);
+  return isOnSelection(clicked);
 }
 
-/** Whether there is selected text under `clicked` (whose light-DOM
- *  stand-in is `target`). WebKit collapses a selection inside a shadow
- *  root to its host and reports it collapsed while text is selected, so
- *  the text is the signal, and the host stands for the lines in it. */
-function isOnSelection(clicked: Node, target: EventTarget | null): boolean {
+/** Whether there is selected text under `clicked`. */
+function isOnSelection(clicked: Node): boolean {
   const selection = clicked.ownerDocument?.getSelection();
-  if (!selection?.anchorNode || !selection.toString().trim()) return false;
-  const anchorHost = lightDomStandIn(selection.anchorNode);
-  const inShadow = anchorHost !== selection.anchorNode;
-  if (inShadow && target instanceof Node && anchorHost.contains(target)) {
-    return true;
-  }
+  const anchor = selection?.anchorNode;
+  if (!selection || !anchor || !selection.toString().trim()) return false;
   for (let i = 0; i < selection.rangeCount; i += 1) {
     if (selection.getRangeAt(i).intersectsNode(clicked)) return true;
   }
-  return false;
+  // WebKit hides where a selection inside a shadow root is: it reads
+  // collapsed, at the host, while text is selected. Then the host is all
+  // there is to go on, and a click inside it counts.
+  if (!selection.isCollapsed) return false;
+  const host = lightDomStandIn(clicked);
+  return host !== clicked && (host === anchor || anchor.contains(host));
 }
 
 /** `node`, or the host of the outermost shadow root it is in. */
