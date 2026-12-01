@@ -76,6 +76,31 @@ describe("a right-click menu's entrance", () => {
     expect(animates(rightClick("b"))).toBe(false);
   });
 
+  it("switches straight to another row's menu while one is open", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    renderMenus();
+    rightClick("a");
+    // The open menu starts listening for outside presses a tick after it
+    // opens, so the click that opened it doesn't close it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    // A right-click elsewhere: the press closes the open menu on its way
+    // down, the contextmenu opens the next, in one gesture.
+    act(() => {
+      document.querySelector('[data-row="b"]')!.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 2,
+          pointerType: "mouse",
+        }),
+      );
+    });
+    const second = rightClick("b");
+    expect(document.querySelector('[data-menu="a"]')).toBeNull();
+    expect(document.querySelectorAll("[data-menu]")).toHaveLength(1);
+    expect(animates(second)).toBe(false);
+  });
+
   it("animates again once the last menu has been closed a while", () => {
     vi.useFakeTimers({ toFake: ["performance"] });
     renderMenus();

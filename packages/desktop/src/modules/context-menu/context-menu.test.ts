@@ -42,6 +42,27 @@ describe("the right-click policy", () => {
     expect(rightClick(body.querySelector("#para")!)).toBe(true);
   });
 
+  it("opens nothing on a non-editable island in the editor (a prompt card's buttons)", () => {
+    const body = page(
+      `<div contenteditable="true"><p>Text</p><div contenteditable="false"><span id="card">Run</span></div></div>`,
+    );
+    expect(rightClick(body.querySelector("#card")!)).toBe(false);
+  });
+
+  it("sees through a shadow root to the field or the selected text in it", () => {
+    const body = page(`<div id="host"></div>`);
+    const shadow = body.querySelector("#host")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<input id="rename" /><span id="line">const a = 1;</span><span id="gutter">12</span>`;
+    const composed = { composed: true };
+    expect(rightClick(shadow.querySelector("#rename")!, composed)).toBe(true);
+    expect(rightClick(shadow.querySelector("#line")!, composed)).toBe(false);
+
+    const range = document.createRange();
+    range.selectNodeContents(shadow.querySelector("#line")!);
+    window.getSelection()!.addRange(range);
+    expect(rightClick(shadow.querySelector("#line")!, composed)).toBe(true);
+  });
+
   it("keeps it on selected text, not on text outside the selection", () => {
     const body = page(`<p id="picked">Picked words</p><p id="other">Other</p>`);
     const range = document.createRange();
