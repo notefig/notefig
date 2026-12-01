@@ -50,6 +50,7 @@ import { kvModule } from "@/modules/kv";
 import { projectSettingsModule } from "@/modules/project-settings";
 import { lastToolModule, sidebarViewModule } from "@/modules/sidebar-view";
 import { pinchZoomModule } from "@/modules/pinch-zoom";
+import { contextMenuModule } from "@/modules/context-menu";
 import { workspaceKey } from "@/utils/path";
 
 /** What every root that renders a workspace needs running. */
@@ -120,6 +121,9 @@ export function desktopModules(): AnyModule[] {
     dictationModule,
     // A pinch steps the window's zoom, gently.
     pinchZoomModule,
+    // A right-click opens the system's menu on text, a thing's own menu on
+    // a thing, and nothing elsewhere.
+    contextMenuModule,
   ];
 }
 
