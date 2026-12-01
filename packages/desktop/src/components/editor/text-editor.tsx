@@ -1,7 +1,5 @@
 import { EditorContent } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/core";
-import { DragHandle } from "@tiptap/extension-drag-handle-react";
-import { GripVertical } from "lucide-react";
 import type { FileEntry } from "../../utils/fs";
 import { getOrCreateEditor } from "@/components/editor/editor-store";
 import { isMarkdownInstance } from "@/modules/editors";
@@ -11,7 +9,8 @@ import { useEditorViewportMemory } from "./use-editor-viewport-memory";
 import { useLinkPrompt } from "./use-link-prompt";
 import { usePromptWidgetNavigation } from "./use-prompt-widget-navigation";
 import { TiptapToolbar } from "./tiptap-toolbar";
-import { PromptMentionMenu, PROMPT_DRAFT_NODE_NAME } from "@notefig/widgets";
+import { EditorDragHandle } from "./editor-drag-handle";
+import { PromptMentionMenu } from "@notefig/widgets";
 import { LinkBubbleMenu } from "./tiptap-link-menu";
 import { followLinkAndReport } from "./follow-link";
 import { TableMenu } from "./tiptap-table-menu";
@@ -160,29 +159,7 @@ export function TextEditor({
           scrollRef.current = element;
         }}
       >
-        {/* Dragging a widget's draft is inert by construction — the
-            schema admits `promptDraft` only inside its own widget, so a
-            drop has nowhere valid to land — but the grip still showing up
-            over composer text reads as a bug even though it is harmless.
-            Excluded via a rule rather than a React-level check: the nested
-            system already re-evaluates candidates on every hovered node,
-            so this costs nothing extra and needs no state of its own. The
-            widget itself is untouched — its outer aiPrompt node stays a
-            valid (if pointless) drag target. */}
-        <DragHandle
-          editor={editor}
-          nested={{
-            rules: [
-              {
-                id: "excludePromptDraft",
-                evaluate: ({ node }) =>
-                  node.type.name === PROMPT_DRAFT_NODE_NAME ? 1000 : 0,
-              },
-            ],
-          }}
-        >
-          <GripVertical className="w-4 h-4 text-muted-foreground/40 hover:text-muted-foreground" />
-        </DragHandle>
+        <EditorDragHandle editor={editor} />
         <LinkBubbleMenu
           editor={editor}
           onEdit={handleLinkToggle}
@@ -193,7 +170,7 @@ export function TextEditor({
         <PromptMentionMenu documentPath={file.path} workspacePath={basePath} />
         <EditorContent
           editor={editor}
-          className="prose prose-sm dark:prose-invert max-w-2xl mx-auto p-4 outline-none"
+          className="prose prose-sm dark:prose-invert max-w-2xl mx-auto py-4 outline-none"
         />
       </div>
     </div>
