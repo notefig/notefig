@@ -41,6 +41,10 @@ const FIXTURE = [
   "1. numbered item",
   "   - nested bullet",
   "",
+  "- bullet item",
+  "",
+  "  # Heading inside the item",
+  "",
 ].join("\n");
 
 const OTHER_FIXTURE = [
@@ -52,9 +56,8 @@ const OTHER_FIXTURE = [
 
 async function seedWorkspace(page: Page) {
   await page.addInitScript(() => {
-    (
-      window as unknown as Record<string, unknown>
-    ).__NOTEFIG_FORCE_INDEXEDDB__ = true;
+    (window as unknown as Record<string, unknown>).__NOTEFIG_FORCE_INDEXEDDB__ =
+      true;
   });
 
   // Must be on the app origin before touching IndexedDB.
@@ -106,7 +109,7 @@ async function openFixtureFile(page: Page) {
   await page.getByRole("treeitem", { name: FILE_NAME }).click();
   await expect(page.locator(".ProseMirror")).toBeVisible({ timeout: 15_000 });
   await expect(
-    page.locator(".ProseMirror h1", { hasText: "E2E Fixture" }),
+    page.locator(".ProseMirror > h1", { hasText: "E2E Fixture" }),
   ).toBeVisible();
   // the mount flow requests editor focus on the next frame; interacting
   // before it lands gets the caret yanked to document start mid-input
@@ -305,7 +308,7 @@ test.describe("drag handle (Bug #3)", () => {
     await openFixtureFile(page);
     const handle = page.locator(".drag-handle");
     for (const block of [
-      page.locator(".ProseMirror h1"),
+      page.locator(".ProseMirror > h1"),
       page.locator(".ProseMirror ol > li").first(),
     ]) {
       await block.hover();
@@ -332,7 +335,7 @@ test.describe("drag handle (Bug #3)", () => {
     page,
   }) => {
     await openFixtureFile(page);
-    const heading = page.locator(".ProseMirror h1");
+    const heading = page.locator(".ProseMirror > h1");
     const handle = page.locator(".drag-handle");
     const box = (await heading.boundingBox())!;
     // Low on the heading, below the handle's own row.
@@ -344,6 +347,36 @@ test.describe("drag handle (Bug #3)", () => {
     await page.mouse.move(onHeading.x + onHeading.width / 2, y, { steps: 10 });
     await expect(handle).toBeVisible();
     expect((await handle.boundingBox())!.y).toBeCloseTo(onHeading.y, 0);
+  });
+
+  test("a list item's second block keeps its handle on the way to it", async ({
+    page,
+  }) => {
+    await openFixtureFile(page);
+    const heading = page.locator(".ProseMirror li h1");
+    const item = page.locator(".ProseMirror li", { has: page.locator("h1") });
+    const handle = page.locator(".drag-handle");
+    await heading.scrollIntoViewIfNeeded();
+    const box = (await heading.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + 40, y);
+    await expect(handle).toBeVisible();
+    const onHeading = (await handle.boundingBox())!;
+
+    // Across the list's indent: the item's own first line is a row up.
+    await page.mouse.move(onHeading.x + onHeading.width / 2, y, { steps: 10 });
+    expect((await handle.boundingBox())!.y).toBeCloseTo(onHeading.y, 0);
+
+    // Up the gutter to the item's first line, the handle follows.
+    const first = (await item.locator("p").first().boundingBox())!;
+    await page.mouse.move(
+      onHeading.x + onHeading.width / 2,
+      first.y + first.height / 2,
+      { steps: 10 },
+    );
+    await expect
+      .poll(async () => (await handle.boundingBox())!.y)
+      .toBeLessThan(onHeading.y - 10);
   });
 
   test("handle scrolls with its block", async ({ page }) => {
@@ -495,7 +528,7 @@ test.describe("task item input rule (Bug #7 UX path)", () => {
       page.locator(".ProseMirror p", { hasText: "Second paragraph" }),
     ).toContainText("XYZ");
     await expect(
-      page.locator(".ProseMirror h1", { hasText: "E2E Fixture" }),
+      page.locator(".ProseMirror > h1", { hasText: "E2E Fixture" }),
     ).not.toContainText("XYZ");
   });
 });
@@ -517,7 +550,7 @@ test.describe("link bubble menu", () => {
 
     // The target file renders — opened and selected as a tab.
     await expect(
-      page.locator(".ProseMirror h1", { hasText: "Other Doc" }),
+      page.locator(".ProseMirror > h1", { hasText: "Other Doc" }),
     ).toBeVisible({ timeout: 10_000 });
     // The original file's tab is still around (opened as a NEW tab).
     await expect(page.getByText(FILE_NAME).first()).toBeVisible();
