@@ -74,9 +74,11 @@
   /* The handle's column is part of the editor's box, the text unmoved: a
      pointer crossing it is still over the editor, and the plugin reads it
      as the block on that row. So the way from any block (a tall heading
-     too) to its handle and back never loses the handle. */
-  margin-inline-start: calc(-1 * var(--drag-handle-gutter));
-  padding-inline-start: var(--drag-handle-gutter);
+     too) to its handle and back never loses the handle. Physical left,
+     not inline-start: the handle and the change bars are on the left in
+     an RTL shell too, and the column has to stay under them. */
+  margin-left: calc(-1 * var(--drag-handle-gutter));
+  padding-left: var(--drag-handle-gutter);
 }
 
 /* WebKit doesn't paint an outside ::marker for a list item whose content

@@ -278,6 +278,29 @@ test.describe("drag handle (Bug #3)", () => {
     }
   });
 
+  test("in an RTL shell the gutter stays under the handle and bars", async ({
+    page,
+  }) => {
+    await openFixtureFile(page);
+    await page
+      .locator(".tiptap-editor-wrapper")
+      .evaluate((el) => el.setAttribute("dir", "rtl"));
+    const paragraph = page.locator(".ProseMirror p", {
+      hasText: "First paragraph",
+    });
+    const handle = page.locator(".drag-handle");
+    await paragraph.hover();
+    await expect(handle).toBeVisible();
+    const box = (await handle.boundingBox())!;
+    const editorBox = (await page.locator(".ProseMirror").boundingBox())!;
+    // Inside the editor's box (so reaching it keeps the block), on its
+    // left, where the change bars are drawn just outside it.
+    expect(box.x).toBeGreaterThanOrEqual(editorBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(
+      (await paragraph.boundingBox())!.x,
+    );
+  });
+
   test("handle is level with the block's first line", async ({ page }) => {
     await openFixtureFile(page);
     const handle = page.locator(".drag-handle");
