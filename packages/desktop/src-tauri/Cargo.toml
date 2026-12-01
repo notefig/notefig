@@ -9,7 +9,7 @@ members = ["test-shim"]
 
 [package]
 name = "notefig"
-version = "0.0.162"
+version = "0.0.163"
 description = "Notefig desktop app backend"
 authors = ["Parsa"]
 edition = "2021"
