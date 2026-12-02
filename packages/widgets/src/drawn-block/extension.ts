@@ -288,13 +288,17 @@ export function drawnCodeBlocks(kinds: readonly DrawnBlockKind[]): Plugin<DrawnB
     marked = marking;
   };
 
+  /** The card of the block selected, if a drawn block is. */
+  const selectedCard = (view: EditorView) => {
+    const { selection } = view.state;
+    const block = selection instanceof NodeSelection ? drawnFrom(view.state, selection.from) : null;
+    return block && cardOf(view, block);
+  };
+
   /** A control's chord on the selected block runs its card's control —
    *  consumed either way, so ⌥ never types a character over the block. */
   const runControl = (view: EditorView, chord: ControlChord) => {
-    const { selection } = view.state;
-    if (!(selection instanceof NodeSelection)) return false;
-    const block = drawnFrom(view.state, selection.from);
-    const card = block && cardOf(view, block);
+    const card = selectedCard(view);
     if (!card) return false;
     runBlockControl(card, chord);
     return true;
@@ -429,6 +433,13 @@ export function drawnCodeBlocks(kinds: readonly DrawnBlockKind[]): Plugin<DrawnB
     props: {
       attributes,
       decorations: (state) => key.getState(state)?.decorations,
+      // A selected block is scrolled to by its card: its source, the node
+      // the editor would scroll to, is hidden, with no place on the page.
+      handleScrollToSelection: (view) => {
+        const card = selectedCard(view);
+        card?.scrollIntoView({ block: "nearest" });
+        return card !== null;
+      },
       handleKeyDown: (view, event) => {
         const control = controlChordOf(event);
         if (control !== null) return runControl(view, control);
