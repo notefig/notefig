@@ -11,11 +11,11 @@
  * keycap: a `Kbd` with its chord (⌥3) before its content, shown while the
  * keys are on its block and ⌥ is held, or as they flash (./controls.ts).
  */
-import { forwardRef } from "react";
+import { forwardRef, useLayoutEffect, useRef } from "react";
 import { Button, type ButtonProps } from "@notefig/ui/button";
 import { Kbd } from "@notefig/ui/kbd";
 import { cn } from "@notefig/ui/utils";
-import { CONTROL_ATTRIBUTE } from "./controls";
+import { CONTROL_ATTRIBUTE, relabelControls } from "./controls";
 
 const SHAPES = {
   icon: "h-5 min-w-5 p-0",
@@ -26,10 +26,20 @@ const SHAPES = {
 /** A control's keycap, first in it. Its chord is written on it as it shows
  *  (./controls.ts) and drawn by ./controls.css, so it adds no text to the
  *  control's own; folded away until then, its width, padding and the gap
- *  after it are ./controls.css's to open and close. */
+ *  after it are ./controls.css's to open and close. Coming and going, it
+ *  renumbers its block's keycaps, so one that shows up with ⌥ held has its
+ *  chord too. */
 export function ControlKey() {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const scope = ref.current && relabelControls(ref.current);
+    return () => {
+      if (scope) relabelControls(scope);
+    };
+  }, []);
   return (
     <Kbd
+      ref={ref}
       aria-hidden
       data-control-key=""
       className="h-3 min-w-0 gap-0 rounded-[3px] px-0 text-[0.5rem] leading-none"

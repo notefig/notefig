@@ -179,7 +179,7 @@ function FileLabel({
       <ControlButton
         title={name}
         shape="label"
-        className="min-w-0"
+        className="min-w-0 shrink"
         onClick={(event) => open(openIntentOf(event))}
       >
         {icon}

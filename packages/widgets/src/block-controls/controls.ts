@@ -98,16 +98,40 @@ export function runBlockControl(scope: Element, { family, index }: ControlChord)
  *  order, for ./controls.css to open it. Folded, a keycap's chord
  *  overflows it: that is its width. */
 function labelControls(scope: Element): void {
-  let place = 0;
-  for (const family of familyNames) {
-    blockControls(scope, family).forEach((control, index) => {
+  // Every chord written first, then every width read, then written: one
+  // layout for the block, not one per keycap.
+  const keys = familyNames.flatMap((family) =>
+    blockControls(scope, family).flatMap((control, index) => {
       const key = control.querySelector<HTMLElement>(`:scope > [${CONTROL_KEY}]`);
-      if (!key) return;
+      if (!key) return [];
       key.setAttribute(CONTROL_KEY, index < CHORDS ? formatForDisplay(FAMILIES[family](index)) : "");
-      key.style.setProperty("--control-key-width", `${key.scrollWidth + 1}px`);
-      key.style.setProperty("--control-index", String(place++));
+      return [key];
+    }),
+  );
+  const widths = keys.map((key) => key.scrollWidth);
+  keys.forEach((key, place) => {
+    key.style.setProperty("--control-key-width", `${widths[place] + 1}px`);
+    key.style.setProperty("--control-index", String(place));
+  });
+}
+
+let relabelling: Set<Element> | null = null;
+
+/** A control came or went in `element`'s block: its keycaps are renumbered
+ *  in the next frame, once for every change in this one. Returns the
+ *  block's scope. */
+export function relabelControls(element: Element): Element | null {
+  const scope = element.closest(`[${CONTROL_SCOPE}]`);
+  if (!scope) return null;
+  if (!relabelling) {
+    const scopes = (relabelling = new Set());
+    requestAnimationFrame(() => {
+      relabelling = null;
+      for (const each of scopes) if (each.isConnected) labelControls(each);
     });
   }
+  relabelling.add(scope);
+  return scope;
 }
 
 /** The scope of an element the keys are on: itself, or the one just in it. */
