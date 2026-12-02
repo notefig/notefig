@@ -26,6 +26,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Mappable } from "@tiptap/pm/transform";
 import { eachCodeBlock, touchesCode } from "../code-blocks";
+import { findScroller } from "../minimap/rail-view";
 import { controlChordOf, runBlockControl, setControlKeys, type ControlChord } from "../block-controls/controls";
 import "./extension.css";
 
@@ -162,6 +163,22 @@ export function editDrawnBlock(view: EditorView, pos: number): void {
   const { state } = view;
   view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos + 1)).setMeta(key, { editing: pos }));
   view.focus();
+}
+
+/** How far into the scroller, from either edge, a card sits well in view. */
+const SETTLED = 0.2;
+
+/** Brings a card into view: left where it is when it sits well in view,
+ *  centred when it is off screen or near an edge — or, too tall for that,
+ *  its top brought in. */
+function scrollToCard(card: HTMLElement): void {
+  const scroller = findScroller(card).getBoundingClientRect();
+  const { top, bottom, height } = card.getBoundingClientRect();
+  const margin = scroller.height * SETTLED;
+  const tall = height > scroller.height - 2 * margin;
+  const settled =
+    top >= scroller.top + margin && (tall ? top <= scroller.bottom - margin : bottom <= scroller.bottom - margin);
+  if (!settled) card.scrollIntoView({ block: tall ? "start" : "center" });
 }
 
 /** The editor's drawn code blocks, of each of `kinds`; a block is the first
@@ -437,7 +454,7 @@ export function drawnCodeBlocks(kinds: readonly DrawnBlockKind[]): Plugin<DrawnB
       // the editor would scroll to, is hidden, with no place on the page.
       handleScrollToSelection: (view) => {
         const card = selectedCard(view);
-        card?.scrollIntoView({ block: "nearest" });
+        if (card) scrollToCard(card);
         return card !== null;
       },
       handleKeyDown: (view, event) => {
