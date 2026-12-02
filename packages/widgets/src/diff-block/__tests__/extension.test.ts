@@ -9,6 +9,7 @@ import { diffBlocks } from "../extension";
 import { DiffCodeBlock } from "../schema";
 import type { DiffBlockElement } from "../element";
 import { captureSelectionReference } from "../../prompt/doc-helpers";
+import { CONTROL_KEYS } from "../../block-controls/controls";
 
 let editor: Editor | null = null;
 afterEach(() => {
@@ -62,7 +63,17 @@ function press(key: string) {
 }
 
 const selected = () => diffs()[0].hasAttribute("data-selected");
-const keysOn = () => (diffs()[0] as DiffBlockElement).keys;
+const keysOn = () => diffs()[0].hasAttribute(CONTROL_KEYS);
+
+/** A control's chord: the digit with the left ⌥ held. */
+function pressControl(digit: number) {
+  const alt = { key: "Alt", code: "AltLeft", altKey: true, bubbles: true };
+  document.dispatchEvent(new KeyboardEvent("keydown", alt));
+  editor!.view.dom.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "¡", code: `Digit${digit}`, altKey: true, bubbles: true, cancelable: true }),
+  );
+  document.dispatchEvent(new KeyboardEvent("keyup", { ...alt, altKey: false }));
+}
 const blockSelected = () => {
   const { selection } = editor!.state;
   return selection instanceof NodeSelection && selection.from === codeBlockAt();
@@ -112,12 +123,16 @@ describe("diff blocks", () => {
     expect(captureSelectionReference(editor!.state)?.text).toMatch(/^efore\n--- a\.ts[^]*\+const a = 2;$/);
   });
 
-  it("puts the keys on the block selected alone: a digit runs its control", async () => {
+  it("puts the keys on the block selected alone: a control's chord runs it", async () => {
     mount(`<p>Before</p>${DIFF}<p>After</p>`);
     await Promise.resolve(); // drawn
     select(codeBlockAt() + 1);
     expect(keysOn()).toBe(true);
+    await expect.poll(() => diffs()[0].querySelector("[data-diff-edit]")).not.toBeNull();
+    // A bare digit is no chord.
     press("1");
+    expect(diffs()).toHaveLength(1);
+    pressControl(1);
     expect(diffs()).toHaveLength(0);
     expect(hidden(pres()[0])).toBe(false);
 

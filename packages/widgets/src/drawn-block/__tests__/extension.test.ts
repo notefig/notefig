@@ -27,8 +27,6 @@ function kind(name: string, language: string, reads = true): DrawnBlockKind<stri
     draw: () => {
       const card = document.createElement("div") as unknown as DrawnBlockElement;
       card.setAttribute("data-card", name);
-      card.keys = false;
-      card.runControl = () => false;
       return card;
     },
   };

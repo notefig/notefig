@@ -52,7 +52,10 @@ test("a mermaid block is drawn as its diagram, selected as one, and edited when 
   await page.keyboard.press("End");
   await page.keyboard.press("ArrowDown");
   await expect(selected).toHaveCount(1);
-  await expect(card.locator("[data-mermaid-edit] kbd")).toHaveText("1");
+  const hint = () => card.locator("[data-mermaid-edit] [data-control-key]").evaluate((key) => key.getBoundingClientRect().width);
+  await page.keyboard.down("Alt");
+  await expect.poll(hint).toBeGreaterThan(0);
+  await page.keyboard.up("Alt");
 
   // Enter edits it; Escape draws the edit.
   await page.keyboard.press("Enter");

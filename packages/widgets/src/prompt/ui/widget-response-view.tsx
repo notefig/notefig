@@ -79,7 +79,7 @@ export function WidgetResponseView({
             text={summary}
             className="max-h-40 min-w-0 flex-1 overflow-y-auto text-xs leading-relaxed text-foreground"
           />
-          <CopyTextButton text={summary} className="p-0.5" iconClassName="size-3" />
+          <CopyTextButton text={summary} control iconClassName="" />
           {actions}
         </div>
         {children}
@@ -101,11 +101,7 @@ export function WidgetResponseView({
           onToggle={() => setExpanded((value) => !value)}
         />
         {body && (
-          <CopyTextButton
-            text={body}
-            className="p-0.5"
-            iconClassName="size-3"
-          />
+          <CopyTextButton text={body} control iconClassName="" />
         )}
         {actions}
       </div>
@@ -192,27 +188,24 @@ function SummaryLine({
   const { t } = useTranslation();
   const isIssue = kind === "issue";
   return (
-    <>
-      <button
-        type="button"
-        disabled={!expandable}
-        title={
-          expandable
-            ? expanded
-              ? t("promptBlobShowLess")
-              : t("promptBlobShowMore")
-            : undefined
-        }
-        className={cn(
-          "min-w-0 flex-1 truncate text-left text-xs",
-          isIssue ? "text-warning" : "text-muted-foreground",
-          expandable &&
-            "cursor-pointer transition-colors hover:text-foreground",
-        )}
-        onClick={onToggle}
-      >
-        {summary}
-      </button>
-    </>
+    <button
+      type="button"
+      disabled={!expandable}
+      title={
+        expandable
+          ? expanded
+            ? t("promptBlobShowLess")
+            : t("promptBlobShowMore")
+          : undefined
+      }
+      className={cn(
+        "min-w-0 flex-1 truncate text-left text-xs",
+        isIssue ? "text-warning" : "text-muted-foreground",
+        expandable && "cursor-pointer transition-colors hover:text-foreground",
+      )}
+      onClick={onToggle}
+    >
+      {summary}
+    </button>
   );
 }

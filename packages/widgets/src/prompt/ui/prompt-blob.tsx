@@ -60,6 +60,9 @@ import { SessionTag, type SessionMark } from "./session-button";
 import type { SessionStatus } from "./session-status";
 import { SessionPicker, useTargetHarnessId } from "./session-picker";
 import type { PromptWidget, PromptWidgetsApi } from "../widgets-service";
+import { ControlButton, ControlKey } from "../../block-controls/control-button";
+import { CONTROL_ATTRIBUTE, type ControlFamily } from "../../block-controls/controls";
+import { Kbd } from "@notefig/ui/kbd";
 import {
   capabilitiesOf,
   phaseOf,
@@ -1764,42 +1767,29 @@ function StatusRow({
           </div>
         )}
       </div>
-      <button
-        type="button"
+      <ControlButton
         title={t("promptBlobEdit")}
         aria-label={t("promptBlobEdit")}
         disabled={!onEdit}
-        className={cn(
-          "shrink-0 rounded p-1 text-muted-foreground transition-colors",
-          onEdit
-            ? "cursor-pointer hover:bg-accent hover:text-foreground"
-            : "invisible",
-        )}
+        className={onEdit ? undefined : "invisible"}
         onClick={onEdit}
       >
-        <Pencil className="size-3.5" />
-      </button>
-      <button
-        type="button"
+        <Pencil />
+      </ControlButton>
+      <ControlButton
         title={stopLabel}
         aria-label={stopLabel}
         disabled={!onStop}
-        className={cn(
-          "shrink-0 rounded p-1 text-muted-foreground transition-colors",
-          onStop
-            ? "cursor-pointer hover:bg-accent hover:text-foreground"
-            : "invisible",
-        )}
+        className={onStop ? undefined : "invisible"}
         onClick={onStop}
       >
-        <Square className="size-3.5 fill-current" />
-      </button>
+        <Square className="fill-current" />
+      </ControlButton>
       {/* Last, not among the actions: the session the row belongs to. */}
       <SessionTag
         session={session}
         status={sessionStatus}
         onOpenChat={onOpenChat}
-        className="h-[1.375rem] min-w-[1.375rem]"
       />
     </div>
   );
@@ -1840,14 +1830,17 @@ export function ReferenceChip({
         <TextQuote className="size-2.5 shrink-0" />
         <span className="min-w-0 truncate italic">{firstLine}</span>
         {remove && (
-          <button
-            type="button"
+          <ControlButton
+            title={t("promptBlobReferenceRemove")}
             aria-label={t("promptBlobReferenceRemove")}
-            className="shrink-0 cursor-pointer rounded-sm p-0.5 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/ref:opacity-100"
+            className={cn(
+              "h-3.5 min-w-3.5 rounded-sm [&_svg]:size-2.5",
+              "opacity-[var(--control-open,0)] focus-visible:opacity-100 group-hover/ref:opacity-100",
+            )}
             onClick={remove}
           >
-            <X className="size-2.5" />
-          </button>
+            <X />
+          </ControlButton>
         )}
       </div>
     </div>
@@ -1901,28 +1894,27 @@ function TouchedFileChips({
               label={t("openInNewTab")}
               onOpenInNewTab={() => onOpenFile(path, "new-tab")}
             >
-              <button
-                type="button"
-                className={cn(fileChipClass, fileChipIdleClass)}
+              <ControlButton
+                shape="tag"
+                title={path}
                 onClick={(event) => onOpenFile(path, openIntentOf(event))}
               >
-                <FileText className="size-3" />
+                <FileText />
                 {basename(path)}
-              </button>
+              </ControlButton>
             </OpenInNewTabContextMenu>
           );
         }
         const on = highlighting;
         const chip = (
-          <button
+          <ControlButton
+            shape="tag"
             key={path}
-            type="button"
+            title={action === "toggle" ? t("promptChangesHighlight") : path}
             aria-pressed={action === "toggle" ? on : undefined}
             className={cn(
-              fileChipClass,
-              on
-                ? "bg-(--prompt-change)/15 text-foreground hover:bg-(--prompt-change)/25"
-                : fileChipIdleClass,
+              on &&
+                "bg-(--prompt-change)/15 text-foreground hover:bg-(--prompt-change)/25",
             )}
             // The dot and the tint take the colour of this widget's gutter
             // bars — the chip and the marks it shows read as one thing.
@@ -1938,7 +1930,7 @@ function TouchedFileChips({
             {/* The dot says what the chip toggles to the eye; this says it
                 to a screen reader. aria-pressed carries on/off. */}
             <span className="sr-only">{t("promptChangesHighlight")}</span>
-          </button>
+          </ControlButton>
         );
         // The toggle is this widget's own document, already in front.
         if (action === "toggle") return chip;
@@ -1959,13 +1951,6 @@ function TouchedFileChips({
   );
 }
 
-/** The way into the bound session's transcript: a click opens its chat in
- *  place of the tab in front, Mod+click or the menu in a new tab — as a
- *  session row in the sidebar does. Without a session it is inert. */
-const fileChipClass =
-  "flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.6875rem] transition-colors";
-const fileChipIdleClass =
-  "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground";
 
 /** The chip's key to the gutter: a dot in the bars' colour, hollow while
  *  they are hidden, filled while they show. Sits in the icon's 12px box. */
@@ -2041,17 +2026,14 @@ export function DoneState({
             session={session}
             status={sessionStatus}
             onOpenChat={onOpenChat}
-            className="h-[1.125rem] min-w-[1.125rem]"
           />
-          <button
-            type="button"
+          <ControlButton
             title={t("promptBlobDismiss")}
             aria-label={t("promptBlobDismiss")}
-            className="shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             onClick={onDismiss}
           >
-            <X className="size-3" />
-          </button>
+            <X />
+          </ControlButton>
         </>
       }
     >
@@ -2098,41 +2080,34 @@ function ErrorState({
           {t("promptBlobFailed")}
           {message ? ` ${message}` : ""}
         </span>
-        <button
-          type="button"
+        <ControlButton
           title={t("promptBlobRetry")}
           aria-label={t("promptBlobRetry")}
-          className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           onClick={onRetry}
         >
-          <RotateCw className="size-3.5" />
-        </button>
-        <button
-          type="button"
+          <RotateCw />
+        </ControlButton>
+        <ControlButton
           title={t("promptBlobEdit")}
           aria-label={t("promptBlobEdit")}
-          className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           onClick={onEdit}
         >
-          <Pencil className="size-3.5" />
-        </button>
+          <Pencil />
+        </ControlButton>
         {session && (
           <SessionTag
             session={session}
             status={sessionStatus}
             onOpenChat={onOpenChat}
-            className="h-[1.375rem] min-w-[1.375rem]"
           />
         )}
-        <button
-          type="button"
+        <ControlButton
           title={t("promptBlobDismiss")}
           aria-label={t("promptBlobDismiss")}
-          className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           onClick={onDismiss}
         >
-          <X className="size-3.5" />
-        </button>
+          <X />
+        </ControlButton>
       </div>
     </div>
   );
@@ -2256,8 +2231,8 @@ function noPicks(turnId: string | null): ChoicePicks {
  *  choice's chip answers on click; a multiple choice's chip carries a
  *  checkbox, and once something is picked a small send arrow ends the row
  *  (Enter sends the picks too). While the keys are on the options (↑ from
- *  the field) the focused chip is ringed and each chip shows the digit
- *  that picks it. The field below still takes a typed answer or a note. */
+ *  the field) the focused chip is ringed and each chip leads with the
+ *  digit that picks it. The field below still takes a typed answer or a note. */
 function ChoiceOptions({
   choice,
   onPick,
@@ -2281,13 +2256,25 @@ function ChoiceOptions({
           choice.focused === index && "ring-1 ring-ring",
           picked && "border-foreground/30 bg-accent text-foreground",
         );
-        const digit = navigating && index < 9 && (
-          <kbd className="font-sans text-[0.625rem] text-muted-foreground">
-            {index + 1}
-          </kbd>
-        );
+        // While the options have the keys, the digit that picks it; else
+        // its chord's keycap, shown with ⌥ like the widget's buttons'.
+        const digit =
+          navigating && index < 9 ? (
+            <Kbd data-choice-key="" className="h-3 min-w-3 rounded-[3px] px-0.5 text-[0.5rem] leading-none">
+              {index + 1}
+            </Kbd>
+          ) : (
+            <ControlKey />
+          );
+        const control = { [CONTROL_ATTRIBUTE]: "choice" satisfies ControlFamily };
         return choice.multiple ? (
-          <label key={option} className={chip} data-choice-focused={choice.focused === index || undefined}>
+          <label
+            key={option}
+            className={chip}
+            {...control}
+            data-choice-focused={choice.focused === index || undefined}
+          >
+            {digit}
             <Checkbox
               className="size-3 rounded-[3px] [&_svg]:size-2.5"
               checked={picked}
@@ -2295,32 +2282,31 @@ function ChoiceOptions({
               data-choice-option={option}
             />
             {option}
-            {digit}
           </label>
         ) : (
           <button
             key={option}
             type="button"
             className={chip}
+            {...control}
             data-choice-option={option}
             data-choice-focused={choice.focused === index || undefined}
             onClick={() => onPick(option)}
           >
-            {option}
             {digit}
+            {option}
           </button>
         );
       })}
       {choice.multiple && choice.picked.length > 0 && (
-        <button
-          type="button"
-          aria-label={t("send")}
+        <ControlButton
           title={t("send")}
-          className="ml-auto cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          aria-label={t("send")}
+          className={"ml-auto"}
           onClick={onSend}
         >
-          <CornerDownLeft className="size-3.5" />
-        </button>
+          <CornerDownLeft />
+        </ControlButton>
       )}
     </div>
   );
@@ -2328,5 +2314,5 @@ function ChoiceOptions({
 
 const choiceChipClass = cn(
   choiceChipBaseClass,
-  "cursor-pointer transition-colors hover:bg-accent hover:text-foreground",
+  "[--control-gap:0.375rem] cursor-pointer transition-colors hover:bg-accent hover:text-foreground",
 );

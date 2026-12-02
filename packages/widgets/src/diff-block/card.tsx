@@ -22,6 +22,7 @@ import { FileDiff, type FileDiffMetadata } from "@pierre/diffs";
 import { cn } from "@notefig/ui/utils";
 import { OpenInNewTabContextMenu } from "@notefig/ui/open-in-new-tab-item";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
+import { ControlButton } from "../block-controls/control-button";
 import { diffStats } from "./patch";
 
 /** What a side needs besides its code: gutter, indicator, padding. */
@@ -62,19 +63,11 @@ export interface DiffFile {
   open?: (intent?: OpenIntent) => void;
 }
 
-/** What the card's header can do, numbered left to right as it shows
- *  them — opening its file where it is one, then editing the block where
- *  it can be edited. The keys and the header both number them from this. */
-export function diffControls(onEdit: (() => void) | undefined, file: DiffFile): (() => void)[] {
-  return [file.open, onEdit].filter((control): control is () => void => control !== undefined);
-}
-
 export function DiffCard({
   diff,
   file,
   icon,
   onEdit,
-  keys = false,
   collapsible = false,
   className,
 }: {
@@ -84,8 +77,6 @@ export function DiffCard({
   icon?: ReactNode;
   /** Shows the block's source, where it has one to edit. */
   onEdit?: () => void;
-  /** The keys are on the card: each control shows the digit that runs it. */
-  keys?: boolean;
   /** Starts closed, its header opening and closing it. */
   collapsible?: boolean;
   className?: string;
@@ -97,12 +88,6 @@ export function DiffCard({
   };
   const { added, removed } = diffStats(diff);
   const slash = file.label.lastIndexOf("/");
-  const controls = diffControls(onEdit, file);
-  /** The digit that runs a control, while the keys are on the card. */
-  const digit = (control: (() => void) | undefined) => {
-    const index = control ? controls.indexOf(control) : -1;
-    return keys && index >= 0 && index < 9 ? index + 1 : null;
-  };
   return (
     <div
       className={cn("not-prose w-full select-text overflow-hidden rounded-lg border border-border/60 bg-card/80 text-xs", className)}
@@ -110,23 +95,24 @@ export function DiffCard({
     >
       <div
         className={cn(
-          "flex h-6 items-center gap-1.5 pl-2.5 pr-1 text-[0.6875rem] text-muted-foreground",
+          "flex h-6 items-center gap-1.5 pl-1.5 pr-1 text-[0.6875rem] text-muted-foreground",
           open && "border-b border-border/60",
-          collapsible && "cursor-pointer pl-1",
+          collapsible && "cursor-pointer",
         )}
         onClick={collapsible ? toggleFrom : undefined}
       >
         {collapsible && <Toggle open={open} onToggle={() => setOpen(!open)} />}
-        {icon ?? <FileDiffIcon className="size-3 shrink-0" />}
-        {file.label && (
-          <FileLabel open={file.open} digit={digit(file.open)}>
-            <span>{file.label.slice(0, slash + 1)}</span>
-            <span className="font-medium text-foreground">{file.label.slice(slash + 1)}</span>
-          </FileLabel>
-        )}
+        <FileLabel open={file.label ? file.open : undefined} icon={icon ?? <FileDiffIcon className="size-3 shrink-0" />} name={file.label}>
+          {file.label && (
+            <>
+              <span>{file.label.slice(0, slash + 1)}</span>
+              <span className="font-medium text-foreground">{file.label.slice(slash + 1)}</span>
+            </>
+          )}
+        </FileLabel>
         {added > 0 && <span className="shrink-0 tabular-nums text-success">+{added}</span>}
         {removed > 0 && <span className="shrink-0 tabular-nums text-destructive">−{removed}</span>}
-        {onEdit && <EditButton onEdit={onEdit} digit={digit(onEdit)} />}
+        {onEdit && <EditButton onEdit={onEdit} />}
       </div>
       {open && <DiffBody diff={diff} />}
     </div>
@@ -136,71 +122,69 @@ export function DiffCard({
 /** Opens and closes a collapsible card. */
 function Toggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
+  const label = t(open ? "diffBlockHide" : "diffBlockShow");
   return (
-    <button
-      type="button"
+    <ControlButton
+      title={label}
       aria-expanded={open}
-      aria-label={t(open ? "diffBlockHide" : "diffBlockShow")}
+      aria-label={label}
       data-diff-toggle
-      className="flex shrink-0 cursor-pointer items-center rounded p-0.5 transition-colors hover:text-foreground"
       onClick={onToggle}
     >
-      <ChevronRight className={cn("size-3 transition-transform", open && "rotate-90")} />
-    </button>
+      <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
+    </ControlButton>
   );
 }
 
-function EditButton({ onEdit, digit }: { onEdit: () => void; digit: number | null }) {
+function EditButton({ onEdit }: { onEdit: () => void }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
+    <ControlButton
       title={t("diffBlockEdit")}
       aria-label={t("diffBlockEdit")}
-      aria-keyshortcuts={digit === null ? undefined : String(digit)}
       data-diff-edit
-      className="ml-auto flex shrink-0 cursor-pointer items-center gap-0.5 rounded p-0.5 text-muted-foreground/70 transition-colors hover:text-foreground"
+      className="ml-auto"
       onClick={onEdit}
     >
-      <Braces className="size-3" />
-      <Digit digit={digit} />
-    </button>
+      <Braces />
+    </ControlButton>
   );
 }
 
-/** A control's digit, inside its control, as the prompt widget's choices
- *  show theirs. */
-function Digit({ digit }: { digit: number | null }) {
-  if (digit === null) return null;
-  return (
-    <kbd className="shrink-0 font-sans text-[0.5625rem]" data-diff-key>
-      {digit}
-    </kbd>
-  );
-}
-
+/** The file's icon and name: the way to it, where it is a workspace file. */
 function FileLabel({
   open,
-  digit,
+  icon,
+  name,
   children,
 }: {
   open?: (intent?: OpenIntent) => void;
-  digit: number | null;
+  icon: ReactNode;
+  /** The file, as its tooltip names it. */
+  name: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const className = "min-w-0 truncate text-left";
-  if (!open) return <span className={className}>{children}</span>;
+  if (!open) {
+    return (
+      <>
+        {icon}
+        <span className={className}>{children}</span>
+      </>
+    );
+  }
   return (
     <OpenInNewTabContextMenu label={t("openInNewTab")} onOpenInNewTab={() => open("new-tab")}>
-      <button
-        type="button"
-        className="flex min-w-0 cursor-pointer items-center gap-1 hover:text-foreground"
+      <ControlButton
+        title={name}
+        shape="label"
+        className="min-w-0"
         onClick={(event) => open(openIntentOf(event))}
       >
-        <span className={cn(className, "hover:underline")}>{children}</span>
-        <Digit digit={digit} />
-      </button>
+        {icon}
+        <span className={className}>{children}</span>
+      </ControlButton>
     </OpenInNewTabContextMenu>
   );
 }

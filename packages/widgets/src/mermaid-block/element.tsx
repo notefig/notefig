@@ -7,32 +7,16 @@
  */
 import { createRoot, type Root } from "react-dom/client";
 import type { DrawnBlockElement } from "../drawn-block/extension";
-import { MermaidCard, mermaidControls } from "./card";
+import { CONTROL_SCOPE } from "../block-controls/controls";
+import { MermaidCard } from "./card";
 import { MERMAID_BLOCK_TAG, MERMAID_LANGUAGE } from "./syntax";
 
 class MermaidBlock extends HTMLElement implements DrawnBlockElement {
   onEdit?: () => void;
-  #keys = false;
   #drawn: { frame: HTMLElement; pre: HTMLElement; root: Root; source: string } | null = null;
 
-  get keys() {
-    return this.#keys;
-  }
-
-  set keys(keys: boolean) {
-    if (keys === this.#keys) return;
-    this.#keys = keys;
-    this.#render();
-  }
-
-  runControl(index: number): boolean {
-    if (!this.#drawn) return false;
-    const control = mermaidControls(this.onEdit)[index];
-    control?.();
-    return control !== undefined;
-  }
-
   connectedCallback() {
+    this.setAttribute(CONTROL_SCOPE, "");
     // Once its children are in: a parser may connect it before them.
     queueMicrotask(() => {
       if (this.isConnected) this.#draw();
@@ -56,7 +40,7 @@ class MermaidBlock extends HTMLElement implements DrawnBlockElement {
   #render() {
     if (!this.#drawn) return;
     const { root, source } = this.#drawn;
-    root.render(<MermaidCard source={source} onEdit={this.onEdit} keys={this.#keys} />);
+    root.render(<MermaidCard source={source} onEdit={this.onEdit} />);
   }
 
   disconnectedCallback() {

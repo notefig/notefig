@@ -14,6 +14,7 @@
  */
 import {
   detectPlatform,
+  isModifier,
   KeyStateTracker,
   MAC_MODIFIER_SYMBOLS,
   STANDARD_MODIFIER_LABELS,
@@ -88,6 +89,10 @@ const NO_SOUND_MS = 1500;
 const NO_SOUND_ERROR = "The microphone isn't sending any sound.";
 
 type Platform = ReturnType<typeof detectPlatform>;
+
+/** How long the hold key is held before dictation starts: a quicker chord
+ *  with it (⌥ and a digit) never opens the mic. */
+export const HOLD_START_MS = 100;
 
 /** The modifier each hold key is the right-hand one of. */
 const MODIFIER = { AltRight: "Alt", ControlRight: "Control" } as const;
@@ -446,13 +451,38 @@ export function createDictation(deps: DictationDeps): DictationApi {
     listen() {
       // Held is "the modifier is down, by its right-hand key". The tracker
       // also lets go of everything when the window loses focus.
+      //
+      // A hold starts dictating only once it has lasted HOLD_START_MS, and
+      // never once another key joins it: then it is a chord (the hold key
+      // with a digit runs a block's control), not someone talking. A chord
+      // after the start cancels what was heard so far.
       const tracker = KeyStateTracker.getInstance();
       let held = false;
+      let starting: ReturnType<typeof setTimeout> | null = null;
+      const stopStarting = () => {
+        if (starting) clearTimeout(starting);
+        starting = null;
+      };
       const holding = tracker.store.subscribe(() => {
-        const now = tracker.store.state.heldCodes[MODIFIER[holdKey]] === holdKey;
+        const { heldCodes, heldKeys } = tracker.store.state;
+        const now = heldCodes[MODIFIER[holdKey]] === holdKey;
+        if (now && heldKeys.some((key) => !isModifier(key))) {
+          stopStarting();
+          if (run) api.cancel();
+          return;
+        }
         if (now === held) return;
         held = now;
-        void (now ? api.press() : api.release());
+        if (now) {
+          starting = setTimeout(() => {
+            starting = null;
+            void api.press();
+          }, HOLD_START_MS);
+        } else if (starting) {
+          stopStarting();
+        } else {
+          void api.release();
+        }
       });
       // Escape isn't a hold. Captured, so it cancels the dictation before a
       // composer's own Escape (which would stop a running agent turn).
@@ -471,6 +501,7 @@ export function createDictation(deps: DictationDeps): DictationApi {
       document.addEventListener("visibilitychange", onHidden);
       return () => {
         holding.unsubscribe();
+        stopStarting();
         window.removeEventListener("keydown", onEscape, true);
         document.removeEventListener("visibilitychange", onHidden);
         api.cancel();

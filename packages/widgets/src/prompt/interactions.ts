@@ -15,6 +15,10 @@
  *    loud.
  * 4. Escape: what `escape` says (the composer key map and the face's
  *    global hotkey own it).
+ * 5. Controls: the keys are on a widget while it is selected, or the
+ *    selection is inside it (its draft): a chord runs one of its controls,
+ *    and now and then, as the keys come onto it, the keycaps flash up
+ *    (../block-controls).
  *
  * Plus paste: a pasted (or drag-copied) widget is always a fresh one —
  * never a second widget on another's session. A drag that moves a widget
@@ -35,6 +39,13 @@ import {
 import { Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { PROMPT_NODE_NAME } from "./node";
+import {
+  CONTROL_SCOPE,
+  controlChordOf,
+  controlKeysAttributes,
+  flashControls,
+  runBlockControl,
+} from "../block-controls/controls";
 import { indexedNodes } from "../node-index";
 import { capabilitiesOf, type WidgetCapabilities } from "./machine";
 import type { PromptWidgetsApi } from "./widgets-service";
@@ -112,25 +123,19 @@ function enterDraft(editor: Editor, blobId: string): boolean {
  * next key. A Backspace read against the stale caret misses "start of the
  * line below a widget" and falls through to the browser's own delete,
  * which merges the line into the widget's draft and parses back as a
- * second copy of the widget holding that line.
+ * second copy of the widget holding that line. A control's chord reads it
+ * too: which widget the keys are on.
  */
 export function syncSelectionFromDOM(editor: Editor): void {
-  const { view } = editor;
+  syncViewSelection(editor.view);
+}
+
+function syncViewSelection(view: EditorView): void {
   const { selection } = view.state;
   if (!(selection instanceof TextSelection) || !view.hasFocus()) return;
-  const root = view.root as Document;
-  const dom = root.getSelection?.() ?? document.getSelection();
-  const { anchorNode, focusNode } = dom ?? {};
-  if (!dom || !anchorNode || !focusNode) return;
-  if (!view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return;
-  let anchor: number;
-  let head: number;
-  try {
-    anchor = view.posAtDOM(anchorNode, dom.anchorOffset);
-    head = view.posAtDOM(focusNode, dom.focusOffset);
-  } catch {
-    return;
-  }
+  const caret = domCaret(view);
+  if (!caret) return;
+  const { anchor, head } = caret;
   if (anchor === selection.anchor && head === selection.head) return;
   const { doc } = view.state;
   const $anchor = doc.resolve(anchor);
@@ -139,6 +144,24 @@ export function syncSelectionFromDOM(editor: Editor): void {
   view.dispatch(
     view.state.tr.setSelection(TextSelection.between($anchor, $head)),
   );
+}
+
+/** The browser's caret in the editor, as document positions; null when it
+ *  is elsewhere or has none there. */
+function domCaret(view: EditorView): { anchor: number; head: number } | null {
+  const root = view.root as Document;
+  const dom = root.getSelection?.() ?? document.getSelection();
+  const { anchorNode, focusNode } = dom ?? {};
+  if (!dom || !anchorNode || !focusNode) return null;
+  if (!view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return null;
+  try {
+    return {
+      anchor: view.posAtDOM(anchorNode, dom.anchorOffset),
+      head: view.posAtDOM(focusNode, dom.focusOffset),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -487,20 +510,70 @@ function rangeCovers(state: EditorState, pos: number, node: PMNode): boolean {
   );
 }
 
+/** The widget the keys are on (rule 5): the one selected, or the one the
+ *  selection is all inside. */
+function widgetWithKeys(
+  state: EditorState,
+): { node: PMNode; pos: number } | null {
+  const selected = selectedWidget(state);
+  if (selected) return selected;
+  const { $from, to } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name !== PROMPT_NODE_NAME) continue;
+    const pos = $from.before(depth);
+    return to <= pos + node.nodeSize ? { node, pos } : null;
+  }
+  return null;
+}
+
+/** A control's chord on the widget the keys are on runs its control —
+ *  consumed either way, so ⌥ never types a character there instead. */
+function runWidgetControl(view: EditorView, event: KeyboardEvent): boolean {
+  // ⌥ going down: the selection caught up, so the keycaps show on the
+  // widget the caret really is in.
+  if (event.key === "Alt") {
+    syncViewSelection(view);
+    return false;
+  }
+  const chord = controlChordOf(event);
+  if (chord === null) return false;
+  syncViewSelection(view);
+  const widget = widgetWithKeys(view.state);
+  if (!widget) return false;
+  const scope = (view.nodeDOM(widget.pos) as HTMLElement | null)?.querySelector(
+    `[${CONTROL_SCOPE}]`,
+  );
+  if (scope) runBlockControl(scope, chord);
+  return true;
+}
+
 /** The selected look — one attribute on each selected widget's node
  *  view, whether the keyboard picked it or a text range covers it; the
- *  CSS (tiptap.css) and the face draw it. Either way the widget lies in
- *  the selection, so a caret (every keystroke) has nothing to draw and
- *  skips even the index lookup. */
+ *  CSS (tiptap.css) and the face draw it — and the keys' (rule 5), on the
+ *  widget they are on. Only a range is looked up in the index: a caret
+ *  (every keystroke) covers nothing. */
 function widgetDecorations(state: EditorState): DecorationSet {
   const selected = selectedWidget(state);
+  const keyed = widgetWithKeys(state);
   const { from, to } = state.selection;
-  if (from === to) return DecorationSet.empty;
-  const decorations = indexedNodes(state, PROMPT_NODE_NAME)
-    .filter(({ pos, node }) => selected?.pos === pos || rangeCovers(state, pos, node))
-    .map(({ pos, node }) =>
-      Decoration.node(pos, pos + node.nodeSize, { "data-widget-selected": "" }),
+  const covered =
+    from === to
+      ? []
+      : indexedNodes(state, PROMPT_NODE_NAME).filter(
+          ({ pos, node }) => selected?.pos === pos || rangeCovers(state, pos, node),
+        );
+  const decorations = covered.map(({ pos, node }) =>
+    Decoration.node(pos, pos + node.nodeSize, {
+      "data-widget-selected": "",
+      ...(keyed?.pos === pos ? controlKeysAttributes() : {}),
+    }),
+  );
+  if (keyed && !covered.some(({ pos }) => pos === keyed.pos)) {
+    decorations.push(
+      Decoration.node(keyed.pos, keyed.pos + keyed.node.nodeSize, controlKeysAttributes()),
     );
+  }
   return DecorationSet.create(state.doc, decorations);
 }
 
@@ -513,6 +586,24 @@ export function promptInteractionsPlugin(prompts: PromptWidgetsApi): Plugin {
   let dropCopies = false;
   return new Plugin<SelectionState>({
     key: interactionsKey,
+    // Rule 5: the keys coming onto a widget may flash its keycaps.
+    view: (view) => {
+      /** The widget the keys were on, by its id. */
+      let keyed: string | null = null;
+      const update = () => {
+        const widget = widgetWithKeys(view.state);
+        const id = (widget?.node.attrs.blobId as string | null | undefined) ?? null;
+        if (id === keyed) return;
+        keyed = id;
+        if (!widget) return;
+        const scope = (view.nodeDOM(widget.pos) as HTMLElement | null)?.querySelector(
+          `[${CONTROL_SCOPE}]`,
+        );
+        if (scope) flashControls(scope);
+      };
+      update();
+      return { update };
+    },
     state: {
       init: () => ({ selected: null }),
       apply(tr, value, _old, newState) {
@@ -540,6 +631,7 @@ export function promptInteractionsPlugin(prompts: PromptWidgetsApi): Plugin {
       handleTripleClickOn: (_view, _pos, node, _nodePos, _event, direct) =>
         direct && node.type.name === PROMPT_NODE_NAME,
       handleKeyDown: (view, event) =>
+        runWidgetControl(view, event) ||
         typeIntoSelectedWidget(view, event, prompts),
       handlePaste(view, event, slice) {
         return pasteIntoDraft(view, event, slice, prompts);

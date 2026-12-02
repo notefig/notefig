@@ -8,6 +8,7 @@
  * this file.
  */
 import { dictationHoldKey, holdKeyLabel } from "@notefig/dictation";
+import { CONTROL_CHORDS } from "@notefig/widgets/block-controls/controls";
 
 export type HotkeyGroup = "general" | "tabs" | "editing";
 
@@ -173,6 +174,21 @@ export const HOTKEY_CATALOG: HotkeyEntry[] = [
     id: "firstPromptWidget",
     binding: "Mod+Shift+ArrowUp",
     labelKey: "firstPromptWidget",
+    group: "editing",
+  },
+  // @notefig/widgets block-controls: a selected widget's or block's buttons
+  {
+    id: "runBlockControl",
+    binding: CONTROL_CHORDS.controls.first,
+    bindingEnd: CONTROL_CHORDS.controls.last,
+    labelKey: "runBlockControl",
+    group: "editing",
+  },
+  {
+    id: "pickWidgetChoice",
+    binding: CONTROL_CHORDS.choices.first,
+    bindingEnd: CONTROL_CHORDS.choices.last,
+    labelKey: "pickWidgetChoice",
     group: "editing",
   },
   {

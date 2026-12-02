@@ -142,7 +142,7 @@ test.describe("prompt widget choices", () => {
     await page.keyboard.press("ArrowUp");
     await expect(focusedOption(widget)).toContainText("Enterprise");
     // While the keys are on the options, each shows the digit that picks it.
-    await expect(widget.locator("kbd")).toHaveText(["1", "2"]);
+    await expect(widget.locator("[data-choice-key]")).toHaveText(["1", "2"]);
     await stop(page, headless);
 
     // ↑/↓ step like ←/→; only ←/→ wrap round.
@@ -279,5 +279,64 @@ test.describe("prompt widget choices", () => {
     await expect(page.locator('[data-type="ai-prompt"]').locator("visible=true")).toHaveCount(0);
     await expect(editor).toContainText("para one");
     expect((await collectionStats(page)).turns).toBe(1);
+  });
+
+  test("with the caret in its field, a chord runs the widget's controls", async ({ page }) => {
+    const { editor, widget } = await asked(page, "chords", "widget-single-choice.json");
+    const controls = widget.locator("[data-block-control]");
+    const hints = () =>
+      controls.evaluateAll((all) =>
+        all.map((control) => (control.querySelector("[data-control-key]")!.getBoundingClientRect().width > 0 ? "shown" : "none")),
+      );
+    const labels = await controls.evaluateAll((all) => all.map((control) => control.getAttribute("aria-label")));
+    const dismiss = labels.indexOf("Dismiss") + 1;
+    expect(dismiss).toBeGreaterThan(0);
+    const none = labels.map(() => "none");
+    // The caret is in the answer field: holding the left Alt shows each
+    // control's digit, and only then.
+    await draft(widget).click();
+    await expect.poll(hints).toEqual(none);
+    await page.keyboard.down("Alt");
+    await expect.poll(hints).not.toContain("none");
+    await page.keyboard.up("Alt");
+    // Out of the widget, holding it shows nothing.
+    await editor.locator("p", { hasText: "para two" }).click();
+    await page.keyboard.down("Alt");
+    await expect.poll(hints).toEqual(none);
+    await page.keyboard.up("Alt");
+    // Back in its field, the chord runs one: Dismiss.
+    await draft(widget).click();
+    await page.keyboard.down("Alt");
+    await expect.poll(hints).not.toContain("none");
+    await page.keyboard.press(`Digit${dismiss}`);
+    await page.keyboard.up("Alt");
+    await expect(page.locator('[data-type="ai-prompt"]').locator("visible=true")).toHaveCount(0);
+  });
+
+  test("with the caret in its field, ⌥⇧ and a digit picks an option", async ({ page }) => {
+    const { widget } = await asked(page, "choice-chords", "widget-single-choice.json");
+    await draft(widget).click();
+    await page.keyboard.down("Alt");
+    await expect(option(widget, "Enterprise").locator("[data-control-key]")).toHaveAttribute(
+      "data-control-key",
+      /Shift.*2|⇧.*2/,
+    );
+    await page.keyboard.press("Shift+Digit2");
+    await page.keyboard.up("Alt");
+    await answered(page, widget, "Enterprise");
+  });
+
+  test("going back into a widget flashes its keycaps, now and then", async ({ page }) => {
+    const { editor, widget } = await asked(page, "flash", "widget-single-choice.json");
+    const keycaps = widget.locator("[data-block-control] [data-control-key]");
+    await editor.locator("p", { hasText: "para two" }).click();
+    await draft(widget).click();
+    await expect(keycaps.first()).toBeVisible();
+    await expect(keycaps.first()).toBeHidden({ timeout: 3000 });
+    // Not every time.
+    await editor.locator("p", { hasText: "para two" }).click();
+    await draft(widget).click();
+    await page.waitForTimeout(300);
+    await expect(keycaps.first()).toBeHidden();
   });
 });

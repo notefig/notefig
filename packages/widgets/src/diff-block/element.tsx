@@ -13,7 +13,8 @@
 import type { ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { DiffCard, diffControls, type DiffFile } from "./card";
+import { DiffCard, type DiffFile } from "./card";
+import { CONTROL_SCOPE } from "../block-controls/controls";
 import type { DrawnBlockElement } from "../drawn-block/extension";
 import { parseDiffBlock } from "./patch";
 import { COLLAPSED_ATTRIBUTE, DIFF_BLOCK_TAG, DIFF_DATA_ATTRIBUTE } from "./syntax";
@@ -41,27 +42,10 @@ function elementClass(host: DiffBlockHost | null) {
   return class extends HTMLElement implements DiffBlockElement {
     onEdit?: () => void;
     diff?: FileDiffMetadata;
-    #keys = false;
     #drawn: { frame: HTMLElement; pre: HTMLElement; root: Root; diff: FileDiffMetadata; file: DiffFile } | null = null;
 
-    get keys() {
-      return this.#keys;
-    }
-
-    set keys(keys: boolean) {
-      if (keys === this.#keys) return;
-      this.#keys = keys;
-      this.#render();
-    }
-
-    runControl(index: number): boolean {
-      if (!this.#drawn) return false;
-      const control = diffControls(this.onEdit, this.#drawn.file)[index];
-      control?.();
-      return control !== undefined;
-    }
-
     connectedCallback() {
+      this.setAttribute(CONTROL_SCOPE, "");
       // Once its children are in: a parser may connect it before them.
       queueMicrotask(() => {
         if (this.isConnected) this.#draw();
@@ -96,7 +80,6 @@ function elementClass(host: DiffBlockHost | null) {
           file={file}
           icon={FileIcon && <FileIcon path={file.label} className="size-3 shrink-0" />}
           onEdit={this.onEdit}
-          keys={this.#keys}
           collapsible={this.hasAttribute(COLLAPSED_ATTRIBUTE)}
         />,
       );

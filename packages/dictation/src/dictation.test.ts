@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDictation,
   dictationHoldKey,
+  HOLD_START_MS,
   holdKeyLabel,
   joinPhrases,
   type DictationApi,
@@ -456,6 +457,33 @@ describe("dictation", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(events.at(-1)).toBe("cancel");
     key("keyup", "ControlRight");
+    stop();
+  });
+
+  it("is a chord, not dictation, once another key joins the hold", async () => {
+    vi.useFakeTimers();
+    const { target, events } = fakeTarget();
+    dictation.attach(target);
+    const stop = dictation.listen();
+    const key = (type: string, code: string, key: string) =>
+      document.dispatchEvent(new KeyboardEvent(type, { code, key, bubbles: true }));
+
+    // A quick chord: the hold never starts.
+    key("keydown", "ControlRight", "Control");
+    key("keydown", "Digit1", "1");
+    await vi.advanceTimersByTimeAsync(HOLD_START_MS * 2);
+    expect(dictation.state().status).toBe("idle");
+    key("keyup", "Digit1", "1");
+    key("keyup", "ControlRight", "Control");
+
+    // A held key starts once it has lasted; a chord then cancels it.
+    key("keydown", "ControlRight", "Control");
+    await vi.advanceTimersByTimeAsync(HOLD_START_MS);
+    await vi.waitFor(() => expect(dictation.state().status).toBe("listening"));
+    key("keydown", "Digit2", "2");
+    expect(events.at(-1)).toBe("cancel");
+    key("keyup", "Digit2", "2");
+    key("keyup", "ControlRight", "Control");
     stop();
   });
 });
