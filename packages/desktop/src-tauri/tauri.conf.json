@@ -7,7 +7,7 @@
     "frontendDist": "../dist"
   },
   "productName": "Notefig",
-  "version": "0.0.163",
+  "version": "0.0.164",
   "identifier": "com.notefig.app",
   "plugins": {
     "shell": {
