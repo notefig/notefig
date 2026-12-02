@@ -1,0 +1,83 @@
+/* A block's controls (./controls.ts, ./control-button.tsx). While the keys
+   are on a block and ⌥ is down for a chord (the root's data-control-chord),
+   or while its keycaps flash (data-control-flash on its scope), the block
+   is open: --control-open is 1 on its scope, and everything below reads
+   it. Each control shows its keycap — a Kbd with its chord, written on it,
+   before its icon or label — a button is framed, and a control that waits
+   for the pointer shows (its own class reads --control-open). A scope
+   inside another (a diagram in a widget's answer) stays shut while the
+   keys are only on the outer one.
+
+   The keycap never leaves the layout: shut, it has no width, no padding,
+   and a margin that takes back the control's gap (--control-gap), so it
+   opens and closes in place — its width grows to the one measured as it
+   was labelled (--control-key-width), the control widening with it, and it
+   fades and scales up. A flash opens the keycaps one after another
+   (--control-index); a chord opens them at once.
+
+   Unlayered on purpose: it beats the utilities it overrides (the Kbd's
+   padding, a square button's). */
+:is(
+    [data-control-chord] [data-control-keys] > [data-control-scope],
+    [data-control-chord] [data-control-scope][data-control-keys],
+    [data-control-keys] > [data-control-scope][data-control-flash],
+    [data-control-scope][data-control-keys][data-control-flash]
+  ) {
+  --control-open: 1;
+  --control-ease: cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+[data-control-scope] [data-control-scope]:not([data-control-keys]) {
+  --control-open: 0;
+  --control-ease: initial;
+}
+
+[data-block-control] {
+  transition-property: color, background-color, box-shadow, opacity, padding;
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
+}
+/* A button is framed while its keycap shows, so the keycap reads as the
+   button's: a hairline drawn inside, so it shifts nothing. An option's
+   chip has its own border. */
+[data-block-control=""] {
+  box-shadow: inset 0 0 0 calc(var(--control-open, 0) * 1px) hsl(var(--muted-foreground) / 0.3);
+}
+/* A square icon button makes room around its keycap. */
+[data-block-control][data-control-shape="icon"] {
+  padding-inline: calc(var(--control-open, 0) * 0.25rem);
+}
+
+[data-control-key] {
+  --open: var(--control-open, 0);
+  overflow: hidden;
+  white-space: nowrap;
+  /* From its start, so all of the chord it folds away overflows the end,
+     where scrollWidth measures it. */
+  justify-content: flex-start;
+  max-width: calc(var(--open) * (var(--control-key-width, 1.5rem) + 0.25rem));
+  padding-inline: calc(var(--open) * 0.125rem);
+  margin-inline-end: calc((var(--open) - 1) * var(--control-gap, 0.25rem));
+  opacity: var(--open);
+  transform: scale(calc(0.6 + 0.4 * var(--open)));
+  transition-property: max-width, padding, margin, opacity, transform;
+  transition-duration: calc(100ms + 40ms * var(--open));
+  transition-timing-function: var(--control-ease, cubic-bezier(0.4, 0, 1, 1));
+}
+/* Past the ninth, no chord: it stays shut. */
+[data-control-key=""] {
+  --open: 0;
+}
+[data-control-key]::after {
+  content: attr(data-control-key);
+}
+/* A flash opens them in turn, as the eye reads along. */
+[data-control-flash] [data-control-key] {
+  transition-delay: calc(var(--control-index, 0) * 25ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-block-control],
+  [data-control-key][data-control-key] {
+    transition: none;
+  }
+}

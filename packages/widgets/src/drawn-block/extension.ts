@@ -6,9 +6,9 @@
  * 1. Selected: an arrow onto it, Backspace or Delete from the line beside
  *    it, or a selection that takes it in — the card wears the selection's
  *    tint. Never a click: a click or a drag in the card is the reader's, to
- *    select what it shows. Selected alone,
- *    the keys are on it: its controls show their digits, and a digit runs
- *    one, as the prompt widget's choices do. No selection end
+ *    select what it shows. Selected alone, the keys are on it: its controls
+ *    show their chords, and a chord runs one (../block-controls), as on a
+ *    prompt widget. No selection end
  *    rests in its hidden source: one that would takes in the whole block,
  *    and one that would be all inside it selects the block. So a reference
  *    to a selection (the prompt widget's) holds the whole block, or none.
@@ -26,17 +26,14 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Mappable } from "@tiptap/pm/transform";
 import { eachCodeBlock, touchesCode } from "../code-blocks";
+import { findScroller } from "../minimap/rail-view";
+import { controlChordOf, runBlockControl, setControlKeys, type ControlChord } from "../block-controls/controls";
 import "./extension.css";
 
-/** A card the editor draws a block with; the editor hands it a way into the
- *  block's source, and says when the keys are on it. */
+/** A card the editor draws a block with, a scope of block controls
+ *  (../block-controls); the editor hands it a way into the block's source. */
 export interface DrawnBlockElement extends HTMLElement {
   onEdit?: () => void;
-  /** The keys are on the card: its controls show their digits. */
-  keys: boolean;
-  /** Runs the card's `index`th control; false when it has none there, or
-   *  isn't drawn. */
-  runControl(index: number): boolean;
 }
 
 /** A kind of code block the editor draws: which blocks are its, what it
@@ -168,6 +165,22 @@ export function editDrawnBlock(view: EditorView, pos: number): void {
   view.focus();
 }
 
+/** How far into the scroller, from either edge, a card sits well in view. */
+const SETTLED = 0.2;
+
+/** Brings a card into view: left where it is when it sits well in view,
+ *  centred when it is off screen or near an edge — or, too tall for that,
+ *  its top brought in. */
+function scrollToCard(card: HTMLElement): void {
+  const scroller = findScroller(card).getBoundingClientRect();
+  const { top, bottom, height } = card.getBoundingClientRect();
+  const margin = scroller.height * SETTLED;
+  const tall = height > scroller.height - 2 * margin;
+  const settled =
+    top >= scroller.top + margin && (tall ? top <= scroller.bottom - margin : bottom <= scroller.bottom - margin);
+  if (!settled) card.scrollIntoView({ block: tall ? "start" : "center" });
+}
+
 /** The editor's drawn code blocks, of each of `kinds`; a block is the first
  *  kind's that matches it. */
 export function drawnCodeBlocks(kinds: readonly DrawnBlockKind[]): Plugin<DrawnBlocksState> {
@@ -283,22 +296,29 @@ export function drawnCodeBlocks(kinds: readonly DrawnBlockKind[]): Plugin<DrawnB
     for (const card of marked.keys()) {
       if (marking.has(card)) continue;
       card.removeAttribute("data-selected");
-      card.keys = false;
+      setControlKeys(card, false);
     }
     for (const [card, keys] of marking) {
       card.setAttribute("data-selected", "");
-      card.keys = keys;
+      setControlKeys(card, keys);
     }
     marked = marking;
   };
 
-  /** A digit on the selected block runs its card's control. */
-  const runControl = (view: EditorView, index: number) => {
+  /** The card of the block selected, if a drawn block is. */
+  const selectedCard = (view: EditorView) => {
     const { selection } = view.state;
-    if (!(selection instanceof NodeSelection)) return false;
-    const block = drawnFrom(view.state, selection.from);
-    const card = block && cardOf(view, block);
-    return card ? card.runControl(index) : false;
+    const block = selection instanceof NodeSelection ? drawnFrom(view.state, selection.from) : null;
+    return block && cardOf(view, block);
+  };
+
+  /** A control's chord on the selected block runs its card's control —
+   *  consumed either way, so ⌥ never types a character over the block. */
+  const runControl = (view: EditorView, chord: ControlChord) => {
+    const card = selectedCard(view);
+    if (!card) return false;
+    runBlockControl(card, chord);
+    return true;
   };
 
   /** Rule 2: Enter on a selected block edits it. */
@@ -430,11 +450,19 @@ export function drawnCodeBlocks(kinds: readonly DrawnBlockKind[]): Plugin<DrawnB
     props: {
       attributes,
       decorations: (state) => key.getState(state)?.decorations,
+      // A selected block is scrolled to by its card: its source, the node
+      // the editor would scroll to, is hidden, with no place on the page.
+      handleScrollToSelection: (view) => {
+        const card = selectedCard(view);
+        if (card) scrollToCard(card);
+        return card !== null;
+      },
       handleKeyDown: (view, event) => {
+        const control = controlChordOf(event);
+        if (control !== null) return runControl(view, control);
         if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
         if (event.key === "Enter") return editSelected(view);
         if (event.key === "Escape") return leaveEditing(view);
-        if (/^[1-9]$/.test(event.key)) return runControl(view, Number(event.key) - 1);
         const deleting = DELETES[event.key];
         if (deleting) return selectBeside(view, deleting);
         const towards = ARROWS[event.key];

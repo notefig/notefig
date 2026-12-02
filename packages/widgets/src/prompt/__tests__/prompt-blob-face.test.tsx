@@ -363,8 +363,9 @@ describe("the widget's session (MET-284)", () => {
 
   it("a working widget's mark ends its status row, after the actions", () => {
     render("running", { task: session });
-    const row = marks()[0].parentElement!;
-    expect(row.lastElementChild).toBe(marks()[0]);
+    // The last of the row's controls; only the ⌥ cue comes after.
+    const controls = marks()[0].parentElement!.querySelectorAll("[data-block-control]");
+    expect(controls[controls.length - 1]).toBe(marks()[0]);
     expect(marks()).toHaveLength(1);
   });
 
@@ -407,7 +408,8 @@ describe("the widget's session (MET-284)", () => {
       display: { widgetResponse: answer, sessionActivity: { kind: "idle" }, newerCount: 0 },
     });
     expect(tag().textContent).toBe("");
-    expect(tag().children).toHaveLength(1);
+    // The mark, and its keycap (hidden until ⌥ is held).
+    expect(tag().querySelectorAll(":scope > :not([data-control-key])")).toHaveLength(1);
     expect(tooltipOf(tag())).toBe("Investor intro rewrite");
   });
 

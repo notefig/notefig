@@ -3,19 +3,22 @@ import { useTranslation } from "react-i18next";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
 import { copyTextToClipboard } from "@notefig/ui/clipboard";
+import { ControlButton } from "../../block-controls/control-button";
 
 /**
  * Copy-a-message affordance (MET-94), shared by the chat transcript's
  * message footers and the widget's done face: flips to a check (and
  * "Copied", when labeled) for a beat after a copy. Base chrome matches
  * the transcript's other small icon buttons; hosts add
- * hover-reveal/sizing via className.
+ * hover-reveal/sizing via className. In a block (`control`) it is one of
+ * the block's controls, drawn as they all are.
  */
 export function CopyTextButton({
   text,
   className,
   iconClassName = "size-3.5",
   withLabel = false,
+  control = false,
 }: {
   text: string;
   className?: string;
@@ -23,6 +26,8 @@ export function CopyTextButton({
   /** Render the "Copy"/"Copied" text next to the icon (the opencode-style
    *  message footer); icon-only otherwise. */
   withLabel?: boolean;
+  /** One of a block's controls (../../block-controls). */
+  control?: boolean;
 }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -34,6 +39,19 @@ export function CopyTextButton({
     clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => setCopied(false), 1500);
   };
+  const icon = copied ? <Check className={iconClassName} /> : <Copy className={iconClassName} />;
+  if (control) {
+    return (
+      <ControlButton
+        title={t("copyMessage")}
+        aria-label={t("copyMessage")}
+        className={className}
+        onClick={() => void copy()}
+      >
+        {icon}
+      </ControlButton>
+    );
+  }
   return (
     <button
       type="button"
@@ -47,11 +65,7 @@ export function CopyTextButton({
       )}
       onClick={() => void copy()}
     >
-      {copied ? (
-        <Check className={iconClassName} />
-      ) : (
-        <Copy className={iconClassName} />
-      )}
+      {icon}
       {withLabel && <span>{copied ? t("copied") : t("copy")}</span>}
     </button>
   );

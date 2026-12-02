@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@notefig/ui/tooltip";
 import type { AgentTaskRow } from "@notefig/shared/agent";
 import { usePromptWidgetHost } from "../host-context";
 import { SessionMarkIcon } from "../session-mark";
+import { ControlButton } from "../../block-controls/control-button";
 import { useSessionStatusLine, type SessionStatus } from "./session-status";
 
 /** What the tag shows of the session: its name, harness and mark. */
@@ -43,27 +44,28 @@ export function SessionTag({
   // Anything beside the mark widens the tag into a pill with room for it.
   const extra = kind === "needs-you" || newer > 0;
   const button = (
-    <button
-      type="button"
+    <ControlButton
+      // Wider once it says more than whose it is.
+      shape={extra ? "label" : "icon"}
       aria-label={t("promptBlobOpenChat")}
       disabled={!onOpenChat}
       data-session-tag={kind ?? ""}
       data-session-newer={newer}
       className={cn(
-        "flex shrink-0 items-center justify-center gap-1.5 rounded text-[0.625rem] leading-none text-muted-foreground tabular-nums transition-colors",
-        extra ? "ps-0.5 pe-1.5" : "px-px",
-        onOpenChat ? "cursor-pointer hover:bg-accent hover:text-foreground" : "invisible",
+        // The mark at 16px: a touch over the block's 12px icons, so the
+        // shape reads.
+        "[--control-gap:0.375rem] text-[0.625rem] leading-none tabular-nums [&_svg]:size-4",
+        !onOpenChat && "invisible",
         className,
       )}
       onClick={(event) => onOpenChat?.(openIntentOf(event))}
     >
-      {/* 16px: a touch over the card's 12px icons, so the shape reads. */}
       <SessionMarkIcon colorSlot={session?.colorSlot} shapeSlot={session?.shapeSlot} size={16} />
       {kind === "needs-you" && (
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
       )}
       {newer > 0 && <span>{t("promptBlobSessionNewer", { count: newer })}</span>}
-    </button>
+    </ControlButton>
   );
   if (!onOpenChat) return button;
   return (

@@ -17,27 +17,20 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Braces } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
+import { ControlButton } from "../block-controls/control-button";
 import "./card.css";
 
 /** How far a wide diagram shrinks to fit the card before it scrolls
  *  instead: below this its labels stop being legible. */
 const SMALLEST_SCALE = 0.75;
 
-/** What the card can do, numbered as the keys run them. */
-export function mermaidControls(onEdit: (() => void) | undefined): (() => void)[] {
-  return onEdit ? [onEdit] : [];
-}
-
 export function MermaidCard({
   source,
   onEdit,
-  keys = false,
 }: {
   source: string;
   /** Shows the block's source, where it has one to edit. */
   onEdit?: () => void;
-  /** The keys are on the card: each control shows the digit that runs it. */
-  keys?: boolean;
 }) {
   const { t } = useTranslation();
   const diagram = useRef<HTMLDivElement>(null);
@@ -89,28 +82,24 @@ export function MermaidCard({
       {failed && (
         <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-muted-foreground">{source}</pre>
       )}
-      {onEdit && <EditButton onEdit={onEdit} digit={keys ? 1 : null} />}
+      {onEdit && <EditButton onEdit={onEdit} />}
     </div>
   );
 }
 
-function EditButton({ onEdit, digit }: { onEdit: () => void; digit: number | null }) {
+/** In the corner, shown on hover — or while the keys are on the card
+ *  (../block-controls/controls.css). */
+function EditButton({ onEdit }: { onEdit: () => void }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
+    <ControlButton
       title={t("mermaidBlockEdit")}
       aria-label={t("mermaidBlockEdit")}
-      aria-keyshortcuts={digit === null ? undefined : String(digit)}
       data-mermaid-edit
-      className={cn(
-        "absolute right-1 top-1 flex cursor-pointer items-center gap-0.5 rounded bg-card/90 p-0.5 text-muted-foreground/70 transition-opacity hover:text-foreground",
-        digit === null && "opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
-      )}
+      className="absolute right-1 top-1 opacity-[var(--control-open,0)] focus-visible:opacity-100 group-hover:opacity-100"
       onClick={onEdit}
     >
-      <Braces className="size-3" />
-      {digit !== null && <kbd className="font-sans text-[0.5625rem]">{digit}</kbd>}
-    </button>
+      <Braces />
+    </ControlButton>
   );
 }

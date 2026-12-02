@@ -444,6 +444,9 @@ function AiPromptNodeView(props: NodeViewProps) {
     <NodeViewWrapper
       data-type="ai-prompt"
       data-blob-id={blobId}
+      // Its controls are numbered here; the keys go on the node around it
+      // (interactions.ts, rule 5).
+      data-control-scope=""
       className="not-prose my-1"
     >
       <PromptBlob

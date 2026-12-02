@@ -335,6 +335,8 @@ i18n
             previousPromptWidget: "Previous prompt widget",
             firstPromptWidget: "First prompt widget",
             lastPromptWidget: "Last prompt widget",
+            runBlockControl: "Use a selected block's buttons",
+            pickWidgetChoice: "Pick a widget question's option",
             undo: "Undo",
             redo: "Redo",
             dictate: "Dictate",

@@ -76,7 +76,10 @@ test("a diff block is drawn as its card, selected as one, and edited when asked 
   await expect.poll(scheme).not.toContain("dark");
 
   // A drag over its code is the reader's: the code is selected, not it.
-  const keys = card.locator("[data-diff-key]");
+  const hints = () =>
+    card.locator("[data-block-control]").evaluateAll((controls) =>
+      controls.map((control) => control.querySelector("[data-control-key]")!.getBoundingClientRect().width).filter((width) => width > 0),
+    );
   const added = await diff.locator(line("addition")).first().boundingBox();
   await page.mouse.move(added!.x + 2, added!.y + added!.height / 2);
   await page.mouse.down();
@@ -89,19 +92,21 @@ test("a diff block is drawn as its card, selected as one, and edited when asked 
     });
   await expect.poll(dragged).toContain("hello");
   await expect(selected).toHaveCount(0);
-  await expect(keys).toHaveCount(0);
+  await expect.poll(hints).toEqual([]);
 
   // An arrow off the line above selects it, rather than skipping it; it
-  // stays drawn, and the keys are on it: each control shows its digit, as
-  // a prompt's choices do.
+  // stays drawn, and the keys are on it, as on a prompt widget.
   await selectFromAbove(page);
   await expect(selected).toHaveCount(1);
   await expect(source).toBeHidden();
-  await expect(keys).toHaveText(["1", "2"]);
-  await expect(card.locator("[data-diff-edit] [data-diff-key]")).toHaveText("2");
+  // Holding the left Alt shows each one's digit.
+  await expect.poll(hints).toEqual([]);
+  await page.keyboard.down("Alt");
+  await expect.poll(hints).toHaveLength(2);
+  await page.keyboard.up("Alt");
 
-  // 2 edits it, as Enter does; Escape selects it again, the edit drawn.
-  await page.keyboard.press("2");
+  // Alt+2 edits it, as Enter does; Escape selects it again, the edit drawn.
+  await page.keyboard.press("Alt+2");
   await expect(source).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(selected).toHaveCount(1);
@@ -168,11 +173,11 @@ test("a diff block links its file, and a selection takes it in whole as a refere
   expect(reference).toContain('+const greeting = "hello";');
 
   // Its header names the workspace file, with the file's type icon, and
-  // opens it: a click, or its digit while the block is selected.
+  // opens it: a click, or its chord while the block is selected.
   await expect(card.locator("svg use")).toHaveAttribute("href", /#/);
   const tabBar = page.locator('[data-testid="tab-bar"]');
   await selectFromAbove(page);
   await expect(selected).toHaveCount(1);
-  await page.keyboard.press("1");
+  await page.keyboard.press("Alt+1");
   await expect(tabBar).toContainText("greet.ts");
 });
