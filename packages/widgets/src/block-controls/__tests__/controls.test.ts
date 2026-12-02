@@ -6,7 +6,7 @@ afterEach(() => document.body.replaceChildren());
 /** A widget with two controls around a diagram that has one of its own. */
 function widget(clicked: string[]) {
   document.body.innerHTML = `
-    <div data-control-scope id="widget">
+    <div data-control-scope data-control-keys id="widget">
       <button data-block-control id="copy"><kbd data-control-key=""></kbd></button>
       <div data-control-scope id="diagram"><button data-block-control id="edit"></button></div>
       <button id="unseen"></button>
@@ -38,7 +38,13 @@ describe("block controls", () => {
   it("now and then flashes a block's keycaps, each labelled with its chord, once the keys rest", () => {
     vi.useFakeTimers();
     const scope = widget([]);
-    // A key going down first calls it off.
+    // The keys leaving first calls it off, as does a key going down.
+    flashControls(scope);
+    vi.advanceTimersByTime(100);
+    scope.removeAttribute("data-control-keys");
+    vi.advanceTimersByTime(1000);
+    expect(scope.hasAttribute("data-control-flash")).toBe(false);
+    scope.setAttribute("data-control-keys", "");
     flashControls(scope);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
     vi.advanceTimersByTime(1000);

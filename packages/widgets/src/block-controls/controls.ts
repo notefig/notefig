@@ -193,7 +193,8 @@ export function flashControls(scope: Element): void {
   if (Date.now() - lastFlash < FLASH_EVERY_MS) return;
   const timer = setTimeout(() => {
     stop();
-    if (!scope.isConnected || !familyNames.some((family) => blockControls(scope, family).length)) return;
+    const keysOn = scope.hasAttribute(CONTROL_KEYS) || scope.parentElement?.hasAttribute(CONTROL_KEYS);
+    if (!keysOn || !familyNames.some((family) => blockControls(scope, family).length)) return;
     lastFlash = Date.now();
     labelControls(scope);
     scope.setAttribute(CONTROL_FLASH, "");
