@@ -28,6 +28,7 @@ import {
   formatForDisplay,
   KeyStateTracker,
   matchesKeyboardEvent,
+  parseHotkey,
   type Hotkey,
 } from "@tanstack/react-hotkeys";
 import "./controls.css";
@@ -60,14 +61,16 @@ const familyNames = Object.keys(FAMILIES) as ControlFamily[];
 /** As many controls in a family as there are digits. */
 const CHORDS = 9;
 
+/** Every chord, parsed once: a key's match is checked on every keydown. */
+const PARSED = familyNames.flatMap((family) =>
+  Array.from({ length: CHORDS }, (_, index) => ({ family, index, hotkey: parseHotkey(FAMILIES[family](index)) })),
+);
+
 /** The control a key runs, by family and index; null for any other key. */
 export function controlChordOf(event: KeyboardEvent): ControlChord | null {
-  for (const family of familyNames) {
-    for (let index = 0; index < CHORDS; index++) {
-      if (matchesKeyboardEvent(event, FAMILIES[family](index))) return { family, index };
-    }
-  }
-  return null;
+  if (!event.altKey) return null;
+  const chord = PARSED.find(({ hotkey }) => matchesKeyboardEvent(event, hotkey));
+  return chord ? { family: chord.family, index: chord.index } : null;
 }
 
 /** Each family's chords, first and last, as the app's shortcuts list names
