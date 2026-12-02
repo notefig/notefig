@@ -35,10 +35,16 @@ describe("block controls", () => {
     expect(clicked).toEqual(["close", "pro"]);
   });
 
-  it("now and then flashes a block's keycaps, each labelled with its chord", () => {
+  it("now and then flashes a block's keycaps, each labelled with its chord, once the keys rest", () => {
     vi.useFakeTimers();
     const scope = widget([]);
+    // A key going down first calls it off.
     flashControls(scope);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    vi.advanceTimersByTime(1000);
+    expect(scope.hasAttribute("data-control-flash")).toBe(false);
+    flashControls(scope);
+    vi.advanceTimersByTime(600);
     expect(scope.hasAttribute("data-control-flash")).toBe(true);
     expect(document.querySelector("#copy [data-control-key]")!.getAttribute("data-control-key")).toMatch(/^(⌥|Alt\+)1$/);
     vi.advanceTimersByTime(2000);

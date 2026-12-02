@@ -179,15 +179,33 @@ const FLASH_MS = 1600;
 const FLASH_EVERY_MS = 10 * 60_000;
 let lastFlash = -Infinity;
 
-/** The keys just came onto `scope`'s block: now and then, its keycaps
- *  flash up for a moment, to teach the chord. */
+/** How long the keys rest on a block before it flashes: not under someone
+ *  typing or moving through it. */
+const FLASH_IDLE_MS = 500;
+/** Calls off the flash waiting for the keys to rest. */
+let waiting: (() => void) | null = null;
+
+/** The keys just came onto `scope`'s block: now and then, once they rest
+ *  there a moment, its keycaps flash up, to teach the chord. A key going
+ *  down first calls it off, until the keys next come onto a block. */
 export function flashControls(scope: Element): void {
-  const now = Date.now();
-  if (now - lastFlash < FLASH_EVERY_MS || !familyNames.some((family) => blockControls(scope, family).length)) return;
-  lastFlash = now;
-  labelControls(scope);
-  scope.setAttribute(CONTROL_FLASH, "");
-  setTimeout(() => scope.removeAttribute(CONTROL_FLASH), FLASH_MS);
+  waiting?.();
+  if (Date.now() - lastFlash < FLASH_EVERY_MS) return;
+  const timer = setTimeout(() => {
+    stop();
+    if (!scope.isConnected || !familyNames.some((family) => blockControls(scope, family).length)) return;
+    lastFlash = Date.now();
+    labelControls(scope);
+    scope.setAttribute(CONTROL_FLASH, "");
+    setTimeout(() => scope.removeAttribute(CONTROL_FLASH), FLASH_MS);
+  }, FLASH_IDLE_MS);
+  const stop = () => {
+    clearTimeout(timer);
+    document.removeEventListener("keydown", stop, true);
+    waiting = null;
+  };
+  document.addEventListener("keydown", stop, true);
+  waiting = stop;
 }
 
 /** Puts the keys on `element` (a scope, or the element just around one),
