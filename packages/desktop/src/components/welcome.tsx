@@ -481,7 +481,6 @@ export function Welcome() {
 
       <SettingsModal
         direction="ltr"
-        onDirectionChange={() => {}}
         onFocusTab={() => {}}
       />
     </div>

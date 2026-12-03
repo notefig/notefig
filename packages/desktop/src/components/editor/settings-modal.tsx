@@ -25,6 +25,8 @@ import {
   Sparkles,
   Shield,
   BarChart3,
+  KeyRound,
+  FolderCog,
 } from "lucide-react";
 import {
   updateTelemetryConsent,
@@ -32,7 +34,12 @@ import {
 } from "@/telemetry/telemetry";
 import { HarnessSettings } from "@/components/agent/harness-settings";
 import { UsageSettings } from "@/components/agent/usage-settings";
-import { SettingsSection } from "./settings-section";
+import { GitAccountsSettings } from "@/components/git/git-accounts-settings";
+import { GIT_ACCOUNTS_SECTION, PROJECT_SECTION } from "@/components/editor/settings-section-ids";
+import { ProjectGeneralSettings } from "@/components/project/project-general-settings";
+import { SyncSettings } from "@/components/sync/sync-settings";
+import { path as pathutil } from "@/utils/path";
+import { SettingRow, SettingsSection, SettingsSectionActions } from "./settings-section";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../theme-provider";
 import { useAppSettings } from "@/hooks/use-app-settings";
@@ -48,7 +55,7 @@ import {
 } from "./hotkey-catalog";
 import { useCore } from "@notefig/core/react";
 import { RELEASE_NOTES_TAB_ID } from "@/modules/tabs";
-import { useFocusedWorkspace } from "@/modules/workspaces/react";
+import { useFocusedWorkspace, useOpenWorkspacePaths } from "@/modules/workspaces/react";
 import { dictationHoldKey, holdKeyLabel } from "@notefig/dictation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -58,8 +65,8 @@ import {
 } from "@/components/app-updater";
 
 interface SettingsModalProps {
+  /** The focused project's text direction, which the modal is laid out in. */
   direction: "ltr" | "rtl";
-  onDirectionChange: (direction: "ltr" | "rtl") => void;
   onFocusTab: () => void;
 }
 
@@ -70,8 +77,8 @@ interface SettingsSectionDefinition {
 }
 
 /**
- * Every section, in the order they stack inside the one scroll container. The
- * left rail is an index into this list, not a router.
+ * Every app-wide section, in the order they stack inside the one scroll
+ * container. The left rail is an index into this list, not a router.
  */
 const SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
   // `label` holds an i18n key, resolved where the rail renders.
@@ -80,17 +87,34 @@ const SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
   { id: "hotkeys", label: "hotkeys", icon: Keyboard },
   { id: "harnesses", label: "harnessSettingsTitle", icon: Sparkles },
   { id: "usage", label: "usageSettingsTitle", icon: BarChart3 },
+  { id: GIT_ACCOUNTS_SECTION, label: "gitAccounts", icon: KeyRound },
   { id: "privacy", label: "privacySettings", icon: Shield },
+];
+
+/**
+ * Project settings, after the app's: what is set for one open project
+ * rather than for the app, under a single index entry. The section picks
+ * the project (the focused one first, as VS Code's settings pick a folder
+ * of a multi-root workspace), then shows each part for it. A new project
+ * setting is a new part here.
+ */
+const PROJECT_ENTRY: SettingsSectionDefinition = { id: PROJECT_SECTION, label: "projectSettings", icon: FolderCog };
+
+const PROJECT_PARTS: { id: string; title: string; Part: React.ComponentType<{ workspacePath: string }> }[] = [
+  { id: "general", title: "projectGeneralTitle", Part: ProjectGeneralSettings },
+  { id: "sync", title: "syncSettingsTitle", Part: SyncSettings },
 ];
 
 export const DEFAULT_SETTINGS_SECTION = SETTINGS_SECTIONS[0].id;
 
 /**
  * `?settings=<section>` carries both facts: absent means the modal is closed,
- * present names the open section. An unknown value still opens, on General.
+ * present names the open section. An unknown value still opens, on General;
+ * a project's section does too while no project is focused.
  */
-function resolveSection(param: string | null) {
-  return SETTINGS_SECTIONS.some((section) => section.id === param)
+function resolveSection(param: string | null, hasProject: boolean) {
+  const known = [...SETTINGS_SECTIONS, ...(hasProject ? [PROJECT_ENTRY] : [])];
+  return known.some((section) => section.id === param)
     ? (param as string)
     : DEFAULT_SETTINGS_SECTION;
 }
@@ -99,35 +123,35 @@ interface SettingsState {
   language: string;
 }
 
-export function SettingsModal({
-  direction,
-  onDirectionChange,
-  onFocusTab,
-}: SettingsModalProps) {
-  const { t } = useTranslation();
-  const { value: sectionParam, setValue: setSectionParam } =
-    useSearchParamValue("settings", { replace: true });
-  const isSettingsOpen = sectionParam !== null;
-  const targetSection = resolveSection(sectionParam);
+/** The project whose settings show: the focused one, or another open one
+ *  picked; each opening starts on the focused one again. */
+function useShownProject(isSettingsOpen: boolean) {
+  const focused = useFocusedWorkspace();
+  const projects = useOpenWorkspacePaths();
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isSettingsOpen) setPicked(null);
+  }, [isSettingsOpen]);
+  const project = picked && projects.includes(picked) ? picked : focused;
+  return { project, projects, pick: setPicked };
+}
 
-  const handleCloseAutoFocus = (event: Event) => {
-    event.preventDefault();
-    onFocusTab();
-  };
-  const [settings, setSettings] = useState<SettingsState>({
-    language: "english",
-  });
-
-  const { setContainer, activeId, scrollToSection } = useScrollSpy();
-
-  useHotkey({ key: ",", mod: true, shift: true }, () => {
-    setSectionParam(isSettingsOpen ? null : DEFAULT_SETTINGS_SECTION);
-  });
-
-  useHotkey({ key: "u", mod: true, shift: true }, () => {
-    setSectionParam("usage");
-  });
-
+/** The open section and the URL's `?settings=` follow each other. */
+function useSectionInUrl({
+  isSettingsOpen,
+  sectionParam,
+  setSectionParam,
+  targetSection,
+  activeId,
+  scrollToSection,
+}: {
+  isSettingsOpen: boolean;
+  sectionParam: string | null;
+  setSectionParam: (value: string | null) => void;
+  targetSection: string;
+  activeId: string | null;
+  scrollToSection: ReturnType<typeof useScrollSpy>["scrollToSection"];
+}) {
   // URL -> scroll, on entry only: opening the modal, or a section arriving in
   // the URL from outside, jumps there. Deliberately not re-run on `activeId`:
   // a smooth scroll reports every section it passes, and re-scrolling to the
@@ -155,6 +179,43 @@ export function SettingsModal({
     appliedSection.current = activeId;
     setSectionParam(activeId);
   }, [isSettingsOpen, activeId, sectionParam, setSectionParam]);
+}
+
+export function SettingsModal({
+  direction,
+  onFocusTab,
+}: SettingsModalProps) {
+  const { t } = useTranslation();
+  const { value: sectionParam, setValue: setSectionParam } =
+    useSearchParamValue("settings", { replace: true });
+  const isSettingsOpen = sectionParam !== null;
+  const { project, projects, pick } = useShownProject(isSettingsOpen);
+  const targetSection = resolveSection(sectionParam, project !== null);
+
+  const handleCloseAutoFocus = (event: Event) => {
+    event.preventDefault();
+    onFocusTab();
+  };
+  const [settings, setSettings] = useState<SettingsState>({
+    language: "english",
+  });
+
+  const { setContainer, activeId, scrollToSection } = useScrollSpy();
+
+  const pickProject = (path: string) => {
+    pick(path);
+    requestAnimationFrame(() => scrollToSection(PROJECT_SECTION));
+  };
+
+  useHotkey({ key: ",", mod: true, shift: true }, () => {
+    setSectionParam(isSettingsOpen ? null : DEFAULT_SETTINGS_SECTION);
+  });
+
+  useHotkey({ key: "u", mod: true, shift: true }, () => {
+    setSectionParam("usage");
+  });
+
+  useSectionInUrl({ isSettingsOpen, sectionParam, setSectionParam, targetSection, activeId, scrollToSection });
 
   return (
     <Dialog
@@ -181,6 +242,13 @@ export function SettingsModal({
                     onSelect={() => scrollToSection(section.id)}
                   />
                 ))}
+                {project && (
+                  <SettingsIndexItem
+                    section={PROJECT_ENTRY}
+                    active={activeId === PROJECT_SECTION}
+                    onSelect={() => scrollToSection(PROJECT_SECTION)}
+                  />
+                )}
               </div>
             </ScrollArea>
           </div>
@@ -190,8 +258,6 @@ export function SettingsModal({
               <GeneralSettings
                 settings={settings}
                 setSettings={setSettings}
-                direction={direction}
-                onDirectionChange={onDirectionChange}
               />
             </SettingsSection>
 
@@ -211,13 +277,70 @@ export function SettingsModal({
               <UsageSettings />
             </SettingsSection>
 
-            <SettingsSection id="privacy" last>
+            <SettingsSection id={GIT_ACCOUNTS_SECTION} title={t("gitAccounts")}>
+              <GitAccountsSettings />
+            </SettingsSection>
+
+            <SettingsSection id="privacy" last={!project}>
               <PrivacySettings />
             </SettingsSection>
+
+            {project && (
+              <SettingsSection id={PROJECT_SECTION} title={t("projectSettings")} last>
+                <ProjectSettings projects={projects} project={project} onPick={pickProject} />
+              </SettingsSection>
+            )}
           </ScrollArea>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The picked project's settings: the picker in the section's header,
+ *  then each part under a small heading, with no rules between them. */
+function ProjectSettings({ projects, project, onPick }: { projects: string[]; project: string; onPick: (path: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div data-settings-project={project}>
+      <SettingsSectionActions>
+        <ProjectPicker projects={projects} project={project} onPick={onPick} />
+      </SettingsSectionActions>
+      {PROJECT_PARTS.map(({ id, title, Part }) => (
+        <div key={`${project} ${id}`} data-settings-part={id} className="space-y-1 pt-4 first:pt-0">
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t(title)}</h3>
+          <Part workspacePath={project} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Which open project's settings show; just its name while only one is
+ *  open. */
+function ProjectPicker({ projects, project, onPick }: { projects: string[]; project: string; onPick: (path: string) => void }) {
+  const { t } = useTranslation();
+  if (projects.length < 2) {
+    return (
+      <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" title={project}>
+        <FolderCog className="h-4 w-4 shrink-0" />
+        <span className="truncate">{pathutil.basename(project)}</span>
+      </span>
+    );
+  }
+  return (
+    <Select value={project} onValueChange={onPick}>
+      <SelectTrigger data-settings-project-picker="" aria-label={t("projectPicker")} className="h-8 w-56" title={project}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end">
+        {projects.map((path) => (
+          <SelectItem key={path} value={path} title={path}>
+            {pathutil.basename(path)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -264,13 +387,9 @@ function SettingsIndexItem({
 function GeneralSettings({
   settings,
   setSettings,
-  direction,
-  onDirectionChange,
 }: {
   settings: SettingsState;
   setSettings: React.Dispatch<React.SetStateAction<SettingsState>>;
-  direction: "ltr" | "rtl";
-  onDirectionChange: (direction: "ltr" | "rtl") => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -295,24 +414,6 @@ function GeneralSettings({
             <SelectItem value="japanese">{t("japanese")}</SelectItem>
             <SelectItem value="arabic">{t("arabic")}</SelectItem>
             <SelectItem value="hebrew">{t("hebrew")}</SelectItem>
-          </SelectContent>
-        </Select>
-      </SettingRow>
-
-      <SettingRow
-        title={t("textDirection")}
-        description={t("textDirectionDesc")}
-      >
-        <Select
-          value={direction}
-          onValueChange={(value) => onDirectionChange(value as "ltr" | "rtl")}
-        >
-          <SelectTrigger className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ltr">{t("leftToRight")}</SelectItem>
-            <SelectItem value="rtl">{t("rightToLeft")}</SelectItem>
           </SelectContent>
         </Select>
       </SettingRow>
@@ -701,34 +802,5 @@ function DebugModeToggle() {
     <SettingRow title={t("debugMode")} description={t("debugModeDesc")}>
       <Switch checked={isDebugActive} onCheckedChange={handleToggle} />
     </SettingRow>
-  );
-}
-
-function SettingRow({
-  title,
-  description,
-  link,
-  children,
-}: {
-  title: string;
-  description: string;
-  link?: { text: string; href: string };
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 py-2">
-      <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-medium">{title}</h3>
-        <p className="text-sm text-muted-foreground break-words">
-          {description}
-        </p>
-        {link && (
-          <a href={link.href} className="text-sm text-primary hover:underline">
-            {link.text}
-          </a>
-        )}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
   );
 }

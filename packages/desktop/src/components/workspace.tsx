@@ -34,6 +34,8 @@ import { useProjectSettings } from "@/modules/project-settings/react";
 import { useDockableTabs } from "@/hooks/use-dockable-tabs";
 import { useWorkspaceCommands } from "@/hooks/use-workspace-commands";
 import { useWorkspacePanels } from "@/hooks/use-workspace-panels";
+import { useOpenSettingsSection } from "@/hooks/use-open-settings-section";
+import { PROJECT_SECTION } from "@/components/editor/settings-section-ids";
 import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useSidebarCollapseTween } from "@/hooks/use-sidebar-collapse-tween";
 import { removeTabFromLayout } from "@/utils/dockable-layout";
@@ -154,9 +156,10 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
     direction,
     setDirection,
   } = useWorkspaceChrome(workspacePath, searchPanelRef, focusActiveTab);
-  const showRemote = useCallback(
-    () => showSidebarView("remote"),
-    [showSidebarView],
+  const openSettingsSection = useOpenSettingsSection();
+  const openSync = useCallback(
+    () => openSettingsSection(PROJECT_SECTION),
+    [openSettingsSection],
   );
 
   const {
@@ -292,7 +295,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
         <StatusBar
           activeTabId={activeTabId}
           direction={direction}
-          onOpenRemote={showRemote}
+          onOpenSync={openSync}
         />
 
         <StaleTabPruning
@@ -303,7 +306,6 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
 
         <SettingsModal
           direction={direction}
-          onDirectionChange={setDirection}
           onFocusTab={focusActiveTab}
         />
 

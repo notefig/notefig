@@ -16,12 +16,27 @@ function setup(overrides: Partial<GitService> = {}) {
     ...overrides,
   } as unknown as GitService;
   const gitWorker = { create: vi.fn(() => git), dispose: vi.fn() } satisfies GitWorker;
-  return { remote: createWorkspaceGitRemote({ workspacePath: "/ws", gitWorker }), git, gitWorker };
+  const ada = { source: "account", username: "ada" } as const;
+  const credentials = { status: vi.fn(async () => ada), set: vi.fn(async () => ({ source: "stored", username: "oauth2" }) as const), delete: vi.fn(async () => ada) };
+  const announce = vi.fn();
+  return { remote: createWorkspaceGitRemote({ workspacePath: "/ws", gitWorker, credentials, announce }), git, gitWorker, credentials, announce };
 }
 
 describe("git remote", () => {
   it("boots nothing until asked", () => {
     expect(setup().gitWorker.create).not.toHaveBeenCalled();
+  });
+
+  it("signs in to the project's remotes with its own token, or the user's account, and says so", async () => {
+    const { remote, credentials, announce } = setup();
+    await expect(remote.credential(URL_)).resolves.toEqual({ source: "account", username: "ada" });
+    expect(credentials.status).toHaveBeenCalledWith(URL_, "/ws");
+    expect(announce).not.toHaveBeenCalled();
+    await remote.setToken(URL_, "glpat");
+    expect(credentials.set).toHaveBeenCalledWith(URL_, "/ws", "glpat");
+    await remote.clearToken(URL_);
+    expect(credentials.delete).toHaveBeenCalledWith(URL_, "/ws");
+    expect(announce.mock.calls).toEqual([["github.com"], ["github.com"]]);
   });
 
   it("pushes and pulls with the workspace as the credential's repository", async () => {
@@ -42,12 +57,12 @@ describe("git remote", () => {
     await expect(ssh.remote.push()).resolves.toMatchObject({ pushed: true });
     await expect(ssh.remote.urls()).rejects.toThrow(/SSH keys/);
 
-    const none = setup({ remoteTarget: vi.fn(async () => ({ problem: "No remote." })) });
+    const none = setup({ remoteTarget: vi.fn(async () => ({ problem: "No remote.", kind: "no-remote" as const })) });
     await expect(none.remote.pull()).rejects.toThrow("No remote.");
   });
 
   it.each([
-    ["AuthRequired", /Use a Token/],
+    ["AuthRequired", /Git accounts/],
     ["AuthFailed", /can't access/],
     ["RepoNotFound", /wasn't found/],
     ["Network", /Couldn't reach github.com/],

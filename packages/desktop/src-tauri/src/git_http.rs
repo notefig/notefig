@@ -96,7 +96,7 @@ fn frame_response(status: u16, headers: BTreeMap<String, String>, body: &[u8]) -
     out
 }
 
-fn shared_client() -> Result<&'static reqwest::Client, String> {
+pub(crate) fn shared_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {

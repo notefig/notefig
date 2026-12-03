@@ -45,3 +45,35 @@ export function SettingsSectionActions({ children }: { children: React.ReactNode
   const slot = useContext(ActionsSlot);
   return slot ? createPortal(children, slot) : null;
 }
+
+/** A setting: its name and what it does, and its control on the right. */
+export function SettingRow({
+  title,
+  description,
+  link,
+  children,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  link?: { text: string; href: string };
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={cn("flex justify-between gap-4 py-2", description ? "items-start" : "items-center")}>
+      <div className="min-w-0 flex-1">
+        <h3 className="text-sm font-medium">{title}</h3>
+        {description && (
+          <p className="text-sm text-muted-foreground break-words">
+            {description}
+          </p>
+        )}
+        {link && (
+          <a href={link.href} className="text-sm text-primary hover:underline">
+            {link.text}
+          </a>
+        )}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}

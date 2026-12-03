@@ -4,6 +4,7 @@ import { Workspace } from "@/components/workspace";
 import { MockDirectoryPickerDialog } from "@/components/mock-directory-picker-dialog";
 import { TextPromptDialog } from "@/components/text-prompt-dialog";
 import { FeedbackDialog } from "@/modules/feedback/react";
+import { OpenFromRemoteDialog } from "@/components/remote-clone/open-from-remote-dialog";
 import { useEffect } from "react";
 import { useTheme } from "@/components/theme-provider";
 import { isWeb } from "@/utils/platform";
@@ -46,6 +47,7 @@ export const App = () => {
       {isWeb() && <MockDirectoryPickerDialog />}
       <TextPromptDialog />
       <FeedbackDialog />
+      <OpenFromRemoteDialog />
       <PairDialog />
       <div className="flex-1 min-h-0">
         <Routes>

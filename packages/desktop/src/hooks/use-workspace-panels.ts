@@ -18,6 +18,7 @@ import { retryOnAnimationFrame } from "@/utils/retry-on-animation-frame";
 import { DEFAULT_SETTINGS_SECTION } from "@/components/editor/settings-modal";
 import { useCore } from "@notefig/core/react";
 import { reportOpenFailure } from "@/hooks/use-open-project";
+import { useOpenSettingsSection } from "@/hooks/use-open-settings-section";
 
 import {
   SIDEBAR_VIEW_PARAM,
@@ -74,18 +75,10 @@ export interface WorkspacePanels {
 /** Open the settings modal — a URL param, so it works with or without a
  *  workspace in front (the shell and the welcome screen both use it). */
 export function useOpenSettings(): () => void {
-  const setUrlSearchParams = useSetSearchParams();
-  return useCallback(() => {
-    setUrlSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set("settings", DEFAULT_SETTINGS_SECTION);
-        return next;
-      },
-      { replace: true },
-    );
-  }, [setUrlSearchParams]);
+  const openSection = useOpenSettingsSection();
+  return useCallback(() => openSection(DEFAULT_SETTINGS_SECTION), [openSection]);
 }
+
 
 export function useWorkspacePanels({
   workspacePath,
@@ -164,16 +157,8 @@ export function useWorkspacePanels({
 
   const openSettings = useOpenSettings();
 
-  const openUsageSettings = useCallback(() => {
-    setUrlSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set("settings", "usage");
-        return next;
-      },
-      { replace: true },
-    );
-  }, [setUrlSearchParams]);
+  const openSection = useOpenSettingsSection();
+  const openUsageSettings = useCallback(() => openSection("usage"), [openSection]);
 
   const openSearchPanel = useCallback(
     (options?: { filePattern?: string; initialQuery?: string }) => {

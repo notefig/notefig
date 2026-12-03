@@ -11,6 +11,7 @@ import {
   type WorkspaceRegistry,
 } from "./workspaces";
 import { useCore } from "@notefig/core/react";
+import { path as pathutil } from "@/utils/path";
 
 /**
  * True once `whenReady` has resolved — gates anything that would treat
@@ -41,6 +42,15 @@ function useOpenWorkspaceRows(): OpenWorkspaceRow[] {
 export function useFocusedWorkspace(): string | null {
   const rows = useOpenWorkspaceRows();
   return useMemo(() => mostRecentlyFocused(rows)?.path ?? null, [rows]);
+}
+
+/** Every open workspace's path, by name. */
+export function useOpenWorkspacePaths(): string[] {
+  const rows = useOpenWorkspaceRows();
+  return useMemo(
+    () => rows.map((row) => row.path).sort((a, b) => pathutil.basename(a).localeCompare(pathutil.basename(b))),
+    [rows],
+  );
 }
 
 /** Reactive `workspaceOf`: re-resolves as workspaces open and close. */

@@ -69,7 +69,9 @@ export type GitErrorCode =
   /** The remote ref isn't at the oid a push expected. */
   | "RefConflict"
   /** A pull stopped before changing anything (the message says why). */
-  | "PullRefused";
+  | "PullRefused"
+  /** `cancelClone` stopped a clone. */
+  | "Cancelled";
 
 export class GitError extends Error {
   readonly code: GitErrorCode;
@@ -231,7 +233,7 @@ export interface GitService {
   readTextFile(input: GitReadTextFileInput): Promise<string>;
   /** Where a push or pull of the checked-out branch goes, as git picks it
    *  from the repo's config; or why there's nowhere. */
-  remoteTarget(direction: GitDirection): Promise<GitBranchTarget | { problem: string }>;
+  remoteTarget(direction: GitDirection): Promise<GitBranchTarget | GitNoTarget>;
   /** Push the branch, only ever forward, over the remote tip it reads.
    *  False when the remote already has it. */
   pushBranch(remote: GitRemote, target: GitBranchTarget): Promise<boolean>;
@@ -273,6 +275,23 @@ export interface GitService {
   /** A config value (`remote.origin.url`, `user.name`), from the repo's
    *  own config; undefined when unset. */
   getConfig(path: string): Promise<string | undefined>;
+  /** Set a value in the repo's own config. */
+  setConfig(path: string, value: string): Promise<void>;
+  /** The remote's branches (short names, sorted) and the one its HEAD
+   *  points at (null when it has none, as an empty repo). */
+  remoteBranches(remote: GitRemote): Promise<GitRemoteBranches>;
+  /**
+   * `git clone --single-branch --branch <branch>` into this service's repo,
+   * which must not exist yet: init, `origin` set to `remote.url` with the
+   * branch tracking it, fetch, check out. With `depth`, a shallow fetch.
+   * Progress is read with `cloneProgress` while it runs; `cancelClone`
+   * stops it (`Cancelled`) and leaves what was written for the caller to
+   * remove.
+   */
+  clone(input: GitCloneInput): Promise<void>;
+  /** The clone in progress; null when none runs. */
+  cloneProgress(): Promise<GitCloneProgress | null>;
+  cancelClone(): Promise<void>;
   /** The checked-out branch's short name; null when HEAD is detached. */
   currentBranch(): Promise<string | null>;
   /** Whether `.gitignore` / `info/exclude` patterns match a path, tracked
@@ -322,6 +341,34 @@ export interface GitService {
  * itself, so no token passes through JS on desktop.
  */
 export type GitDirection = "push" | "pull";
+
+/** Why a branch has nowhere to go: no repository, a detached HEAD, or no
+ *  remote configured for it. */
+export interface GitNoTarget {
+  problem: string;
+  kind: "not-a-repository" | "detached" | "no-remote";
+}
+
+export interface GitRemoteBranches {
+  head: string | null;
+  branches: string[];
+}
+
+export interface GitCloneInput {
+  remote: GitRemote;
+  branch: string;
+  depth?: number;
+}
+
+/** Where a clone is: `fetching` while the pack downloads (no counts: the
+ *  reply arrives whole), then `receiving` and `resolving` as it's indexed,
+ *  then `checkout` as files are written. */
+export interface GitCloneProgress {
+  phase: "fetching" | "receiving" | "resolving" | "checkout";
+  loaded: number;
+  /** Unknown until the phase says. */
+  total: number | null;
+}
 
 /** The checked-out branch and where it goes. */
 export interface GitBranchTarget {

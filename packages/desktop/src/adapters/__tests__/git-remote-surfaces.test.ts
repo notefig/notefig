@@ -110,6 +110,66 @@ describe("tauri credentials surface", () => {
   });
 });
 
+describe("tauri host repositories and the Documents folder", () => {
+  it("lists and creates repositories in Rust, and passes on why a create failed", async () => {
+    const repo = { host: "github.com", fullName: "ada/notes", url: "https://github.com/ada/notes.git", private: true, defaultBranch: null, sizeKb: 1, account: "ada" };
+    const tauri = withMockedTauri({
+      host_repos_list: () => [{ host: "github.com", repos: [repo] }],
+      host_repos_create: (payload) => {
+        if ((payload as { name: string }).name === "taken") throw "You already have a repository named taken on GitHub.";
+        return repo;
+      },
+    });
+    const { credentials } = new TauriPlatformAdapter();
+    await expect(credentials.hostRepos()).resolves.toEqual([{ host: "github.com", repos: [repo] }]);
+    await expect(credentials.createHostRepo("github.com", "ada", "notes")).resolves.toEqual(repo);
+    await expect(credentials.createHostRepo("github.com", "ada", "taken")).rejects.toThrow("You already have a repository named taken on GitHub.");
+    expect(tauri.invocations.map(({ cmd, payload }) => [cmd, payload])).toEqual([
+      ["host_repos_list", {}],
+      ["host_repos_create", { host: "github.com", login: "ada", name: "notes" }],
+      ["host_repos_create", { host: "github.com", login: "ada", name: "taken" }],
+    ]);
+  });
+
+  it("adds, orders and removes Git accounts in Rust, and picks one per remote, passing on why a token was refused", async () => {
+    const ada = { host: "github.com", source: "account", login: "ada", isDefault: true, rejected: false };
+    const tauri = withMockedTauri({
+      git_accounts_list: () => [ada],
+      git_accounts_set: (payload) => {
+        if ((payload as { token: string }).token === "bad") throw "GitHub didn't accept that token.";
+        return [ada];
+      },
+      git_accounts_delete: () => [],
+      git_accounts_set_default: () => [ada],
+      credentials_remote_account: () => "work",
+      credentials_set_remote_account: () => null,
+    });
+    const { credentials } = new TauriPlatformAdapter();
+    const url = "https://github.com/team/notes.git";
+    await expect(credentials.accounts()).resolves.toEqual([ada]);
+    await expect(credentials.addAccount("github.com", "ghp_x")).resolves.toEqual([ada]);
+    await expect(credentials.addAccount("github.com", "bad")).rejects.toThrow("GitHub didn't accept that token.");
+    await expect(credentials.setDefaultAccount("github.com", "ada")).resolves.toEqual([ada]);
+    await expect(credentials.removeAccount("github.com", "ada")).resolves.toEqual([]);
+    await expect(credentials.remoteAccount(url)).resolves.toBe("work");
+    await credentials.setRemoteAccount(url, null);
+    expect(tauri.invocations.map(({ cmd, payload }) => [cmd, payload])).toEqual([
+      ["git_accounts_list", {}],
+      ["git_accounts_set", { host: "github.com", token: "ghp_x" }],
+      ["git_accounts_set", { host: "github.com", token: "bad" }],
+      ["git_accounts_set_default", { host: "github.com", login: "ada" }],
+      ["git_accounts_delete", { host: "github.com", login: "ada" }],
+      ["credentials_remote_account", { remoteUrl: url }],
+      ["credentials_set_remote_account", { remoteUrl: url, login: null }],
+    ]);
+  });
+
+  it("reads the Documents folder from Tauri's path plugin", async () => {
+    withMockedTauri({ "plugin:path|resolve_directory": () => "/Users/ada/Documents" });
+    await expect(new TauriPlatformAdapter().ui.documentsDir()).resolves.toBe("/Users/ada/Documents");
+  });
+});
+
 describe("browser git remote surfaces", () => {
   it("say they are unsupported", async () => {
     const { gitHttp, credentials } = new BrowserPlatformAdapter();
@@ -121,5 +181,8 @@ describe("browser git remote surfaces", () => {
     await expect(credentials.status("https://h/r.git", "/repo")).rejects.toBeInstanceOf(
       PlatformUnsupportedError,
     );
+    await expect(credentials.hostRepos()).rejects.toBeInstanceOf(PlatformUnsupportedError);
+    await expect(credentials.accounts()).rejects.toBeInstanceOf(PlatformUnsupportedError);
+    await expect(new BrowserPlatformAdapter().ui.documentsDir()).resolves.toBeNull();
   });
 });

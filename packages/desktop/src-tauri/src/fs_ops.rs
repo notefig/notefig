@@ -256,14 +256,28 @@ pub async fn read_directory(
     Result::ok(results)
 }
 
+/// Create `path` and its parents. `exclusive`: the folder itself must not
+/// exist yet, so a caller that cleans up on failure only ever removes a
+/// folder it made.
+async fn create_directory(path: &str, exclusive: bool) -> std::io::Result<()> {
+    if !exclusive {
+        return fs::create_dir_all(path).await;
+    }
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        fs::create_dir_all(parent).await?;
+    }
+    fs::create_dir(path).await
+}
+
 #[tauri::command]
-pub async fn create_directories(paths: Vec<String>) -> BatchResult<String> {
+pub async fn create_directories(paths: Vec<String>, exclusive: Option<bool>) -> BatchResult<String> {
     let mut result = BatchResult::new();
+    let exclusive = exclusive.unwrap_or(false);
 
     let tasks: Vec<_> = paths
         .into_iter()
         .map(|path| async move {
-            match fs::create_dir_all(&path).await {
+            match create_directory(&path, exclusive).await {
                 Ok(_) => Ok(path),
                 Err(err) => Err(map_io_error(&path, err)),
             }
@@ -1347,7 +1361,7 @@ mod tests {
             .to_string_lossy()
             .to_string();
 
-        let result = create_directories(vec![dir1.clone(), dir2.clone()]).await;
+        let result = create_directories(vec![dir1.clone(), dir2.clone()], None).await;
 
         assert_eq!(result.succeeded.len(), 2);
         assert!(result.failed.is_empty());
@@ -1357,11 +1371,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_create_directories_exclusive_refuses_an_existing_folder() {
+        let temp_dir = setup_test_dir();
+        let dir = temp_dir.path().join("parent/fresh").to_string_lossy().to_string();
+
+        let made = create_directories(vec![dir.clone()], Some(true)).await;
+        assert_eq!(made.succeeded, vec![dir.clone()]);
+
+        let again = create_directories(vec![dir.clone()], Some(true)).await;
+        assert!(again.succeeded.is_empty());
+        assert!(matches!(again.failed[0].error_type, FileSystemErrorType::AlreadyExists));
+    }
+
+    #[tokio::test]
     async fn test_create_directories_handles_failures() {
         let temp_dir = setup_test_dir();
         let invalid_dir = file_blocked_path(&temp_dir, "subdir");
 
-        let result = create_directories(vec![invalid_dir.clone()]).await;
+        let result = create_directories(vec![invalid_dir.clone()], None).await;
 
         assert!(result.succeeded.is_empty());
         assert_eq!(result.failed.len(), 1);

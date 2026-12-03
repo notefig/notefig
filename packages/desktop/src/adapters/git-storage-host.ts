@@ -219,16 +219,19 @@ export function createGitStorageHost(
 
     // Symlinks and modes have no representation on either backend: Tauri's
     // fs commands don't expose them and the FS Access API has no concept of
-    // them at all. isomorphic-git only reaches for these on repos that
-    // contain symlinks or mode changes, which we never author.
+    // them at all. A symlink a checkout brings (a cloned repository's) is
+    // written as git does with `core.symlinks=false`: a plain file holding
+    // its target. Nothing here reads one back as a link.
     readLink: async () => {
       throw new Error("Git host readLink is not supported on this adapter.");
     },
 
-    createSymlink: async () => {
-      throw new Error(
-        "Git host createSymlink is not supported on this adapter.",
-      );
+    createSymlink: async (target: string, rawPath: string): Promise<void> => {
+      const path = native(rawPath);
+      const result = await fs.writeBinaryFiles([
+        { path, data: new TextEncoder().encode(target) },
+      ]);
+      requireSuccess(path, result, "write");
     },
 
     chmod: async () => {

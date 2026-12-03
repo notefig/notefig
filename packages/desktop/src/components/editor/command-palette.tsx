@@ -27,6 +27,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   KeyRound,
+  CloudDownload,
 } from "lucide-react";
 import {
   Command,
@@ -98,7 +99,7 @@ interface CommandType {
 
 /** Push, pull and the credential they use, for the workspace's remote. */
 function gitCommands(core: Core, workspacePath: string, t: TFunction): CommandType[] {
-  const { credentials, gitHttp, ui } = core.platform;
+  const { gitHttp, ui } = core.platform;
   if (!gitHttp.supported) return [];
   const remote = () => core.workspace(workspacePath).gitRemote;
   const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -152,10 +153,10 @@ function gitCommands(core: Core, workspacePath: string, t: TFunction): CommandTy
           message: t("gitTokenMessage"),
           secret: true,
         });
-        return token?.trim() ? credentials.set(url, workspacePath, token) : undefined;
+        return token?.trim() ? remote().setToken(url, token) : undefined;
       }),
     ),
-    git("git-use-credentials", "gitUseCredentials", KeyRound, onCredential((url) => credentials.delete(url, workspacePath))),
+    git("git-use-credentials", "gitUseCredentials", KeyRound, onCredential((url) => remote().clearToken(url))),
   ];
 }
 
@@ -359,6 +360,18 @@ function usePaletteCommands(props: PaletteCommandProps): CommandType[] {
         icon: FolderOpen,
         action: handleOpenFolder,
       },
+      ...(core.remoteClone.available
+        ? [
+            {
+              id: "open-from-remote",
+              labelKey: "openFromRemote",
+              groupKey: "file",
+              keywordKey: "commandKeywords.openFromRemote",
+              icon: CloudDownload,
+              action: core.remoteClone.open,
+            },
+          ]
+        : []),
       {
         id: "close-workspace",
         labelKey: "closeWorkspace",

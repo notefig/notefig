@@ -137,7 +137,7 @@ function failure(path: string, error: unknown): FileSystemError {
   const code = (error as NodeJS.ErrnoException).code;
   return {
     path,
-    type: code === "ENOENT" ? "not_found" : "unknown",
+    type: code === "ENOENT" ? "not_found" : code === "EEXIST" ? "already_exists" : "unknown",
     message: error instanceof Error ? error.message : String(error),
   } as FileSystemError;
 }
@@ -226,9 +226,12 @@ export function nodeFs(): FileSystemSurface {
         await fsp.rm(path, { force: true });
         return path;
       }),
-    createDirectories: (paths) =>
+    createDirectories: (paths, options) =>
       batch(paths, async (path) => {
-        await fsp.mkdir(path, { recursive: true });
+        if (options?.exclusive) {
+          await fsp.mkdir(dirname(path), { recursive: true });
+          await fsp.mkdir(path);
+        } else await fsp.mkdir(path, { recursive: true });
         return path;
       }),
     deleteDirectories: (paths, options) =>
@@ -285,11 +288,16 @@ export function nodeFs(): FileSystemSurface {
 
 // --- The git worker --------------------------------------------------------
 
-/** A `gitWorker` whose services run in-process over `fs` and `http`. */
-export function inProcessGitWorker(fs: FileSystemSurface, http: GitHttpClient) {
-  const worker: GitWorker = {
+/** A `GitWorker` whose services run in-process over `fs` and `http`. */
+export function inProcessGit(fs: FileSystemSurface, http: GitHttpClient): GitWorker {
+  return {
     create: (repo) => new IsomorphicGitService(createGitStorageHost(fs, repo.gitDir), repo, { http }),
     dispose: () => {},
   };
+}
+
+/** The `gitWorker` module over `inProcessGit`. */
+export function inProcessGitWorker(fs: FileSystemSurface, http: GitHttpClient) {
+  const worker = inProcessGit(fs, http);
   return defineModule({ name: "gitWorker", register: () => worker });
 }

@@ -1,10 +1,9 @@
 /**
  * Sync in the status bar, for the focused workspace: its state, at a
- * glance. Pressing it opens the workspace's Remote tool in the sidebar
- * (`remote-panel.tsx`), where sync is set up and its stops are answered;
- * a project that asks this device opens it there once, on its own.
+ * glance. Pressing it opens the project's Sync settings
+ * (`sync-settings.tsx`), where sync is set up, a project that syncs is
+ * taken up on this device, and its stops are answered.
  */
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@notefig/ui/utils";
 import { useWorkspaceModule } from "@notefig/core/react";
@@ -16,11 +15,6 @@ export function SyncStatusCell({ workspacePath, onOpen }: { workspacePath: strin
   const { t } = useTranslation();
   const state = useSyncState(workspacePath);
   const sync = useWorkspaceModule(workspacePath, "sync");
-  const asking = state.setup === "ask";
-  // A project that syncs asks this device once, when it opens.
-  useEffect(() => {
-    if (asking) onOpen();
-  }, [asking, onOpen]);
   // A folder that isn't a repo, or the web: nothing to show.
   if (!sync || (state.setup === "unavailable" && !state.reason)) return null;
   const look = lookOf(state);
@@ -43,7 +37,7 @@ export function SyncStatusCell({ workspacePath, onOpen }: { workspacePath: strin
   );
 }
 
-/** Some of the user's text was replaced by a merge: the Remote tool lists it. */
+/** Some of the user's text was replaced by a merge: Sync settings list it. */
 function OverwrittenDot({ count }: { count: number }) {
   const { t } = useTranslation();
   if (count === 0) return null;

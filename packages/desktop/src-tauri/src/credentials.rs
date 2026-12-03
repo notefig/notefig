@@ -2,12 +2,16 @@
 //! `git_http.rs`: a token never reaches JS, the git worker or an agent.
 //!
 //! A remote's credential comes from, in order:
-//! 1. a token pasted into Notefig, kept in the OS keychain per remote
-//!    (`host/owner/repo`, see `git_http::remote_key`);
-//! 2. git's own credential helper (`git credential fill`), when git is
+//! 1. a token pasted into Notefig for one project's remote, kept in the OS
+//!    keychain per remote (`host/owner/repo`, see `git_http::remote_key`);
+//! 2. one of the user's accounts on the remote's host, added under
+//!    Settings → Git accounts (`account:<host>/<login>`): the one chosen
+//!    for this remote (`remote-account:<key>`), else the host's default
+//!    (the first added there, listed in `accounts`);
+//! 3. git's own credential helper (`git credential fill`), when git is
 //!    installed — whatever the user set up for git (osxkeychain, GCM,
 //!    libsecret, a store file) works as it does for git;
-//! 3. the GitHub CLI (`gh auth token`).
+//! 4. the GitHub CLI (`gh auth token`).
 //!
 //! What is found is held in memory for the session, never copied. A 401
 //! drops it (see `retry_after`), and a refused git or gh credential is
@@ -37,15 +41,27 @@ const EXTRA_BIN_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 #[serde(rename_all = "kebab-case")]
 pub enum Source {
     Stored,
+    Account,
     Git,
     GithubCli,
+    GitlabCli,
+}
+
+impl Source {
+    /// A token the user pasted into Notefig: a 401 on it reaches them,
+    /// instead of quietly moving on to another account.
+    fn pasted(self) -> bool {
+        matches!(self, Source::Stored | Source::Account)
+    }
 }
 
 #[derive(Clone)]
 pub struct Credential {
     pub username: String,
     pub token: String,
-    source: Source,
+    pub(crate) source: Source,
+    /// The account's login on its host, where known (a Git accounts token).
+    pub(crate) login: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -73,6 +89,9 @@ struct Session {
     /// instead of running the helpers each time; an explicit status asks again.
     missing: HashSet<Context>,
     refused: HashSet<(Context, Source)>,
+    /// Bumped by every credential change: a lookup that started before one
+    /// doesn't save what it found.
+    generation: u64,
 }
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -167,13 +186,174 @@ async fn git_fill(key: &str, repo: Option<&str>) -> Option<Credential> {
     let (host, path) = key.split_once('/')?;
     let input = format!("protocol=https\nhost={host}\npath={path}.git\n\n");
     let (username, token) = parse_fill(&run_tool("git", &["credential", "fill"], Some(input), repo).await?)?;
-    Some(Credential { username, token, source: Source::Git })
+    Some(Credential { username, token, source: Source::Git, login: None })
 }
 
-async fn github_cli(key: &str) -> Option<Credential> {
-    let (host, _) = key.split_once('/')?;
+async fn github_cli(host: &str) -> Option<Credential> {
     let token = run_tool("gh", &["auth", "token", "--hostname", host], None, None).await?.trim().to_string();
-    (!token.is_empty()).then(|| Credential { username: "x-access-token".into(), token, source: Source::GithubCli })
+    (!token.is_empty()).then(|| Credential { username: "x-access-token".into(), token, source: Source::GithubCli, login: None })
+}
+
+async fn gitlab_cli(host: &str) -> Option<Credential> {
+    let token = run_tool("glab", &["config", "get", "token", "--host", host], None, None).await?.trim().to_string();
+    (!token.is_empty()).then(|| Credential { username: "oauth2".into(), token, source: Source::GitlabCli, login: None })
+}
+
+/// Which host CLI signs in to `host`: `glab` for GitLab, `gh` otherwise.
+fn cli_source(host: &str) -> Source {
+    if host == "gitlab.com" || host.starts_with("gitlab.") { Source::GitlabCli } else { Source::GithubCli }
+}
+
+/// The host's own CLI sign-in, for the remote `key` (`host/path`).
+async fn host_cli(key: &str) -> Option<Credential> {
+    let (host, _) = key.split_once('/')?;
+    match cli_source(host) {
+        Source::GitlabCli => gitlab_cli(host).await,
+        _ => github_cli(host).await,
+    }
+}
+
+// ── The user's accounts (Settings → Git accounts) ──────────────────────
+
+/// The keychain entry listing the accounts added, in order: the first on a
+/// host is its default.
+const ACCOUNTS_INDEX: &str = "accounts";
+
+/// An account added under Git accounts: its token is kept on its own.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AccountRef {
+    pub host: String,
+    pub login: String,
+}
+
+/// One read-modify-write of the index at a time.
+static ACCOUNTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn token_key(host: &str, login: &str) -> String {
+    format!("account:{host}/{login}")
+}
+
+fn choice_key(remote: &str) -> String {
+    format!("remote-account:{remote}")
+}
+
+/// The accounts added, in order.
+pub(crate) async fn added_accounts() -> Vec<AccountRef> {
+    let saved = keychain(|entry| entry.get_password(), ACCOUNTS_INDEX).await.ok().flatten();
+    saved.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+}
+
+async fn write_accounts(list: Vec<AccountRef>) -> Result<(), String> {
+    let json = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+    keychain(move |entry| entry.set_password(&json), ACCOUNTS_INDEX).await?;
+    Ok(())
+}
+
+/// The default account's login on `host`: the first added there.
+pub(crate) fn default_login<'a>(list: &'a [AccountRef], host: &str) -> Option<&'a str> {
+    list.iter().find(|account| account.host == host).map(|account| account.login.as_str())
+}
+
+/// `list` with `host`/`login` first among `host`'s accounts (its default),
+/// the others in their order.
+fn promoted(list: Vec<AccountRef>, host: &str, login: &str) -> Vec<AccountRef> {
+    let (chosen, rest): (Vec<_>, Vec<_>) = list.into_iter().partition(|a| a.host == host && a.login == login);
+    let mut out = Vec::with_capacity(chosen.len() + rest.len());
+    let mut placed = false;
+    for account in rest {
+        if !placed && account.host == host {
+            out.extend(chosen.iter().cloned());
+            placed = true;
+        }
+        out.push(account);
+    }
+    if !placed {
+        out.extend(chosen);
+    }
+    out
+}
+
+/// The token added for `login` on `host`, if any.
+pub(crate) async fn account(host: &str, login: &str) -> Option<Credential> {
+    let token = keychain(|entry| entry.get_password(), &token_key(host, login)).await.ok().flatten()?;
+    Some(Credential { username: token_username(host).into(), token, source: Source::Account, login: Some(login.into()) })
+}
+
+async fn default_account(host: &str) -> Option<Credential> {
+    let list = added_accounts().await;
+    account(host, default_login(&list, host)?).await
+}
+
+/// Add `login`'s token on `host` (or replace it). The first account on a
+/// host becomes its default.
+pub(crate) async fn add_account(host: &str, login: &str, token: &str) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    let token = token.to_string();
+    keychain(move |entry| entry.set_password(&token), &token_key(host, login)).await?;
+    let mut list = added_accounts().await;
+    if !list.iter().any(|a| a.host == host && a.login == login) {
+        list.push(AccountRef { host: host.into(), login: login.into() });
+        write_accounts(list).await?;
+    }
+    clear_host_session(host);
+    Ok(())
+}
+
+/// Forget `login`'s token on `host`.
+pub(crate) async fn remove_account(host: &str, login: &str) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    keychain(|entry| entry.delete_credential(), &token_key(host, login)).await?;
+    let list = added_accounts().await.into_iter().filter(|a| !(a.host == host && a.login == login)).collect();
+    write_accounts(list).await?;
+    clear_host_session(host);
+    Ok(())
+}
+
+/// Make `login` the account every remote on `host` uses by default.
+pub(crate) async fn make_default(host: &str, login: &str) -> Result<(), String> {
+    let _one = ACCOUNTS.lock().await;
+    write_accounts(promoted(added_accounts().await, host, login)).await?;
+    clear_host_session(host);
+    Ok(())
+}
+
+/// The account chosen for the remote `key` (`host/owner/repo`), if one was.
+pub(crate) async fn remote_account(key: &str) -> Option<String> {
+    keychain(|entry| entry.get_password(), &choice_key(key)).await.ok().flatten()
+}
+
+/// Sign in to the remote `key` as `login`, or (None) as the host's default.
+pub(crate) async fn set_remote_account(key: &str, login: Option<String>) -> Result<(), String> {
+    match login {
+        Some(login) => keychain(move |entry| entry.set_password(&login), &choice_key(key)).await?,
+        None => keychain(|entry| entry.delete_credential(), &choice_key(key)).await?,
+    };
+    clear_remote_session(key);
+    Ok(())
+}
+
+/// The account a remote signs in with: the one chosen for it (added here,
+/// or one the user's own tools sign in as), else the host's default.
+async fn account_for_remote(key: &str) -> Option<Credential> {
+    let host = key.split('/').next().unwrap_or(key);
+    if let Some(login) = remote_account(key).await {
+        if let Some(found) = account(host, &login).await {
+            return Some(found);
+        }
+        if let Some(found) = crate::host_repos::tool_account(host, &login).await {
+            return Some(found);
+        }
+    }
+    default_account(host).await
+}
+
+/// A token as pasted: trimmed, and one word.
+pub(crate) fn clean_token(token: &str) -> Result<String, String> {
+    let token = token.trim();
+    if token.is_empty() || token.contains(char::is_whitespace) {
+        return Err("That doesn't look like a token.".into());
+    }
+    Ok(token.to_string())
 }
 
 // ── Resolution ──────────────────────────────────────────────────────────
@@ -181,7 +361,8 @@ async fn github_cli(key: &str) -> Option<Credential> {
 async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Credential> {
     let _one = RESOLVING.lock().await;
     let context = context(key, repo);
-    let (found, missing) = session(|s| (s.found.get(&context).cloned(), s.missing.contains(&context)));
+    let (found, missing, generation) =
+        session(|s| (s.found.get(&context).cloned(), s.missing.contains(&context), s.generation));
     if found.is_some() || (missing && !ask_again) {
         return found;
     }
@@ -189,19 +370,34 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
         username: token_username(key).into(),
         token,
         source: Source::Stored,
+        login: None,
     });
     let refused = |source| session(|s| s.refused.contains(&(context.clone(), source)));
+    let stored = match stored {
+        Some(found) => Some(found),
+        // A tool's account chosen for the remote gives way after a 401, as
+        // the tool would.
+        None => account_for_remote(key).await.filter(|found| found.source.pasted() || !refused(found.source)),
+    };
+    let cli = cli_source(key.split_once('/').map_or(key, |(host, _)| host));
     let found = match stored {
         Some(found) => Some(found),
         None if !refused(Source::Git) => match git_fill(key, repo).await {
             Some(found) => Some(found),
-            None if !refused(Source::GithubCli) => github_cli(key).await,
+            None if !refused(cli) => host_cli(key).await,
             None => None,
         },
-        None if !refused(Source::GithubCli) => github_cli(key).await,
+        None if !refused(cli) => host_cli(key).await,
         None => None,
     };
-    session(|s| match &found {
+    remember(context, found.as_ref(), generation);
+    found
+}
+
+/// Keep what a lookup found, unless credentials changed while it looked.
+fn remember(context: Context, found: Option<&Credential>, generation: u64) {
+    session(|s| match found {
+        _ if s.generation != generation => {}
         Some(found) => {
             s.missing.remove(&context);
             s.found.insert(context, found.clone());
@@ -210,7 +406,18 @@ async fn resolve(key: &str, ask_again: bool, repo: Option<&str>) -> Option<Crede
             s.missing.insert(context);
         }
     });
-    found
+}
+
+/// What the user's own tools sign in to a whole host with: git's helper
+/// (asked for the host alone), and the host's CLI (`gh` or `glab`).
+pub(crate) async fn user_tools(host: &str) -> [Option<Credential>; 2] {
+    let input = format!("protocol=https\nhost={host}\n\n");
+    let git = run_tool("git", &["credential", "fill"], Some(input), None)
+        .await
+        .as_deref()
+        .and_then(parse_fill)
+        .map(|(username, token)| Credential { username, token, source: Source::Git, login: None });
+    [git, host_cli(&format!("{host}/")).await]
 }
 
 /// The credential for a request to the remote `key`.
@@ -233,20 +440,38 @@ pub(crate) fn retry_after(key: &str, repo: Option<&str>, used: Option<&Credentia
         // The user may have switched credentials while this request ran.
         if s.found.get(&context).is_some_and(|found| found.token == used.token) {
             s.found.remove(&context);
-            if used.source != Source::Stored {
+            if !used.source.pasted() {
                 s.refused.insert((context, used.source));
             }
         }
     });
-    used.source != Source::Stored
+    !used.source.pasted()
+}
+
+/// Forget what was found for every remote on `host`.
+fn clear_host_session(host: &str) {
+    let on_host = |remote: &str| remote.split('/').next() == Some(host);
+    session(|s| {
+        s.generation += 1;
+        s.found.retain(|ctx, _| !on_host(&ctx.remote));
+        s.missing.retain(|ctx| !on_host(&ctx.remote));
+        s.refused.retain(|(ctx, _)| !on_host(&ctx.remote));
+    });
 }
 
 fn clear_remote_session(key: &str) {
     session(|s| {
+        s.generation += 1;
         s.found.retain(|ctx, _| ctx.remote != key);
         s.missing.retain(|ctx| ctx.remote != key);
         s.refused.retain(|(ctx, _)| ctx.remote != key);
     });
+}
+
+/// Forget everything found, missing or refused: the user signed in (or
+/// out) with their own tools, which Notefig only hears about when asked.
+pub(crate) fn forget_session() {
+    session(|s| *s = Session { generation: s.generation + 1, ..Session::default() });
 }
 
 fn key_of(remote_url: &str) -> Result<String, String> {
@@ -254,7 +479,7 @@ fn key_of(remote_url: &str) -> Result<String, String> {
 }
 
 async fn status_of(key: &str, repo: &str) -> Option<Status> {
-    resolve(key, true, Some(repo)).await.map(|found| Status { source: found.source, username: found.username })
+    resolve(key, true, Some(repo)).await.map(|found| Status { source: found.source, username: found.login.unwrap_or(found.username) })
 }
 
 /// What a request to this remote would use now.
@@ -267,10 +492,7 @@ pub async fn credentials_status(remote_url: String, repo_path: String) -> Result
 #[tauri::command]
 pub async fn credentials_set(remote_url: String, repo_path: String, token: String) -> Result<Option<Status>, String> {
     let key = key_of(&remote_url)?;
-    let token = token.trim().to_string();
-    if token.is_empty() || token.contains(char::is_whitespace) {
-        return Err("That doesn't look like a token.".into());
-    }
+    let token = clean_token(&token)?;
     keychain(move |entry| entry.set_password(&token), &key).await?;
     clear_remote_session(&key);
     Ok(status_of(&key, &repo_path).await)
@@ -285,9 +507,29 @@ pub async fn credentials_delete(remote_url: String, repo_path: String) -> Result
     Ok(status_of(&key, &repo_path).await)
 }
 
+/// The account chosen for this remote; None: the host's default.
+#[tauri::command]
+pub async fn credentials_remote_account(remote_url: String) -> Result<Option<String>, String> {
+    Ok(remote_account(&key_of(&remote_url)?).await)
+}
+
+/// Sign in to this remote as `login`, or (None) as the host's default.
+#[tauri::command]
+pub async fn credentials_set_remote_account(remote_url: String, login: Option<String>) -> Result<(), String> {
+    set_remote_account(&key_of(&remote_url)?, login).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gitlab_signs_in_through_glab_and_other_hosts_through_gh() {
+        assert_eq!(cli_source("gitlab.com"), Source::GitlabCli);
+        assert_eq!(cli_source("gitlab.example.org"), Source::GitlabCli);
+        assert_eq!(cli_source("github.com"), Source::GithubCli);
+        assert_eq!(cli_source("git.example.org"), Source::GithubCli);
+    }
 
     #[test]
     fn reads_git_credential_fill_output() {
@@ -306,7 +548,7 @@ mod tests {
     }
 
     fn credential(source: Source, token: &str) -> Credential {
-        Credential { username: "u".into(), token: token.into(), source }
+        Credential { username: "u".into(), token: token.into(), source, login: None }
     }
 
     #[test]
@@ -333,6 +575,71 @@ mod tests {
             assert!(s.found.get(&context).is_none());
             assert!(!s.refused.contains(&(context.clone(), Source::Stored)));
         });
+    }
+
+    #[test]
+    fn a_401_on_an_account_token_reaches_the_user() {
+        let key = "example.test/o/account";
+        let account = credential(Source::Account, "c");
+        session(|s| s.found.insert(context(key, Some("/repo")), account.clone()));
+        assert!(!retry_after(key, Some("/repo"), Some(&account), 401));
+    }
+
+    #[test]
+    fn a_lookup_started_before_a_credential_change_keeps_nothing() {
+        let ctx = context("github.com/team/stale", Some("/stale"));
+        let before = session(|s| s.generation);
+        clear_remote_session("github.com/team/stale");
+        remember(ctx.clone(), Some(&credential(Source::Git, "old")), before);
+        assert!(session(|s| !s.found.contains_key(&ctx)));
+        let now = session(|s| s.generation);
+        remember(ctx.clone(), Some(&credential(Source::Git, "new")), now);
+        assert!(session(|s| s.found.get(&ctx).is_some_and(|found| found.token == "new")));
+    }
+
+    #[test]
+    fn an_account_change_forgets_every_remote_on_its_host() {
+        let here = context("hosted.test/o/one", Some("/a"));
+        let elsewhere = context("other.test/o/one", Some("/a"));
+        session(|s| {
+            s.found.insert(here.clone(), credential(Source::Git, "a"));
+            s.found.insert(elsewhere.clone(), credential(Source::Git, "b"));
+        });
+        clear_host_session("hosted.test");
+        session(|s| {
+            assert!(!s.found.contains_key(&here));
+            assert!(s.found.contains_key(&elsewhere));
+        });
+    }
+
+    fn refs(pairs: &[(&str, &str)]) -> Vec<AccountRef> {
+        pairs.iter().map(|(host, login)| AccountRef { host: (*host).into(), login: (*login).into() }).collect()
+    }
+
+    #[test]
+    fn the_first_account_on_a_host_is_its_default() {
+        let list = refs(&[("gitlab.com", "g"), ("github.com", "ada"), ("github.com", "work")]);
+        assert_eq!(default_login(&list, "github.com"), Some("ada"));
+        assert_eq!(default_login(&list, "gitlab.com"), Some("g"));
+        assert_eq!(default_login(&list, "example.com"), None);
+    }
+
+    #[test]
+    fn making_an_account_the_default_moves_it_first_on_its_host_only() {
+        let list = refs(&[("gitlab.com", "g"), ("github.com", "ada"), ("github.com", "work")]);
+        assert_eq!(
+            promoted(list.clone(), "github.com", "work"),
+            refs(&[("gitlab.com", "g"), ("github.com", "work"), ("github.com", "ada")])
+        );
+        assert_eq!(promoted(list.clone(), "github.com", "ada"), list);
+        assert_eq!(promoted(list.clone(), "github.com", "nobody"), list);
+    }
+
+    #[test]
+    fn checks_a_pasted_token() {
+        assert_eq!(clean_token("  ghp_x \n"), Ok("ghp_x".into()));
+        assert!(clean_token("two words").is_err());
+        assert!(clean_token(" ").is_err());
     }
 
     #[test]
@@ -366,7 +673,7 @@ mod tests {
         let first = context("example.test/o/local", Some("/one"));
         let second = context("example.test/o/local", Some("/two"));
         session(|s| {
-            s.found.insert(first, Credential { username: "one".into(), token: "a".into(), source: Source::Git });
+            s.found.insert(first, Credential { username: "one".into(), token: "a".into(), source: Source::Git, login: None });
             assert!(s.found.get(&second).is_none());
         });
     }

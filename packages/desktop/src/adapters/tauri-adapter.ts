@@ -22,6 +22,9 @@ import type {
   IgnoreRulesOption,
   CredentialStatus,
   CredentialsSurface,
+  GitAccount,
+  HostListing,
+  HostRepo,
   GitHttpRequestSpec,
   GitHttpResponseSpec,
   GitHttpSurface,
@@ -101,6 +104,13 @@ function appStatusActivations(status: AppStatus): Map<string, () => void> {
 }
 
 // ---------- Git HTTP and credentials ----------
+
+/** Rust rejects with the sentence to show, as a string. */
+const sentence = <T>(call: Promise<T>): Promise<T> =>
+  call.catch((error: unknown) => {
+    throw new Error(String(error));
+  });
+
 // `git_http.rs` takes the body raw on the IPC channel and the rest in one
 // header, and answers with one buffer: a 4-byte big-endian length, the
 // JSON `{status, headers}` it measures, then the body.
@@ -176,6 +186,7 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
 
   readonly ui: PlatformUiSurface = {
     pickDirectory: this.pickDirectory.bind(this),
+    documentsDir: async () => (await import("@tauri-apps/api/path")).documentDir(),
     promptText: this.promptText.bind(this),
     openExternal: this.openExternal.bind(this),
     revealInFolder: (path) => revealItemInDir(path),
@@ -211,6 +222,15 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
       invoke<CredentialStatus | null>("credentials_set", { remoteUrl, repoPath, token }),
     delete: (remoteUrl, repoPath) =>
       invoke<CredentialStatus | null>("credentials_delete", { remoteUrl, repoPath }),
+    accounts: () => invoke<GitAccount[]>("git_accounts_list"),
+    refreshAccounts: () => invoke<GitAccount[]>("git_accounts_refresh"),
+    addAccount: (host, token) => sentence(invoke<GitAccount[]>("git_accounts_set", { host, token })),
+    removeAccount: (host, login) => sentence(invoke<GitAccount[]>("git_accounts_delete", { host, login })),
+    setDefaultAccount: (host, login) => sentence(invoke<GitAccount[]>("git_accounts_set_default", { host, login })),
+    remoteAccount: (remoteUrl) => invoke<string | null>("credentials_remote_account", { remoteUrl }),
+    setRemoteAccount: (remoteUrl, login) => sentence(invoke<void>("credentials_set_remote_account", { remoteUrl, login })),
+    hostRepos: () => invoke<HostListing[]>("host_repos_list"),
+    createHostRepo: (host, login, name) => sentence(invoke<HostRepo>("host_repos_create", { host, login, name })),
   };
 
   private async pickDirectory(title: string): Promise<string | null> {
@@ -283,10 +303,12 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
 
   private async createDirectories(
     paths: string[],
+    options?: { exclusive?: boolean },
   ): Promise<BatchResult<string>> {
     try {
       const result = await invoke<BatchResult<string>>("create_directories", {
         paths,
+        exclusive: options?.exclusive ?? false,
       });
       return result;
     } catch (error) {

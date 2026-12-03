@@ -322,11 +322,15 @@ export class BrowserFsPlatformAdapter extends BaseBrowserAdapter {
 
   protected async createDirectories(
     paths: string[],
+    options?: { exclusive?: boolean },
   ): Promise<BatchResult<string>> {
     const succeeded: string[] = [];
     const failed: FileSystemError[] = [];
     for (const path of paths) {
       try {
+        if (options?.exclusive && (await this.resolveDirectory(path, false).then(() => true, () => false))) {
+          throw new FsError("already_exists", path);
+        }
         await this.resolveDirectory(path, true);
         succeeded.push(path);
       } catch (error) {

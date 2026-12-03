@@ -27,8 +27,9 @@ import { sshProblemOf } from "@/modules/git-remote";
 import { gitWorkerModule, type GitWorker } from "@/modules/git-worker";
 import { projectSettingsModule, type ProjectSettingsApi } from "@/modules/project-settings";
 import { appDirExcludeModule, type GitExcludes } from "@/modules/app-dir-exclude";
-import { APP_DIR_NAME, USER_REPO_EXCLUDE_LINES } from "@/utils/app-dir";
+import { APP_DIR_NAME, PROJECT_CONFIG_REL_PATH, USER_REPO_EXCLUDE_LINES } from "@/utils/app-dir";
 import { path as pathutil } from "@/utils/path";
+import { getFileName } from "@/utils/fs";
 import { captureError } from "@/telemetry/telemetry";
 import {
   INITIAL_SYNC_STATE,
@@ -63,6 +64,14 @@ export interface WorkspaceSync {
   /** Check push access, then sync this device — and the project, for
    *  everyone, if it didn't sync yet. Rejects with what to fix. */
   turnOn(): Promise<void>;
+  /** For an `unpublished` folder: check that `url` is an empty repository
+   *  this device can push to, and say what publishing would send. Nothing
+   *  in the folder changes. Rejects with what to fix. */
+  previewPublish(url: string): Promise<PublishPreview>;
+  /** Push this folder (its branch, or a first commit of what's in it) to
+   *  the empty repository at `url`, then sync it, for everyone who clones
+   *  it. Rejects with what to fix. */
+  publish(url: string): Promise<void>;
   /** Not on this device: a local copy. */
   decline(): Promise<void>;
   /** Commit `sync.enabled: false` and push it; every device stops. */
@@ -115,6 +124,19 @@ export interface WorkspaceSyncDeps {
   engine?: { setTimer?: (run: () => void, ms: number) => () => void; onBlur?: (l: () => void) => () => void };
 }
 
+/** What publishing a folder would send. */
+export interface PublishPreview {
+  /** Files in the first push. */
+  files: number;
+  /** Top-level files and folders here that stay out, sorted. */
+  excluded: string[];
+  branch: string;
+  /** The branch's commits, all pushed with it: whatever they held goes
+   *  too, even a file deleted or left out since. 0 for a folder that
+   *  isn't a repository yet. */
+  commits: number;
+}
+
 /** `.git/notefig-sync.json`: this clone's answer. */
 interface SyncDevice {
   deviceId: string;
@@ -155,6 +177,32 @@ function accessMessage(error: unknown, remote: SyncRemote): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Why there's no remote to sync with, and whether publishing to one
+ *  would give it one. */
+interface NoRemote {
+  reason: string;
+  publishable: boolean;
+}
+
+const noRemote = (reason: string): NoRemote => ({ reason, publishable: false });
+
+/** The branch a folder that isn't a repository yet is published on. */
+const DEFAULT_BRANCH = "main";
+
+/** What a first push of the folder would hold: its commits' files when it
+ *  has any, what's waiting to be committed, and the project's config,
+ *  which publishing writes. */
+async function filesToPublish(git: GitService, committed: boolean): Promise<Set<string>> {
+  const [status, tracked] = await Promise.all([git.status(), committed ? git.listFiles().catch(() => []) : []]);
+  return new Set([...tracked, ...status.untracked, ...status.staged.map((change) => change.path), PROJECT_CONFIG_REL_PATH]);
+}
+
+/** The top-level names in a folder that nothing in `files` is under. */
+function leftOut(names: string[], files: Set<string>): string[] {
+  const kept = new Set([...files].map((file) => file.split("/")[0]));
+  return names.filter((name) => name !== ".git" && !kept.has(name)).sort();
+}
+
 export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
   const root = pathutil.normalize(deps.workspacePath);
   const gitDir = pathutil.join(root, ".git");
@@ -169,6 +217,9 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
   let chain: Promise<void> = Promise.resolve();
   /** Sync was just turned on here: the first commit takes everything. */
   let fullScan = false;
+  /** A publish is setting the project up: its settings write isn't a
+   *  change to act on. */
+  let publishing = false;
   let disposed = false;
 
   const dispatch = (event: SyncEvent) => {
@@ -199,20 +250,36 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
    *  pushes to (git's own upstream rules), or why there is none. Sync
    *  pulls and pushes one branch, so a branch whose pulls and pushes go to
    *  different places is left to git. */
-  const readRemote = async (): Promise<SyncRemote | string> => {
+  const readRemote = async (): Promise<SyncRemote | NoRemote> => {
     try {
       const git = service();
       const [pull, push] = await Promise.all([git.remoteTarget("pull"), git.remoteTarget("push")]);
-      if ("problem" in pull) return pull.problem;
-      if ("problem" in push) return push.problem;
+      if ("problem" in pull) return { reason: pull.problem, publishable: pull.kind !== "detached" };
+      if ("problem" in push) return { reason: push.problem, publishable: push.kind !== "detached" };
       if (pull.url !== push.url || pull.remoteRef !== push.remoteRef) {
-        return `${push.branch} pulls from one branch and pushes to another. Sync needs them to be the same branch.`;
+        return noRemote(`${push.branch} pulls from one branch and pushes to another. Sync needs them to be the same branch.`);
       }
-      if (!isHttpsRemote(push.url) && !isSshRemote(push.url)) return "Sync works with HTTPS and SSH remotes.";
+      if (!isHttpsRemote(push.url) && !isSshRemote(push.url)) return noRemote("Sync works with HTTPS and SSH remotes.");
       return { url: push.url, branch: push.branch };
     } catch {
-      return "Couldn't read this repository.";
+      return noRemote("Couldn't read this repository.");
     }
+  };
+
+  /** Publishing goes only to an empty repository this device can push
+   *  to; rejects with what to fix. */
+  const checkEmptyRemote = async (remote: { url: string; credential: string }) => {
+    if (!isHttpsRemote(remote.url) && !isSshRemote(remote.url)) {
+      throw new Error("Enter an HTTPS or SSH address, like https://github.com/owner/repo.");
+    }
+    let refs;
+    try {
+      // The push advertisement answers only to someone who may push.
+      refs = await service().listRemoteRefs(remote, ["refs/heads/"], { forPush: true });
+    } catch (error) {
+      throw new Error(accessMessage(error, { url: remote.url, branch: DEFAULT_BRANCH }));
+    }
+    if (refs.length > 0) throw new Error(`${remoteLabel(remote.url)} isn't empty. Publish to a new, empty repository.`);
   };
 
   const startEngine = async (remote: SyncRemote) => {
@@ -288,8 +355,8 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
   };
 
   /** For a project that syncs: this device's setup. */
-  const answer = (remote: SyncRemote | string): Extract<SyncEvent, { type: "setup" }> => {
-    if (typeof remote === "string") return { type: "setup", setup: "unavailable", remote: null, reason: remote };
+  const answer = (remote: SyncRemote | NoRemote): Extract<SyncEvent, { type: "setup" }> => {
+    if ("reason" in remote) return { type: "setup", setup: "unavailable", remote: null, reason: remote.reason };
     return { type: "setup", setup: !device ? "ask" : device.on ? "on" : "declined", remote };
   };
 
@@ -310,14 +377,18 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     // the app dir's contents out on its own, should that refresh fail.
     // `.notefig/` outside a block, as older builds wrote it, would keep
     // the config out.
+    await writeExcludes(gitDir, excludes);
+    await startEngine(next.remote);
+  };
+
+  const writeExcludes = async (into: string, excludes: string[]) => {
     await deps.excludes.refresh(root);
     await deps.excludes.setBlock(
-      gitDir,
+      into,
       "notefig sync",
       [...USER_REPO_EXCLUDE_LINES, ...BUILT_IN_EXCLUDES, ...excludes],
       [`${APP_DIR_NAME}/`],
     );
-    await startEngine(next.remote);
   };
 
   /** Read the project's and this device's answers, and act on them. */
@@ -334,7 +405,7 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     });
 
   const offSettings = deps.hooks.on("project-settings:changed", ({ workspacePath }) => {
-    if (pathutil.normalize(workspacePath) === root && state.setup !== "unavailable") void evaluate();
+    if (pathutil.normalize(workspacePath) === root && state.setup !== "unavailable" && !publishing) void evaluate();
   });
 
   // Open: a project that doesn't sync, or a folder that isn't a repo,
@@ -361,15 +432,21 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     },
     async inspect() {
       await ready;
-      if (state.setup !== "off") return;
+      // A folder that isn't a repo stopped at open without reading git.
+      if (state.setup !== "off" && !(state.setup === "unavailable" && deps.supported)) return;
+      // A folder with no repository can be published as it is; starting a
+      // git worker to learn that would keep one alive for the workspace.
+      const [repo] = await deps.fs.exists([gitDir]);
+      if (!repo?.exists) return dispatch({ type: "setup", setup: "unpublished", remote: null });
       const remote = await readRemote();
-      if (typeof remote === "string") dispatch({ type: "setup", setup: "unavailable", remote: null, reason: remote });
-      else dispatch({ type: "setup", setup: "off", remote });
+      if (!("reason" in remote)) dispatch({ type: "setup", setup: "off", remote });
+      else if (remote.publishable) dispatch({ type: "setup", setup: "unpublished", remote: null });
+      else dispatch({ type: "setup", setup: "unavailable", remote: null, reason: remote.reason });
     },
     async turnOn() {
       await ready;
       const remote = await readRemote();
-      if (typeof remote === "string") throw new Error(remote);
+      if ("reason" in remote) throw new Error(remote.reason);
       try {
         // The push advertisement answers only to someone who may push.
         await service().listRemoteRefs({ url: remote.url, credential: root }, [`refs/heads/${remote.branch}`], { forPush: true });
@@ -385,6 +462,71 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
       // carries it.
       if (settings.sync?.enabled !== true) await deps.projectSettings.update(root, { sync: { enabled: true } });
       await evaluate();
+    },
+    async previewPublish(url) {
+      await ready;
+      await checkEmptyRemote({ url: url.trim(), credential: root });
+      const excludes = (await deps.projectSettings.read(root)).sync?.exclude ?? [];
+      const [repo] = await deps.fs.exists([gitDir]);
+      // A folder that isn't a repo yet is counted through a scratch repo in
+      // the app dir, which is never synced, and removed after.
+      const scratch = repo?.exists ? null : pathutil.join(root, APP_DIR_NAME, "publish-preview.git");
+      const git = scratch ? deps.gitWorker.create({ repoPath: root, gitDir: scratch }) : service();
+      try {
+        if (scratch) await git.init({ defaultBranch: DEFAULT_BRANCH });
+        await writeExcludes(scratch ?? gitDir, excludes);
+        const [files, entries, branch, history] = await Promise.all([
+          filesToPublish(git, !scratch),
+          deps.fs.readDirectory(root),
+          git.currentBranch(),
+          scratch ? [] : git.log({ ref: "HEAD" }).catch(() => []),
+        ]);
+        const names = entries.ok ? entries.value.map((entry) => getFileName(entry.path)) : [];
+        return { files: files.size, excluded: leftOut(names, files), branch: branch ?? DEFAULT_BRANCH, commits: history.length };
+      } finally {
+        if (scratch) {
+          deps.gitWorker.dispose(scratch);
+          await deps.fs.deleteDirectories([scratch], { recursive: true });
+        }
+      }
+    },
+    async publish(url) {
+      await ready;
+      const target = { url: url.trim(), credential: root };
+      await checkEmptyRemote(target);
+      publishing = true;
+      try {
+        await serial(async () => {
+          const git = service();
+          const [repo] = await deps.fs.exists([gitDir]);
+          if (!repo?.exists) await git.init({ defaultBranch: DEFAULT_BRANCH });
+          const branch = (await git.currentBranch()) ?? DEFAULT_BRANCH;
+          // For everyone who clones it; the first commit carries it.
+          const settings = await deps.projectSettings.read(root);
+          if (settings.sync?.enabled !== true) await deps.projectSettings.update(root, { sync: { enabled: true } });
+          await writeExcludes(gitDir, settings.sync?.exclude ?? []);
+          const head = await git.listFiles().then(() => true, () => false);
+          if (!head) {
+            const [name, email] = await Promise.all([git.getConfig("user.name"), git.getConfig("user.email")]);
+            const author = name && email ? { name, email } : FALLBACK_AUTHOR;
+            await git.addAllAndCommit({ message: `notefig: ${author.name} published ${getFileName(root)}`, author });
+          }
+          await git.setConfig("remote.origin.url", target.url);
+          await git.setConfig("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+          await git.setConfig(`branch.${branch}.remote`, "origin");
+          await git.setConfig(`branch.${branch}.merge`, `refs/heads/${branch}`);
+          const pushTo = await git.remoteTarget("push");
+          if ("problem" in pushTo) throw new Error(pushTo.problem);
+          try {
+            await git.pushBranch(target, pushTo);
+          } catch (error) {
+            throw new Error(accessMessage(error, { url: target.url, branch }));
+          }
+        });
+      } finally {
+        publishing = false;
+      }
+      await this.turnOn();
     },
     async decline() {
       await serial(() => writeDevice({ deviceId: device?.deviceId ?? globalThis.crypto.randomUUID(), on: false }));

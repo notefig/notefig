@@ -257,9 +257,14 @@ export interface FileSystemSurface {
 
   /**
    * Create directories (creates parent directories if needed)
+   * @param options.exclusive - Fail on a directory that already exists, so
+   *   a caller that removes it on failure only removes one it made
    * @returns Batch result with succeeded paths and failed operations
    */
-  createDirectories(paths: string[]): Promise<BatchResult<string>>;
+  createDirectories(
+    paths: string[],
+    options?: { exclusive?: boolean },
+  ): Promise<BatchResult<string>>;
 
   /**
    * Delete directories
@@ -563,6 +568,9 @@ export interface PlatformUiSurface {
    */
   pickDirectory(title: string): Promise<string | null>;
 
+  /** The user's Documents folder; null where there is none (the web). */
+  documentsDir(): Promise<string | null>;
+
   /**
    * Ask the user for a single line of text (e.g. a link URL).
    * window.prompt is not implemented inside the Tauri webview, so callers
@@ -650,8 +658,9 @@ export interface GitHttpSurface {
 }
 
 /** Where a remote's credential comes from, in the order tried: a token
- *  pasted into Notefig, git's credential helper, the GitHub CLI. */
-export type CredentialSource = "stored" | "git" | "github-cli";
+ *  pasted for the project, the user's Git accounts token for the host,
+ *  git's credential helper, the GitHub CLI. */
+export type CredentialSource = "stored" | "account" | "git" | "github-cli" | "gitlab-cli";
 
 /** The credential used for a remote: never the secret. */
 export interface CredentialStatus {
@@ -672,6 +681,63 @@ export interface CredentialsSurface {
   set(remoteUrl: string, repoPath: string, token: string): Promise<CredentialStatus | null>;
   /** Forget the pasted token: back to the user's git credentials. */
   delete(remoteUrl: string, repoPath: string): Promise<CredentialStatus | null>;
+  /** Every account on each host Git accounts covers (GitHub, GitLab),
+   *  each host's default first: those added, then the user's own tools'. */
+  accounts(): Promise<GitAccount[]>;
+  /** Forget what every remote was found to sign in with (or not), then
+   *  list the accounts: picks up a sign-in made with the user's own tools. */
+  refreshAccounts(): Promise<GitAccount[]>;
+  /** Add an account on `host` with a pasted token, once the host accepts
+   *  it (replacing the token of one already added). Rejects with why not;
+   *  answers with every account after. */
+  addAccount(host: string, token: string): Promise<GitAccount[]>;
+  /** Remove an account added on `host`. */
+  removeAccount(host: string, login: string): Promise<GitAccount[]>;
+  /** Make an added account its host's default. */
+  setDefaultAccount(host: string, login: string): Promise<GitAccount[]>;
+  /** The account chosen for the remote `url`; null: the host's default. */
+  remoteAccount(remoteUrl: string): Promise<string | null>;
+  /** Sign in to `url` as `login`, or (null) as the host's default. */
+  setRemoteAccount(remoteUrl: string, login: string | null): Promise<void>;
+  /** The user's repositories across their accounts on each host; hosts
+   *  they aren't signed in to are left out. */
+  hostRepos(): Promise<HostListing[]>;
+  /** Create an empty private repository under the account `login` on
+   *  `host`. Rejects with what to do instead. */
+  createHostRepo(host: string, login: string, name: string): Promise<HostRepo>;
+}
+
+/** One account the user can sign in to a host as. */
+export interface GitAccount {
+  host: string;
+  /** Where its token comes from: added in Notefig, or the user's tools. */
+  source: Exclude<CredentialSource, "stored">;
+  /** Their login on the host, when it answered. */
+  login: string | null;
+  /** What every remote on the host signs in with unless one is chosen. */
+  isDefault: boolean;
+  /** The host refused the token. */
+  rejected: boolean;
+}
+
+/** A repository on a host, from its API. */
+export interface HostRepo {
+  host: string;
+  /** `owner/name`. */
+  fullName: string;
+  /** Its HTTPS clone URL. */
+  url: string;
+  private: boolean;
+  defaultBranch: string | null;
+  /** In KiB, where the host says (GitHub). */
+  sizeKb: number | null;
+  /** The login of the account that sees it. */
+  account: string | null;
+}
+
+export interface HostListing {
+  host: string;
+  repos: HostRepo[];
 }
 
 /**
