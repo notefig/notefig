@@ -20,6 +20,7 @@ import type { PromptWidgetHost } from "@notefig/widgets";
 import {
   fakePromptWidgetHost,
   testPrompts,
+  testReviewRanges,
   withHost,
   type TestPrompts,
 } from "@notefig/widgets/testing";
@@ -808,5 +809,51 @@ describe("a restored widget (MET-251)", () => {
     expect(widgetElement()?.querySelector("[data-blob-phase]")?.getAttribute("data-blob-phase")).toBe("done");
     expect(widgetElement()?.textContent).toContain("Shortened it.");
     expect(widgetTaskId(editor)).toBe("task_saved");
+  });
+});
+
+describe("dismissing a settled widget (MET-307)", () => {
+  const WIDGET = `<div data-type="ai-prompt" data-blob-id="blob_m" data-task-id="${TASK}"></div>`;
+
+  /** A widget whose finished round changed the document: the changes it
+   *  left are saved for review. */
+  async function settledWithChanges(content: string): Promise<Editor> {
+    prompts = testPrompts({
+      reviewRanges: testReviewRanges({
+        "/ws/doc.md": {
+          fingerprint: "f",
+          changes: [{ blobId: "blob_m", turnId: TURN, from: 1, to: 3 }],
+        },
+      }),
+    });
+    host = fakePromptWidgetHost();
+    await prompts.send("blob_m", "hi", { taskId: TASK, turnId: TURN });
+    prompts.setTurn(TURN, TASK, "completed");
+    const editor = await mount(content);
+    await act(async () => {
+      await tick();
+    });
+    expect(prompts.prompts.get("blob_m").state).toEqual({
+      name: "settled",
+      outcome: "done",
+    });
+    return editor;
+  }
+
+  it.each([
+    ["between paragraphs", `<p>Hi</p>${WIDGET}<p>after</p>`],
+    ["leading a list item", `<ul><li>${WIDGET}<p>A. Shared predicates</p></li></ul><p>x</p>`],
+  ])("✕ removes it %s, and it never turns back into a running one", async (_, content) => {
+    const editor = await settledWithChanges(content);
+    const dismiss = document.querySelector(
+      'button[aria-label="promptBlobDismiss"]',
+    ) as HTMLButtonElement | null;
+    expect(dismiss).toBeTruthy();
+    await act(async () => {
+      dismiss!.click();
+      await tick();
+    });
+    expect(widgetCount(editor)).toBe(0);
+    expect(prompts.prompts.get("blob_m").state.name).toBe("composing");
   });
 });

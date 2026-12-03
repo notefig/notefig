@@ -332,19 +332,26 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
       return;
     }
     widgets.set(blobId, next);
-    // Review state belongs to the watched round: a new send, a dismiss or an
-    // edit moves the widget off its round, and what that round changed
-    // stops being this widget's to show — in open documents and saved
-    // ones alike. Taking a round up (a restore adopting its stored round)
-    // is not moving off one: its saved ranges are what it restores.
-    if (previous.boundTurnId && next.boundTurnId !== previous.boundTurnId) {
-      review.discard(blobId);
-    }
     if (
       next.boundTurnId !== previous.boundTurnId ||
       next.boundTaskId !== previous.boundTaskId
     ) {
       rewatch(blobId);
+    }
+    // Review state belongs to the watched round: a new send, a dismiss or an
+    // edit moves the widget off its round, and what that round changed
+    // stops being this widget's to show — in open documents and saved
+    // ones alike. Taking a round up (a restore adopting its stored round)
+    // is not moving off one: its saved ranges are what it restores.
+    //
+    // After the rewatch: the saved ranges live on the round's record, so
+    // forgetting them rewrites it and the widget hears its record again.
+    // Folded through the old watch, the round it just left — its turn
+    // ended, its record no longer the bound one's — would read as running,
+    // and a dismissed widget would come back working and unremovable
+    // (MET-307).
+    if (previous.boundTurnId && next.boundTurnId !== previous.boundTurnId) {
+      review.discard(blobId);
     }
     emit(blobId);
   };

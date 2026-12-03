@@ -21,25 +21,34 @@ import type {
  *  `saved` is what a previous run left. */
 export function testReviewRanges(
   saved: Record<string, SavedReviewRanges> = {},
-): ReviewRangeStore & { saved: Map<string, SavedReviewRanges> } {
+): ReviewRangeStore & {
+  saved: Map<string, SavedReviewRanges>;
+  /** Called with each widget whose ranges a `forget` dropped. */
+  onForget?: (blobId: string) => void;
+} {
   const byDocument = new Map(Object.entries(saved));
-  return {
+  const store: ReturnType<typeof testReviewRanges> = {
     saved: byDocument,
     loadAll: async () => new Map(byDocument),
     save(documentPath, ranges) {
       byDocument.set(documentPath, ranges);
     },
     forget(blobId) {
+      let dropped = false;
       for (const ranges of byDocument.values()) {
-        ranges.changes = ranges.changes.filter((change) => change.blobId !== blobId);
+        const kept = ranges.changes.filter((change) => change.blobId !== blobId);
+        dropped ||= kept.length !== ranges.changes.length;
+        ranges.changes = kept;
       }
+      if (dropped) store.onForget?.(blobId);
     },
   };
+  return store;
 }
 
 export function testPrompts({
   reviewRanges = testReviewRanges(),
-}: { reviewRanges?: ReviewRangeStore } = {}) {
+}: { reviewRanges?: ReturnType<typeof testReviewRanges> } = {}) {
   const turns = new Map<string, AgentTurn>();
   const tasks = new Map<string, Partial<AgentTaskRow>>();
   const pending = new Set<string>();
@@ -85,6 +94,12 @@ export function testPrompts({
   /** Store (or overwrite) a widget's newest round, as the app does. */
   const storeRound = (blobId: string, round: StoredRound): void => {
     stored.set(blobId, round);
+    for (const listener of [...storedListeners]) listener();
+  };
+
+  // The app keeps review ranges on the round rows, so forgetting a
+  // widget's ranges rewrites its rounds: its stored round is heard again.
+  reviewRanges.onForget = () => {
     for (const listener of [...storedListeners]) listener();
   };
 
