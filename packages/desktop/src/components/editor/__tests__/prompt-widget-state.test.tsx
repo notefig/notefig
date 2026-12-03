@@ -17,7 +17,9 @@ import { Editor, EditorContent, useEditor } from "@tiptap/react";
 import { editorExtensions } from "@/components/editor/tiptap-editor-kit";
 import { widgetRendererNodes, selectionDraft, promptDraftRange } from "@notefig/widgets";
 import type { PromptWidgetHost } from "@notefig/widgets";
+import type { AgentEntry } from "@notefig/shared/agent";
 import {
+  EMPTY_ROUND,
   fakePromptWidgetHost,
   testPrompts,
   testReviewRanges,
@@ -253,6 +255,44 @@ describe("a running widget", () => {
     });
     expect(prompts.prompts.get(blobId).boundTaskId).toBeNull();
     expect(widgetTaskId(editor)).toBeNull();
+  });
+});
+
+describe("a widget that answered and works on (MET-308)", () => {
+  it("shows the answer while the agent goes on, through a permission it asks for", async () => {
+    const { editor } = await runningWidget();
+    vi.mocked(host.useRound).mockReturnValue({
+      ...EMPTY_ROUND,
+      entries: [
+        {
+          id: "evt_1",
+          taskId: TASK,
+          turnId: TURN,
+          type: "tool_call",
+          toolCall: {
+            toolCallId: "call_1",
+            title: "widget_respond",
+            status: "completed",
+            rawInput: { kind: "answer", markdown: "Added the table" },
+          },
+          createdAt: 0,
+        } as AgentEntry,
+      ],
+    });
+    const face = () => document.querySelector("[data-blob-phase]");
+    await act(async () => {
+      prompts.setPendingPermission(TASK, true);
+      await tick();
+    });
+    expect(face()?.getAttribute("data-blob-phase")).toBe("needs-permission");
+    expect(face()?.textContent).toContain("Added the table");
+    await act(async () => {
+      prompts.setPendingPermission(TASK, false);
+      await tick();
+    });
+    expect(face()?.getAttribute("data-blob-phase")).toBe("running");
+    expect(face()?.textContent).toContain("Added the table");
+    expect(widgetCount(editor)).toBe(1);
   });
 });
 

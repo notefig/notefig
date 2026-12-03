@@ -73,6 +73,7 @@ import {
   deriveActiveToolLine,
   deriveLatestAssistantLine,
   deriveQueuePosition,
+  deriveWidgetResponse,
   deriveComposerKeyAction,
   type ComposerKeyAction,
   widgetPromptTarget,
@@ -272,7 +273,8 @@ function usePromptBlobRound({
  * answer, the summary, the error, the files it touched — is its stored
  * outcome (MET-251), the same live or after a restart. Only what a working
  * agent is doing right now comes from the transcript: the live tool line,
- * the assistant teaser, the queue position.
+ * the assistant teaser, the queue position, and an answer it gave before
+ * it finished (MET-308).
  */
 function usePromptBlobDisplay({
   review,
@@ -303,11 +305,16 @@ function usePromptBlobDisplay({
   const toolLine = useDebouncedActiveToolLine(rawActiveToolLine);
   // A compaction says so on the status row, and leaves nothing once done.
   const activeToolLine = compacting ? t("promptBlobCompacting") : toolLine;
+  const outcome = outcomeDisplay(
+    widget.outcome,
+    widget.state.name === "settled" && widget.state.outcome === "cancelled",
+  );
   return {
-    ...outcomeDisplay(
-      widget.outcome,
-      widget.state.name === "settled" && widget.state.outcome === "cancelled",
-    ),
+    ...outcome,
+    widgetResponse:
+      running || phase === "needs-permission"
+        ? deriveWidgetResponse(sortedEntries)
+        : outcome.widgetResponse,
     activeToolLine,
     // The live teaser under the status line.
     assistantTeaser:
@@ -713,8 +720,12 @@ function SentFace({
   return null;
 }
 
-/** The in-flight card: the shimmer status row, and — while the agent waits
- *  on a permission — the permission card under it. */
+/** The in-flight card: the shimmer status row and — while the agent waits
+ *  on a permission — the permission card under it. Once the agent has
+ *  answered and works on, the row becomes the answer's heading, laid out
+ *  as the done card lays it out: the orb where the harness mark will sit,
+ *  the live status where Done will, so settling swaps the heading's
+ *  contents and leaves the answer where it is. */
 function RunningFace({
   phase,
   record,
@@ -732,24 +743,48 @@ function RunningFace({
 }) {
   const { t } = useTranslation();
   const { slots } = usePromptWidgetHost();
+  const controls = {
+    onEdit: actions.editPrompt,
+    onStop: actions.stop,
+    stopLabel: t("agentStop"),
+    session: task,
+    sessionStatus: sessionStatusOf(display),
+    onOpenChat: actions.openBoundChat,
+  };
   return (
     <div className="flex flex-col">
-      <StatusRow
-        // No filler label: the tool-activity line exists only while a tool
-        // is actually in flight — the spinner alone carries "working", and
-        // a permanent "Working…" line just pads the row (Parsa's spacing
-        // complaint).
-        label={display.activeToolLine ?? undefined}
-        shimmer
-        prompt={record.lastSentPrompt}
-        teaser={display.assistantTeaser ?? undefined}
-        onEdit={actions.editPrompt}
-        onStop={actions.stop}
-        stopLabel={t("agentStop")}
-        session={task}
-        sessionStatus={sessionStatusOf(display)}
-        onOpenChat={actions.openBoundChat}
-      />
+      {display.widgetResponse ? (
+        <WidgetResponseView
+          response={display.widgetResponse}
+          mark={<OrbLoader state="connecting" className="text-muted-foreground" />}
+          heading={
+            // One line, so the heading keeps the done card's height.
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs text-muted-foreground",
+                display.activeToolLine && "shimmer",
+              )}
+            >
+              {display.activeToolLine ??
+                display.assistantTeaser ??
+                record.lastSentPrompt}
+            </span>
+          }
+          actions={<StatusControls {...controls} />}
+        />
+      ) : (
+        <StatusRow
+          // No filler label: the tool-activity line exists only while a tool
+          // is actually in flight — the spinner alone carries "working", and
+          // a permanent "Working…" line just pads the row (Parsa's spacing
+          // complaint).
+          label={display.activeToolLine ?? undefined}
+          shimmer
+          prompt={record.lastSentPrompt}
+          teaser={display.assistantTeaser ?? undefined}
+          {...controls}
+        />
+      )}
       {phase === "needs-permission" && boundTaskId && (
         <div className="px-2.5 pb-2">
           <slots.PermissionCard taskId={boundTaskId} />
@@ -1743,7 +1778,6 @@ function StatusRow({
    *  phase, so a pending prompt is one click from its full transcript. */
   onOpenChat?: (intent?: OpenIntent) => void;
 }) {
-  const { t } = useTranslation();
   const secondLine = teaser ?? prompt;
   return (
     <div className="flex items-center gap-2 px-2.5 py-1.5">
@@ -1767,6 +1801,38 @@ function StatusRow({
           </div>
         )}
       </div>
+      <StatusControls
+        onEdit={onEdit}
+        onStop={onStop}
+        stopLabel={stopLabel}
+        session={session}
+        sessionStatus={sessionStatus}
+        onOpenChat={onOpenChat}
+      />
+    </div>
+  );
+}
+
+/** The in-flight row's controls: Edit and Stop, reserved (invisible, not
+ *  unmounted) when absent, then the session tag. */
+function StatusControls({
+  onEdit,
+  onStop,
+  stopLabel,
+  session,
+  sessionStatus,
+  onOpenChat,
+}: {
+  onEdit?: () => void;
+  onStop?: () => void;
+  stopLabel?: string;
+  session?: SessionMark;
+  sessionStatus?: SessionStatus;
+  onOpenChat?: (intent?: OpenIntent) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       <ControlButton
         title={t("promptBlobEdit")}
         aria-label={t("promptBlobEdit")}
@@ -1791,7 +1857,7 @@ function StatusRow({
         status={sessionStatus}
         onOpenChat={onOpenChat}
       />
-    </div>
+    </>
   );
 }
 

@@ -30,6 +30,7 @@ export function WidgetResponseView({
   cancelled = false,
   defaultExpanded = true,
   mark,
+  heading,
   actions,
   children,
 }: {
@@ -40,6 +41,10 @@ export function WidgetResponseView({
    *  The chat lands collapsed: the answer is one row among many there. */
   defaultExpanded?: boolean;
   mark?: ReactNode;
+  /** Takes the summary line's place: a running widget's status where the
+   *  settled one says Done, so the answer doesn't move when the round
+   *  ends. Without the line's toggle, the body stays open. */
+  heading?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
 }) {
@@ -93,13 +98,15 @@ export function WidgetResponseView({
     >
       <div className="flex items-center gap-1.5">
         {tinted}
-        <SummaryLine
-          summary={summary}
-          expandable={body !== null}
-          expanded={expanded}
-          kind={kind}
-          onToggle={() => setExpanded((value) => !value)}
-        />
+        {heading ?? (
+          <SummaryLine
+            summary={summary}
+            expandable={body !== null}
+            expanded={expanded}
+            kind={kind}
+            onToggle={() => setExpanded((value) => !value)}
+          />
+        )}
         {body && (
           <CopyTextButton text={body} control iconClassName="" />
         )}

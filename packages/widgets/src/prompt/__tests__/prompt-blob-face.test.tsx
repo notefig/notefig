@@ -224,6 +224,16 @@ describe("PromptBlobFace", () => {
     ).toContain("Reading foo");
   });
 
+  it("shows an answer the agent gave while it goes on working (MET-308)", () => {
+    const html = render("running", {
+      display: { widgetResponse: { kind: "answer", markdown: "Added the table" } },
+    });
+    expect(html).toContain("Added the table");
+    // Not done: the agent is still going, and can be stopped.
+    expect(html).not.toContain("promptBlobDone");
+    expect(container?.querySelector('button[aria-label="agentStop"]')).not.toBeNull();
+  });
+
   const question = (
     kind: "single_choice" | "multiple_choice",
     picked: string[] = [],
