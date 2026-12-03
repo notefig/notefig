@@ -720,9 +720,12 @@ function SentFace({
   return null;
 }
 
-/** The in-flight card: the shimmer status row, the answer the agent has
- *  already given if it gave one, and — while the agent waits on a
- *  permission — the permission card under it. */
+/** The in-flight card: the shimmer status row and — while the agent waits
+ *  on a permission — the permission card under it. Once the agent has
+ *  answered and works on, the row becomes the answer's heading, laid out
+ *  as the done card lays it out: the orb where the harness mark will sit,
+ *  the live status where Done will, so settling swaps the heading's
+ *  contents and leaves the answer where it is. */
 function RunningFace({
   phase,
   record,
@@ -740,30 +743,46 @@ function RunningFace({
 }) {
   const { t } = useTranslation();
   const { slots } = usePromptWidgetHost();
+  const controls = {
+    onEdit: actions.editPrompt,
+    onStop: actions.stop,
+    stopLabel: t("agentStop"),
+    session: task,
+    sessionStatus: sessionStatusOf(display),
+    onOpenChat: actions.openBoundChat,
+  };
   return (
     <div className="flex flex-col">
-      <StatusRow
-        // No filler label: the tool-activity line exists only while a tool
-        // is actually in flight — the spinner alone carries "working", and
-        // a permanent "Working…" line just pads the row (Parsa's spacing
-        // complaint).
-        label={display.activeToolLine ?? undefined}
-        shimmer
-        prompt={record.lastSentPrompt}
-        teaser={display.assistantTeaser ?? undefined}
-        onEdit={actions.editPrompt}
-        onStop={actions.stop}
-        stopLabel={t("agentStop")}
-        session={task}
-        sessionStatus={sessionStatusOf(display)}
-        onOpenChat={actions.openBoundChat}
-      />
-      {/* An answer the agent gave and went on past: readable now, right
-          under the row that still says it is working. */}
-      {display.widgetResponse && (
-        <slots.Markdown
-          text={display.widgetResponse.markdown}
-          className="max-h-80 overflow-y-auto px-2 pb-1.5 text-xs leading-relaxed text-foreground/80"
+      {display.widgetResponse ? (
+        <WidgetResponseView
+          response={display.widgetResponse}
+          mark={<OrbLoader state="connecting" className="text-muted-foreground" />}
+          heading={
+            // One line, so the heading keeps the done card's height.
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-xs text-muted-foreground",
+                display.activeToolLine && "shimmer",
+              )}
+            >
+              {display.activeToolLine ??
+                display.assistantTeaser ??
+                record.lastSentPrompt}
+            </span>
+          }
+          actions={<StatusControls {...controls} />}
+        />
+      ) : (
+        <StatusRow
+          // No filler label: the tool-activity line exists only while a tool
+          // is actually in flight — the spinner alone carries "working", and
+          // a permanent "Working…" line just pads the row (Parsa's spacing
+          // complaint).
+          label={display.activeToolLine ?? undefined}
+          shimmer
+          prompt={record.lastSentPrompt}
+          teaser={display.assistantTeaser ?? undefined}
+          {...controls}
         />
       )}
       {phase === "needs-permission" && boundTaskId && (
@@ -1759,7 +1778,6 @@ function StatusRow({
    *  phase, so a pending prompt is one click from its full transcript. */
   onOpenChat?: (intent?: OpenIntent) => void;
 }) {
-  const { t } = useTranslation();
   const secondLine = teaser ?? prompt;
   return (
     <div className="flex items-center gap-2 px-2.5 py-1.5">
@@ -1783,6 +1801,38 @@ function StatusRow({
           </div>
         )}
       </div>
+      <StatusControls
+        onEdit={onEdit}
+        onStop={onStop}
+        stopLabel={stopLabel}
+        session={session}
+        sessionStatus={sessionStatus}
+        onOpenChat={onOpenChat}
+      />
+    </div>
+  );
+}
+
+/** The in-flight row's controls: Edit and Stop, reserved (invisible, not
+ *  unmounted) when absent, then the session tag. */
+function StatusControls({
+  onEdit,
+  onStop,
+  stopLabel,
+  session,
+  sessionStatus,
+  onOpenChat,
+}: {
+  onEdit?: () => void;
+  onStop?: () => void;
+  stopLabel?: string;
+  session?: SessionMark;
+  sessionStatus?: SessionStatus;
+  onOpenChat?: (intent?: OpenIntent) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       <ControlButton
         title={t("promptBlobEdit")}
         aria-label={t("promptBlobEdit")}
@@ -1807,7 +1857,7 @@ function StatusRow({
         status={sessionStatus}
         onOpenChat={onOpenChat}
       />
-    </div>
+    </>
   );
 }
 
