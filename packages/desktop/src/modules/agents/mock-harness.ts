@@ -17,8 +17,8 @@
  *  - a dev build offers it as the "Mock" harness (./mock-mode.ts), next to
  *    the real ones. Its commands make it misbehave on cue — `/error`,
  *    `/flaky 2`, `/crash`, `/crash-idle`, `/hang`, `/auth`, `/rate-limit`,
- *    `/refusal`, `/max-tokens`, `/evict`, `/fail-start` (MISBEHAVIOURS
- *    below) — anywhere in a prompt, in either build.
+ *    `/refusal`, `/max-tokens`, `/evict`, `/fail-start`, `/answer-early`
+ *    (MISBEHAVIOURS below) — anywhere in a prompt, in either build.
  *
  * PRODUCTION SAFETY: every harness entry point checks `MOCK_AGENT_MODE` or
  * `talksToMock` (./mock-mode.ts), which Vite statically evaluates to false
@@ -699,6 +699,20 @@ const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: 
         );
       }
       return { stopReason: "cancelled" };
+    },
+  },
+  "answer-early": {
+    description: "Answer the widget, then keep working for a few seconds",
+    play: () => async (ctx) => {
+      ctx.emit({
+        sessionUpdate: "tool_call",
+        toolCallId: `mock_respond_${Date.now().toString(36)}`,
+        title: "widget_respond",
+        status: "completed",
+        rawInput: { kind: "answer", markdown: "Here is the answer. Still tidying up…" },
+      });
+      await ctx.sleep(6_000);
+      await say(ctx, "All tidied up.");
     },
   },
   auth: {

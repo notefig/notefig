@@ -73,6 +73,7 @@ import {
   deriveActiveToolLine,
   deriveLatestAssistantLine,
   deriveQueuePosition,
+  deriveWidgetResponse,
   deriveComposerKeyAction,
   type ComposerKeyAction,
   widgetPromptTarget,
@@ -272,7 +273,8 @@ function usePromptBlobRound({
  * answer, the summary, the error, the files it touched — is its stored
  * outcome (MET-251), the same live or after a restart. Only what a working
  * agent is doing right now comes from the transcript: the live tool line,
- * the assistant teaser, the queue position.
+ * the assistant teaser, the queue position, and an answer it gave before
+ * it finished (MET-308).
  */
 function usePromptBlobDisplay({
   review,
@@ -303,11 +305,16 @@ function usePromptBlobDisplay({
   const toolLine = useDebouncedActiveToolLine(rawActiveToolLine);
   // A compaction says so on the status row, and leaves nothing once done.
   const activeToolLine = compacting ? t("promptBlobCompacting") : toolLine;
+  const outcome = outcomeDisplay(
+    widget.outcome,
+    widget.state.name === "settled" && widget.state.outcome === "cancelled",
+  );
   return {
-    ...outcomeDisplay(
-      widget.outcome,
-      widget.state.name === "settled" && widget.state.outcome === "cancelled",
-    ),
+    ...outcome,
+    widgetResponse:
+      running || phase === "needs-permission"
+        ? deriveWidgetResponse(sortedEntries)
+        : outcome.widgetResponse,
     activeToolLine,
     // The live teaser under the status line.
     assistantTeaser:
@@ -713,8 +720,9 @@ function SentFace({
   return null;
 }
 
-/** The in-flight card: the shimmer status row, and — while the agent waits
- *  on a permission — the permission card under it. */
+/** The in-flight card: the shimmer status row, the answer the agent has
+ *  already given if it gave one, and — while the agent waits on a
+ *  permission — the permission card under it. */
 function RunningFace({
   phase,
   record,
@@ -750,6 +758,14 @@ function RunningFace({
         sessionStatus={sessionStatusOf(display)}
         onOpenChat={actions.openBoundChat}
       />
+      {/* An answer the agent gave and went on past: readable now, right
+          under the row that still says it is working. */}
+      {display.widgetResponse && (
+        <slots.Markdown
+          text={display.widgetResponse.markdown}
+          className="max-h-80 overflow-y-auto px-2 pb-1.5 text-xs leading-relaxed text-foreground/80"
+        />
+      )}
       {phase === "needs-permission" && boundTaskId && (
         <div className="px-2.5 pb-2">
           <slots.PermissionCard taskId={boundTaskId} />
