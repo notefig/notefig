@@ -227,10 +227,14 @@ export function navigateToPromptWidget(
  * this editor instance currently has focus, so each open document responds
  * only for its own caret.
  *
- * - Mod+ArrowDown  -> next widget
- * - Mod+ArrowUp    -> previous widget
+ * - Alt+ArrowDown  -> next widget
+ * - Alt+ArrowUp    -> previous widget
  * - Mod+Shift+ArrowDown -> last widget
  * - Mod+Shift+ArrowUp   -> first widget
+ *
+ * Next and previous are on ⌥, as a block's controls are, so ⌘↑/↓ stay the
+ * document's start and end. Either ⌥: dictation backs off a hold that
+ * another key joins.
  */
 export function usePromptWidgetNavigation(editor: Editor): void {
   const navigate = useCallback(
@@ -241,8 +245,11 @@ export function usePromptWidgetNavigation(editor: Editor): void {
     [editor],
   );
 
-  useHotkey({ key: "ArrowDown", mod: true }, navigate("next"));
-  useHotkey({ key: "ArrowUp", mod: true }, navigate("prev"));
+  // In the editor, which is editable: an ⌥ hotkey is ignored there unless
+  // told otherwise.
+  const inEditor = { ignoreInputs: false };
+  useHotkey({ key: "ArrowDown", alt: true }, navigate("next"), inEditor);
+  useHotkey({ key: "ArrowUp", alt: true }, navigate("prev"), inEditor);
   useHotkey({ key: "ArrowDown", mod: true, shift: true }, navigate("last"));
   useHotkey({ key: "ArrowUp", mod: true, shift: true }, navigate("first"));
 }

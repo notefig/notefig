@@ -154,13 +154,13 @@ export const HOTKEY_CATALOG: HotkeyEntry[] = [
   // src/components/editor/use-prompt-widget-navigation.ts
   {
     id: "nextPromptWidget",
-    binding: "Mod+ArrowDown",
+    binding: "Alt+ArrowDown",
     labelKey: "nextPromptWidget",
     group: "editing",
   },
   {
     id: "previousPromptWidget",
-    binding: "Mod+ArrowUp",
+    binding: "Alt+ArrowUp",
     labelKey: "previousPromptWidget",
     group: "editing",
   },

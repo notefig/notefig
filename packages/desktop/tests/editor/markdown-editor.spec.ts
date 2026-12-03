@@ -466,6 +466,10 @@ test.describe("prompt widget navigation", () => {
     });
 
     await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(3);
+    // The page's own Mod: the device profile says Windows, whatever the host.
+    const mod = await page.evaluate(() =>
+      navigator.platform.includes("Mac") ? "Meta" : "Control",
+    );
 
     const activeBlob = () =>
       page.evaluate(() => {
@@ -482,26 +486,34 @@ test.describe("prompt widget navigation", () => {
       .click();
     await expect.poll(activeBlob).toBeNull();
 
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    // ⌘↓ is the document's end, not a widget.
+    await page.keyboard.press(`${mod}+ArrowDown`);
+    await expect.poll(activeBlob).toBeNull();
+    await page
+      .locator(".ProseMirror p", { hasText: "para one" })
+      .first()
+      .click();
+
+    await page.keyboard.press("Alt+ArrowDown");
     await expect.poll(activeBlob).toBe("blob_a");
 
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
     await expect.poll(activeBlob).toBe("blob_b");
 
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
     await expect.poll(activeBlob).toBe("blob_c");
 
     // Wraps to the first widget.
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
     await expect.poll(activeBlob).toBe("blob_a");
 
-    await page.keyboard.press("ControlOrMeta+ArrowUp");
+    await page.keyboard.press("Alt+ArrowUp");
     await expect.poll(activeBlob).toBe("blob_c");
 
-    await page.keyboard.press("ControlOrMeta+Shift+ArrowUp");
+    await page.keyboard.press(`${mod}+Shift+ArrowUp`);
     await expect.poll(activeBlob).toBe("blob_a");
 
-    await page.keyboard.press("ControlOrMeta+Shift+ArrowDown");
+    await page.keyboard.press(`${mod}+Shift+ArrowDown`);
     await expect.poll(activeBlob).toBe("blob_c");
   });
 
@@ -577,8 +589,8 @@ test.describe("prompt widget navigation", () => {
       .click();
 
     // Forward, into the middle of the document: scrolled there AND centered.
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
     await expect
       .poll(async () => (await widgetRect("blob_b"))?.scrollTop)
       .toBeGreaterThan(0);
@@ -586,8 +598,8 @@ test.describe("prompt widget navigation", () => {
 
     // Backward from below: the previous widget centers rather than
     // hugging the top edge.
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
-    await page.keyboard.press("ControlOrMeta+ArrowUp");
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("Alt+ArrowUp");
     await expect.poll(async () => isCentered("blob_b")).toBe(true);
   });
 
@@ -656,7 +668,7 @@ test.describe("prompt widget navigation", () => {
 
     // Jump into the first widget and fill its draft past the viewport: the
     // caret ends up on the draft's last line.
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
     await expect
       .poll(async () => (await caretLanding())?.blob)
       .toBe("blob_a");
@@ -669,8 +681,8 @@ test.describe("prompt widget navigation", () => {
     // itself would center past its own caret, leaving it below the fold.
     // The card's height is still settling after the big insert, so the
     // landing is polled rather than read once.
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
-    await page.keyboard.press("ControlOrMeta+ArrowUp");
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("Alt+ArrowUp");
     const caretLandedCentered = () =>
       page.evaluate(() => {
         const selection = document.getSelection();
@@ -729,8 +741,8 @@ test.describe("prompt widget navigation", () => {
       .locator(".ProseMirror p", { hasText: "para one" })
       .first()
       .click();
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
-    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
     await expect
       .poll(async () => (await scrollTop()) ?? 0)
       .toBeGreaterThan(1000);
