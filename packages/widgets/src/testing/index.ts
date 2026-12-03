@@ -7,4 +7,4 @@ export {
   fakePromptWidgetHost,
   withHost,
 } from "./fake-host";
-export { testPrompts, type TestPrompts } from "./test-prompts";
+export { testPrompts, testReviewRanges, type TestPrompts } from "./test-prompts";

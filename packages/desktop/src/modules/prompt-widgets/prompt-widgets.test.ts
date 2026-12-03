@@ -206,6 +206,25 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     expect(a.prompts.get("blob").outcome?.summary).toBe("Shortened it.");
   });
 
+  it("dismissing a settled widget whose round changed the document leaves it composing, not working (MET-307)", async () => {
+    const a = await settledRound();
+    // The agent's edits: ranges the round saved for review.
+    a.rounds.reviewRanges.save("/ws/doc.md", {
+      fingerprint: "f",
+      changes: [{ blobId: "blob", turnId: "trn_1", from: 1, to: 3 }],
+    });
+    await vi.waitFor(() =>
+      expect(a.rounds.collection.get("trn_1")?.changes).toHaveLength(1),
+    );
+    expect(a.prompts.get("blob").state).toEqual({ name: "settled", outcome: "done" });
+    a.prompts.unbind("blob");
+    expect(a.prompts.get("blob")).toMatchObject({
+      state: { name: "composing", confirmingTrust: false },
+      boundTaskId: null,
+      boundTurnId: null,
+    });
+  });
+
   it("reads the same record until it changes", async () => {
     const a = await settledRound();
     const observation = a.rounds.observeNewest("blob", () => {});
