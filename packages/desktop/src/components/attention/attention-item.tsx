@@ -359,7 +359,9 @@ export function AttentionPill({
       title={outcome || undefined}
       onClick={() => jumpToItem(core, item)}
       onKeyDown={(event) => {
-        if (event.key === "Enter") jumpToItem(core, item);
+        // Enter on the pager or × inside is theirs, not the pill's.
+        if (event.key === "Enter" && event.target === event.currentTarget)
+          jumpToItem(core, item);
       }}
       className={cn(
         "flex h-[30px] min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border/70 bg-muted/40 pe-1.5 ps-2.5 text-[0.625rem] hover:bg-accent/60",
