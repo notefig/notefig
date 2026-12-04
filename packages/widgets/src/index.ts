@@ -178,4 +178,3 @@ export {
 } from "./selection-anchors";
 
 /** The prompt widget's choice chip, for hosts that show the same choices. */
-export { choiceChipBaseClass } from "./prompt/ui/widget-response-view";

@@ -10,8 +10,7 @@ import { useTranslation } from "react-i18next";
 import { OpenInNewTabContextMenu } from "@notefig/ui/open-in-new-tab-item";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
-import { choiceChipBaseClass, deriveTouchedFiles } from "@notefig/widgets";
-import type { PermissionOption } from "@notefig/shared/agent";
+import { deriveTouchedFiles, PermissionChips } from "@notefig/widgets";
 import type { Core } from "@notefig/core";
 import { useCore } from "@notefig/core/react";
 import { jumpToRound, jumpToTask } from "@/components/agent/jump-to-task";
@@ -96,15 +95,6 @@ function ItemGlyph({
   );
 }
 
-/** An approval's options by what they do — short enough for the sidebar;
- *  the agent's own wording is the button's tooltip. */
-const OPTION_KEYS: Partial<Record<PermissionOption["kind"], string>> = {
-  allow_once: "attentionAllow",
-  allow_always: "attentionAllowAlways",
-  reject_once: "attentionDeny",
-  reject_always: "attentionDeny",
-};
-
 /** What a row is called: the request when the agent is asking, else the
  *  session's title or the widget round's prompt. */
 function itemTitle(item: AttentionItem, t: Translate): string {
@@ -182,17 +172,6 @@ export function jumpToItem(
   }
   jumpToTask(core, item.taskId, { turnId: item.turnId, intent });
 }
-
-/** The board's button shapes: equal widths across the card, the first
- *  (the one the agent proposes) filled. */
-/** Every answer in a card is the prompt widget's choice chip: small,
- *  bordered, rounded. The proposed one (Allow) wears the chip's picked look. */
-const CHIP = cn(
-  choiceChipBaseClass,
-  // A size down from the widget's, like the card's own text.
-  "min-w-0 max-w-full cursor-pointer px-1.5 text-[0.6875rem] transition-colors hover:bg-accent hover:text-foreground",
-);
-const CHIP_PROPOSED = "border-foreground/30 bg-accent text-foreground";
 
 /**
  * An ask, as a card: what is asking and in which project on top, then what
@@ -300,8 +279,6 @@ function Approval({
   permission: NonNullable<AttentionItem["permission"]>;
 }) {
   const { agents } = useCore();
-  const { t } = useTranslation();
-  const options = permission.options as PermissionOption[];
   return (
     <>
       <code
@@ -310,25 +287,16 @@ function Approval({
       >
         {permission.title}
       </code>
-      <div className="flex flex-wrap gap-1.5">
-        {options.map((option) => (
-          <button
-            key={option.optionId}
-            type="button"
-            title={option.name}
-            className={cn(CHIP, option.kind === "allow_once" && CHIP_PROPOSED)}
-            onClick={(event) => {
-              // Answering here is not opening the session.
-              event.stopPropagation();
-              agents.task(taskId).respondPermission(permission.id, {
-                outcome: { outcome: "selected", optionId: option.optionId },
-              });
-            }}
-          >
-            {t(OPTION_KEYS[option.kind] ?? "", { defaultValue: option.name })}
-          </button>
-        ))}
-      </div>
+      <PermissionChips
+        request={permission}
+        // A size down from the widget's, like the card's own text.
+        className="min-w-0 max-w-full px-1.5 text-[0.6875rem]"
+        onAnswer={(optionId) =>
+          agents.task(taskId).respondPermission(permission.id, {
+            outcome: { outcome: "selected", optionId },
+          })
+        }
+      />
     </>
   );
 }
