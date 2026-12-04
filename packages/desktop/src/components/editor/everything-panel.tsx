@@ -71,7 +71,8 @@ export function EverythingPanel({ activeTabId }: EverythingPanelProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-3">
-      <RunningSection turns={running} />
+      {/* Mounted only while something runs: its clock ticks every second. */}
+      {running.length > 0 && <RunningSection turns={running} />}
       <AttentionSections items={attention.items} idle={running.length === 0} />
       {recent.length > 0 && (
         <RecentSection
