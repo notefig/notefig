@@ -32,6 +32,7 @@ import type {
 import type { PromptRoundRow } from "@/modules/prompt-rounds";
 import { lastSeenAt, type SeenTarget } from "@/modules/seen";
 import { workspaceKey } from "@/utils/path";
+import { previewLine } from "@/utils/format";
 import { awaitsReply } from "@notefig/shared/agent";
 
 export type AttentionKind = "bau" | "error";
@@ -205,7 +206,7 @@ function taskAttention(
 /** The first line of what a round came back with: its error, else its
  *  answer, else its summary. */
 function roundPreview(outcome: NonNullable<PromptRoundRow["outcome"]>): string {
-  return firstLine(outcome.error ?? outcome.response?.markdown ?? outcome.summary ?? "");
+  return previewLine(outcome.error ?? outcome.response?.markdown ?? outcome.summary ?? "");
 }
 
 /** What a settled round left for its row: the question it asks, or the
@@ -244,10 +245,6 @@ function roundAttention(
     since: round.settledAt,
     workspaceKey: round.workspaceKey,
   };
-}
-
-function firstLine(text: string): string {
-  return text.trim().split("\n", 1)[0] ?? "";
 }
 
 /** The attention model as a pure function of the rows — exported for tests. */

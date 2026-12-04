@@ -39,3 +39,16 @@ export function formatTimeAgo(timestamp: number): string {
     return new Date(timestamp).toLocaleDateString();
   }
 }
+
+/** A markdown reply as one line of plain text, for a preview: its first
+ *  non-empty line, without inline marks (code ticks, emphasis, a link's
+ *  target) — they read as noise when shown as text. */
+export function previewLine(markdown: string): string {
+  const line = markdown.trim().split("\n", 1)[0] ?? "";
+  return line
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    // Underscores stay: they are in paths and names far more than emphasis.
+    .replace(/[`*]+/g, "")
+    .replace(/^#+\s*/, "")
+    .trim();
+}

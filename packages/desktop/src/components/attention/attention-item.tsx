@@ -23,7 +23,7 @@ import {
   type AttentionItem,
   type AttentionReason,
 } from "@/utils/attention";
-import { formatTimeAgoShort } from "@/utils/format";
+import { formatTimeAgoShort, previewLine } from "@/utils/format";
 import { getFileName } from "@/utils/fs";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -127,12 +127,11 @@ function turnEntries(item: AttentionItem, store: Store) {
 
 /** The first line of the last thing the session said in that turn. */
 function lastSaid(entries: ReturnType<typeof turnEntries>): string | undefined {
-  return entries
+  const said = entries
     .filter((entry) => entry.type === "assistant" && entry.text)
     .sort((a, b) => (a.id < b.id ? -1 : 1))
-    .at(-1)
-    ?.text?.trim()
-    .split("\n", 1)[0];
+    .at(-1)?.text;
+  return said ? previewLine(said) : undefined;
 }
 
 /** Why there is nothing it said: the session is gone, or the turn failed. */
@@ -268,23 +267,23 @@ function CardHeader({
       <ItemGlyph item={item} reason={attentionReason(item)} />
       <span
         title={title}
+        // The title keeps a good part of the line; the project gives way
+        // first, and the time or the pager never does.
         className={cn(
-          "min-w-0 flex-1 font-medium",
+          "min-w-[40%] flex-1 font-medium",
           item.question ? "line-clamp-3 leading-snug" : "truncate",
         )}
       >
         {title}
       </span>
+      {withProject && (
+        <ProjectTag
+          workspaceKey={item.workspaceKey}
+          className="min-w-0 shrink truncate text-[0.625rem] text-muted-foreground"
+        />
+      )}
       <span className="flex shrink-0 items-center gap-1 text-[0.625rem] text-muted-foreground/70">
-        {withProject && (
-          <ProjectTag
-            workspaceKey={item.workspaceKey}
-            className="text-muted-foreground"
-          />
-        )}
-        {withProject && trailing === undefined && (
-          <span aria-hidden="true">·</span>
-        )}
+        {withProject && trailing === undefined && <span aria-hidden="true">·</span>}
         {trailing ?? formatTimeAgoShort(item.since)}
       </span>
     </div>
