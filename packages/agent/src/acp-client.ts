@@ -218,11 +218,11 @@ export type AcpClientDeps = {
   /** A request the host turns down itself, before granting or asking
    *  anyone (a write to what someone else is editing). */
   refusePermission?: (request: RequestPermissionRequest) => Promise<boolean>;
-  /** False: grant nothing on our own — every permission request goes to
-   *  the broker, allow options or not (a catalog probe, which asks for
-   *  nothing). Default true: a request offering an allow option is
-   *  granted. */
-  autoGrant?: boolean;
+  /** Which requests offering an allow option are granted on our own; the
+   *  rest go to the broker, to be answered by someone. A function is the
+   *  host's policy, per request. False grants nothing (a catalog probe,
+   *  which asks for nothing). Default true: every one is granted. */
+  autoGrant?: boolean | ((request: RequestPermissionRequest) => boolean);
 };
 
 /**
@@ -513,9 +513,9 @@ export class NotefigAcpClient implements Client {
    * separate from, and in addition to, our own `dispatchToolCall`
    * `requiresPermission` gate in mcp-server.ts.
    *
-   * For the beta we run fully silent: auto-approve every ACP permission
-   * request so the agent isn't gated on a UI prompt for every action.
-   * Deliberate (a product decision), with these load-bearing caveats:
+   * What is granted without asking is the host's policy (`autoGrant`);
+   * the rest reach the broker, where the user answers them. With these
+   * load-bearing caveats:
    *   - An MCP tool that genuinely needs consent (`requiresPermission`)
    *     gates INTERNALLY through `dispatchToolCall` → the broker directly — a
    *     path that never reaches here — so this blanket grant does NOT defeat
@@ -523,7 +523,9 @@ export class NotefigAcpClient implements Client {
    *   - Workspace trust is established once, up front, before any turn runs.
    *   - The pairing secret gates the whole tunnel; nothing untrusted can reach
    *     this method.
-   * Prefer `allow_always` so the harness also stops re-asking on its side.
+   * Prefer `allow_once`: a lasting grant stays with the harness, where
+   * `@permissions:ask` or turning project approval off can't take it back.
+   * Lasting grants are the user's explicit choice in the broker.
    */
   async requestPermission(
     request: RequestPermissionRequest,
@@ -538,13 +540,15 @@ export class NotefigAcpClient implements Client {
       return { outcome: { outcome: "cancelled" } };
     }
     const grant =
-      request.options.find((o) => o.kind === "allow_always") ??
-      request.options.find((o) => o.kind === "allow_once");
-    if (grant && this.deps.autoGrant !== false) {
+      request.options.find((o) => o.kind === "allow_once") ??
+      request.options.find((o) => o.kind === "allow_always");
+    const { autoGrant = true } = this.deps;
+    const grants = typeof autoGrant === "function" ? autoGrant(request) : autoGrant;
+    if (grant && grants) {
       return { outcome: { outcome: "selected", optionId: grant.optionId } };
     }
-    // No allow option offered (only reject kinds) — hand it to the UI rather
-    // than silently cancelling the turn.
+    // Not granted here, or no allow option offered (only reject kinds) —
+    // hand it to the UI rather than silently cancelling the turn.
     return this.deps.permissionBroker.request(request);
   }
 

@@ -302,6 +302,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
         />
 
         <SettingsModal
+          workspacePath={workspacePath}
           direction={direction}
           onDirectionChange={setDirection}
           onFocusTab={focusActiveTab}

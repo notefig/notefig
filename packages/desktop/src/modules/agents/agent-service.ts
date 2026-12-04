@@ -17,6 +17,7 @@ import {
   type PromptExtras,
   type RequestPermissionResponse,
   type SessionNotification,
+  type RequestPermissionRequest,
   type ToolCallUpdate,
   type TurnOutcome,
   type AvailableCommand,
@@ -35,7 +36,9 @@ import { resolveWorkspacePath } from "@/utils/fs";
 import { path as pathutil, workspaceKey } from "@/utils/path";
 import { APP_DIR_NAME } from "@/utils/app-dir";
 import type { KvApi } from "@/modules/kv";
+import { approvesOnItsOwn } from "./agent-permissions";
 import {
+  callsAppTool,
   needsSignIn,
   placeCommands,
   toolCallTitle,
@@ -693,12 +696,29 @@ export class AgentTask {
     }
   }
 
+  /**
+   * A permission request granted without asking: the session or its
+   * project approves on its own (agent-permissions); a call to one of the
+   * app's own tools, which ask the user themselves where it matters
+   * (`requiresPermission`); or a write the harness is only made to ask
+   * about so sync can check it — inside the project, and not refused
+   * (`refusesWrite` ran first). Every other request the harness makes
+   * reaches the user.
+   */
+  private grantsOnItsOwn(call: RequestPermissionRequest["toolCall"]): boolean {
+    if (approvesOnItsOwn(this.deps.kv, this.store.tasks.get(this.taskId))) return true;
+    if (callsAppTool(this.adapter, call)) return true;
+    const write = this.adapter.pendingWrite?.(call.rawInput);
+    return !!write && resolveWorkspacePath(this.workspacePath, write.path).ok;
+  }
+
   private createClient(transport: AgentTransport): NotefigAcpClient {
     return new NotefigAcpClient({
       taskId: this.taskId,
       transport,
       permissionBroker: this.permissionBroker,
       refusePermission: (request) => this.refusesWrite(request.toolCall.rawInput),
+      autoGrant: (request) => this.grantsOnItsOwn(request.toolCall),
       clientMeta: this.adapter.clientMeta,
       // A subagent's own reasoning and replies (Devin streams them, tagged,
       // once told the client supports subagents) aren't the session agent's
@@ -1257,9 +1277,10 @@ export class AgentTask {
    *  then its text and parts, with its commands where the harness runs
    *  them. Null when its turn was stopped meanwhile. */
   private async promptBlocks(
-    { turnId, text, contextParts, config, ...asked }: QueuedPrompt,
+    { turnId, text, contextParts, config, approval, ...asked }: QueuedPrompt,
     client: NotefigAcpClient,
   ): Promise<ContentBlock[] | null> {
+    if (approval) this.writeApproval(approval);
     await this.switchSettings(config);
     if (this.disposed || this.currentTurn?.turnId !== turnId) return null;
     return placeCommands(
@@ -1292,6 +1313,15 @@ export class AgentTask {
       const switched = await this.setConfigOption(option.id, value);
       if (!switched.ok) this.warn("setting switch failed", switched.error);
     }
+  }
+
+  /** What a prompt told the session about its permission requests
+   *  (`@permissions:`), from its turn on. */
+  private writeApproval(approval: NonNullable<QueuedPrompt["approval"]>): void {
+    if (!this.store.tasks.get(this.taskId)) return;
+    this.store.tasks.update(this.taskId, (draft) => {
+      draft.autoApprove = approval === "auto" ? true : undefined;
+    });
   }
 
   private writeConfigOptions(options: SessionConfigSelect[]): void {

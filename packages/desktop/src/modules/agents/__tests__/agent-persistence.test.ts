@@ -155,6 +155,15 @@ describe("pure helpers", () => {
     expect(garbled?.titleSource).toBeUndefined();
   });
 
+  it("auto-approve is durable, and anything but true reads as asking", () => {
+    const told = parsePersistedAgentTask({ ...taskRow(), autoApprove: true });
+    expect(bootAgentTaskRow(told!)).toMatchObject({ autoApprove: true });
+    expect(bootAgentTaskRow(parsePersistedAgentTask(taskRow())!)).not.toHaveProperty("autoApprove");
+    const garbled = parsePersistedAgentTask({ ...taskRow(), autoApprove: "yes" });
+    expect(garbled?.taskId).toBe("task_a");
+    expect(garbled?.autoApprove).toBeUndefined();
+  });
+
   it("the mark's slots are durable, and one out of range reads as none", () => {
     const slotted = parsePersistedAgentTask(taskRow({ colorSlot: 11, shapeSlot: 23 }));
     expect(bootAgentTaskRow(slotted!)).toMatchObject({ colorSlot: 11, shapeSlot: 23 });

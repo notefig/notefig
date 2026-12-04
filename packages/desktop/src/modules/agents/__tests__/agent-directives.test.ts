@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { AgentTaskRow, SessionConfigSelect } from "@notefig/shared/agent";
 import type { HarnessCatalog } from "@/modules/harness-adapters";
-import { contextNamespace, settingNamespace, skillNamespace } from "../agent-directives";
+import {
+  contextNamespace,
+  permissionsNamespace,
+  settingNamespace,
+  skillNamespace,
+} from "../agent-directives";
 
 const models = (...values: string[]): SessionConfigSelect => ({
   id: "model",
@@ -80,5 +85,15 @@ describe("the agents' directives", () => {
     expect(skillNamespace(sources()).resolve(["review", "init"], live)).toEqual({
       commands: [{ name: "review" }, { name: "init" }],
     });
+  });
+
+  it("tells the session to grant its requests on its own or to ask, the last one winning", () => {
+    const permissions = permissionsNamespace();
+    expect(permissions.candidates(none).map((candidate) => candidate.value)).toEqual([
+      "auto",
+      "ask",
+    ]);
+    expect(permissions.resolve(["auto"], live)).toEqual({ approval: "auto" });
+    expect(permissions.resolve(["auto", "ask"], live)).toEqual({ approval: "ask" });
   });
 });

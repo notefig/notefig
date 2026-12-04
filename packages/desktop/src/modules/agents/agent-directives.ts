@@ -1,8 +1,10 @@
 /**
  * The agents' prompt directives (`core.directives`): `@model:<value>` picks
  * the model a prompt's turn runs on, `@skill:<name>` runs one of the
- * harness's commands or skills, and `@context:compact` compacts the
- * session's context (the harness's own compaction, not one of its skills).
+ * harness's commands or skills, `@context:compact` compacts the session's
+ * context (the harness's own compaction, not one of its skills), and
+ * `@permissions:auto` / `@permissions:ask` say whether the session's
+ * permission requests are granted without asking (agent-permissions).
  * What they offer is the session's own, as it last reported it, else its
  * harness's catalog (`core.harnesses`) — what a session would offer before
  * one exists.
@@ -93,6 +95,20 @@ export function contextNamespace(sources: Sources): DirectiveNamespace {
   };
 }
 
+/** Whether the session's permission requests are granted without asking,
+ *  from this prompt on (the last one given wins). Offered everywhere: it
+ *  is the app's, not the harness's. Typing `@auto` finds it. */
+export function permissionsNamespace(): DirectiveNamespace {
+  return {
+    name: "permissions",
+    candidates: () => [
+      { value: "auto", label: "auto", description: i18n.t("agentPermissionsAutoDirective") },
+      { value: "ask", label: "ask", description: i18n.t("agentPermissionsAskDirective") },
+    ],
+    resolve: (values) => ({ approval: values[values.length - 1] === "auto" ? "auto" : "ask" }),
+  };
+}
+
 export const agentDirectivesModule = defineModule({
   name: "agentDirectives",
   needs: [directivesModule, agentStoreModule, harnessesModule, harnessAdaptersModule],
@@ -107,6 +123,7 @@ export const agentDirectivesModule = defineModule({
       directives.register(settingNamespace(sources, { name: "model", category: "model" })),
       directives.register(skillNamespace(sources)),
       directives.register(contextNamespace(sources)),
+      directives.register(permissionsNamespace()),
     ];
     return () => off.forEach((unregister) => unregister());
   },

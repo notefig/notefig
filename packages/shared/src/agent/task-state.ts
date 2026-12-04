@@ -126,6 +126,12 @@ export type AgentTaskRow = {
    * `bootAgentTaskRow`, since a relaunch ends whatever was compacting.
    */
   compaction?: AgentTaskCompaction;
+  /**
+   * The session grants its permission requests without asking: told so by
+   * a prompt (`@permissions:auto`), until one says otherwise. Absent, its
+   * requests ask (unless its project approves on its own).
+   */
+  autoApprove?: true;
 };
 
 /**

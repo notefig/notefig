@@ -19,7 +19,7 @@ import { PromptBlobFace, type ChoiceDisplay } from "../ui/prompt-blob";
 import type { WidgetResponse } from "@notefig/shared/agent";
 import type { BlobPhase, SessionActivity } from "../state";
 import type { PromptWidgetHost } from "../host";
-import type { AgentTaskRow } from "@notefig/shared/agent";
+import type { AgentPermissionRequestRow, AgentTaskRow } from "@notefig/shared/agent";
 import { fakePromptWidgetHost, withHost } from "../../testing/fake-host";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -37,11 +37,13 @@ const record = {
 
 const sendFollowUp = vi.fn();
 const pickOption = vi.fn();
+const answerPermission = vi.fn();
 
 const actions = {
   send: noop,
   sendFollowUp,
   pickOption,
+  answerPermission,
   editPrompt: noop,
   retry: noop,
   stop: noop,
@@ -70,6 +72,7 @@ function render(
       queueAhead: number;
       sessionActivity: SessionActivity;
       newerCount: number;
+      permission: { request: AgentPermissionRequestRow; pending: number } | null;
     }>;
     task?: Partial<AgentTaskRow>;
     /** The widget's session; "task_1" unless given (null: unbound). */
@@ -304,11 +307,45 @@ describe("PromptBlobFace", () => {
     expect(container?.querySelector("[data-choice]")).toBeNull();
   });
 
-  it("renders the permission card only in needs-permission", () => {
-    expect(render("running")).not.toContain("agentAllow");
-    // The permission card renders its own content from the request rows;
-    // what matters here is that the running face alone doesn't summon it.
-    expect(render("needs-permission")).toContain("the sent prompt");
+  it("asks a permission with the harness's options as the block's choice controls", () => {
+    answerPermission.mockClear();
+    const request: AgentPermissionRequestRow = {
+      id: "task_1_perm_1",
+      taskId: "task_1",
+      sessionId: "sess_1",
+      title: "git push origin main",
+      status: "pending",
+      options: [
+        { optionId: "once", name: "Allow", kind: "allow_once" },
+        { optionId: "always", name: "Always allow git push", kind: "allow_always" },
+        { optionId: "no", name: "Reject", kind: "reject_once" },
+      ],
+    };
+    const text = render("needs-permission", { display: { permission: { request, pending: 2 } } });
+    expect(text).toContain("git push origin main");
+    const chips = [...container!.querySelectorAll<HTMLElement>("[data-permission-option]")];
+    // Labelled by kind, numbered as choices (⌥⇧ and a digit), each with its keycap.
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      "permissionAllow",
+      "permissionAllowAlways",
+      "permissionDeny",
+    ]);
+    for (const chip of chips) {
+      expect(chip.getAttribute("data-block-control")).toBe("choice");
+      expect(chip.querySelector("[data-control-key]")).not.toBeNull();
+    }
+    expect(text).toContain("permissionMore");
+    act(() => chips[1].click());
+    expect(answerPermission).toHaveBeenCalledWith("task_1_perm_1", "always");
+  });
+
+  it("asks nothing while running, or with no request to answer", () => {
+    render("running");
+    expect(container?.querySelector("[data-permission-option]")).toBeNull();
+    act(() => root?.unmount());
+    container?.remove();
+    render("needs-permission");
+    expect(container?.querySelector("[data-permission-option]")).toBeNull();
   });
 
   it("asks for sign-in only when a task row backs it", () => {

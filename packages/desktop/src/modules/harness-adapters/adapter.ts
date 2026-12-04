@@ -329,6 +329,16 @@ export function toolCallTitle(
   return prefix ? name.slice(prefix.length) : name;
 }
 
+/** Whether a tool call is one of the app's own MCP tools: named under a
+ *  prefix its harness mints, or so by its harness's reader. */
+export function callsAppTool(
+  adapter: Pick<HarnessAdapter, "toolNamePrefixes" | "toolNameOf">,
+  update: WithMeta & { title?: string | null },
+): boolean {
+  const name = adapter.toolNameOf?.(update) || update.title;
+  return !!name && adapter.toolNamePrefixes.some((prefix) => name.startsWith(prefix));
+}
+
 /** Whether a failed prompt's error means the harness needs a sign-in: its
  *  own test, else claude-agent-acp's "Authentication required"
  *  (docs/architecture/spikes/phase1-auth-spike.md). */

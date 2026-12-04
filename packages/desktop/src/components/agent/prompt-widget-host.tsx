@@ -43,7 +43,6 @@ import { rankFileRows } from "@/utils/file-score";
 import { useKv } from "@/modules/kv/react";
 import { path as pathutil, relativeTreePath } from "@/utils/path";
 import { AuthCard } from "./auth-card";
-import { PermissionCard } from "./permission-card";
 import { formatTimeAgo } from "@/utils/format";
 import { useDictationKey } from "@/modules/dictation/react";
 
@@ -246,9 +245,8 @@ function useSessionList(workspacePath: string): SessionOption[] {
 
 const slots: PromptWidgetHost["slots"] = {
   Markdown,
-  // `bare`: the widget already wraps these in an equivalently-tinted card,
-  // so they skip their own border/bg/padding.
-  PermissionCard: ({ taskId }) => <PermissionCard taskId={taskId} bare />,
+  // `bare`: the widget already wraps it in an equivalently-tinted card, so
+  // it skips its own border/bg/padding.
   AuthCard: ({ task }) => <AuthCard task={task} bare />,
   FileIcon: FileTypeIcon,
   DirectiveIcon,
@@ -346,6 +344,10 @@ export function usePromptWidgetHost(): PromptWidgetHost {
         return { turnId, sentPrompt: sent.text };
       },
       cancelTask: (taskId) => void agents.task(taskId).cancel(),
+      respondPermission: (taskId, requestId, optionId) =>
+        agents.task(taskId).respondPermission(requestId, {
+          outcome: { outcome: "selected", optionId },
+        }),
       removeQueuedPrompt: (taskId, turnId) =>
         agents.task(taskId).removeQueuedPrompt(turnId),
       retryTurn: (taskId, turnId) => agents.task(taskId).retryTurn(turnId),
