@@ -105,169 +105,145 @@ function roundItem(
   };
 }
 
+// The texts below are real: Claude Code's own output (`claude -p`) on these
+// tasks in this repo — the session titles it chose, the commands and edits
+// it asked to run, the question it asked, and its replies. Only the
+// failures and the gone session are the app's own words. Previews are
+// plain text, as previewLine leaves a reply's markdown.
 const NOTEFIG = "/Users/parsa/Documents/notefig";
-const API = "/Users/parsa/Code/api";
 const WEB = "/Users/parsa/Code/web";
 const HANDBOOK = "/Users/parsa/Documents/staff-handbook";
 
-const refactor = task("t_refactor", "Refactor the attention model", NOTEFIG, { status: "running" });
-const deploy = task("t_deploy", "Deploy preview for the pricing page", WEB, {
-  harnessId: "opencode",
+const rename = task("t_rename", "Rename formatTimeAgoShort to formatShortAge", NOTEFIG, {
+  status: "running",
+});
+const login = task("t_login", "Fix web app login redirect loop", WEB, {
+  harnessId: "devin",
   authRequired: true,
 });
-const cleanup = task("t_cleanup", "Clean up stale feature flags", API, { status: "running" });
-const mcp = task("t_mcp", "Tidy the drafts folder", HANDBOOK, { status: "running" });
-const outside = task("t_outside", "Set up the dev shell", NOTEFIG, { status: "running" });
 
 /** Asks: what Needs you holds. */
 const ASKS: { label: string; item: AttentionItem }[] = [
   {
     label: "Approval · shell command",
-    item: sessionItem(refactor, 2, {
-      kind: "error",
-      ask: "permission",
-      permission: permission(refactor.taskId, "npm test -- src/utils/__tests__/attention.test.ts"),
-    }),
-  },
-  {
-    label: "Approval · long command",
-    item: sessionItem(cleanup, 5, {
+    item: sessionItem(rename, 1, {
       kind: "error",
       ask: "permission",
       permission: permission(
-        cleanup.taskId,
-        "git push --force-with-lease origin parsa-met-308-response-while-running && gh pr create --fill --base main",
+        rename.taskId,
+        `git grep -l "formatTimeAgoShort" | xargs sed -i '' 's/formatTimeAgoShort/formatShortAge/g' && git grep -n "formatShortAge" | wc -l`,
       ),
     }),
   },
   {
-    label: "Approval · Notefig tool, allow or reject only",
-    item: sessionItem(mcp, 1, {
+    label: "Approval · long command",
+    item: sessionItem(rename, 2, {
       kind: "error",
       ask: "permission",
-      permission: permission(mcp.taskId, "delete_file: drafts/old-launch-plan.md", [
-        "allow_once",
-        "reject_once",
-      ]),
+      permission: permission(
+        rename.taskId,
+        `git grep -l "formatTimeAgoShort" | xargs sed -i '' 's/formatTimeAgoShort/formatShortAge/g' && git grep -n "formatTimeAgoShort"; git grep -n "formatShortAge" | wc -l; cd packages/desktop && npx tsc --noEmit -p . 2>&1 | tail -5`,
+      ),
     }),
   },
   {
-    label: "Approval · edit outside the project",
-    item: sessionItem(outside, 7, {
+    label: "Approval · edit",
+    item: sessionItem(rename, 3, {
       kind: "error",
       ask: "permission",
-      permission: permission(outside.taskId, "Write ~/.zshrc"),
+      permission: permission(rename.taskId, "Edit packages/desktop/src/utils/format.ts"),
     }),
   },
   {
     label: "Sign-in",
-    item: sessionItem(deploy, 4, { kind: "error", ask: "auth" }),
+    item: sessionItem(login, 4, { kind: "error", ask: "auth" }),
   },
   {
-    label: "Question · short",
-    item: roundItem(API, "docs/release-notes.md", 3, {
+    label: "Question",
+    item: roundItem(NOTEFIG, "release/next.md", 3, {
       kind: "error",
       ask: "question",
-      question: "Which branch should the release notes target?",
-      prompt: "Draft the release notes for 0.0.150",
-    }),
-  },
-  {
-    label: "Question · long",
-    item: roundItem(HANDBOOK, "onboarding.md", 9, {
-      kind: "error",
-      ask: "question",
-      question:
-        "The onboarding doc is 40 pages. How should I split it before I rewrite the first week?",
-      prompt: "Rewrite the onboarding doc",
+      question: "Which branch should the desktop release notes be written against?",
+      prompt: "Target branch for desktop release notes",
     }),
   },
 ];
 
-const shipped = task("t_shipped", "Refactor the attention model", NOTEFIG);
-const login = task("t_login", "Fix login redirect loop", WEB);
-const flaky = task("t_flaky", "Investigate flaky e2e on CI", NOTEFIG, { status: "unavailable" });
-const untitled = task("t_untitled", "", HANDBOOK);
-const summary = task("t_summary", "Summarize customer interviews from October", HANDBOOK, {
-  harnessId: "opencode",
+const tests = task("t_tests", "Attention utils unit test run", NOTEFIG);
+const explain = task("t_explain", "What seen.ts does and why", NOTEFIG);
+const renamed = task("t_renamed", "Rename formatTimeAgoShort to formatShortAge", NOTEFIG);
+const failed = task("t_failed", "Fix web app login redirect loop", WEB);
+const gone = task("t_gone", "Customer interview themes summary", HANDBOOK, {
+  status: "unavailable",
 });
+const untitled = task("t_untitled", "", HANDBOOK);
 
 /** Finished and failed turns: what New holds. */
 const NEWS: { label: string; item: AttentionItem }[] = [
   {
-    label: "Finished session · several turns, files changed",
-    item: sessionItem(shipped, 6, {
-      turns: 3,
-      touchedFiles: 4,
-      preview: "Split attention into reasons and moved the card into components/attention.",
-    }),
-  },
-  {
-    label: "Finished prompt · answered in its document",
-    item: roundItem(NOTEFIG, "notes/2026-12-03-sync.md", 58, {
-      prompt: "Summarize the meeting",
-      touchedFiles: 1,
-      preview: "Three decisions: ship the inbox, drop the badges, revisit OS notifications in January.",
+    label: "Finished session · several turns",
+    item: sessionItem(tests, 6, {
+      turns: 2,
+      preview:
+        "They pass: all 17 tests in src/utils/__tests__/attention.test.ts passed when I ran it with Vitest.",
     }),
   },
   {
     label: "Finished session · reply only",
-    item: sessionItem(summary, 180, {
-      preview: "Nine of twelve customers asked for a way to see what the agent changed.",
+    item: sessionItem(explain, 9, {
+      preview: "seen.ts keeps a saved record of when you last looked at each \"target\".",
     }),
   },
   {
-    label: "Finished prompt · reported an issue",
-    item: roundItem(HANDBOOK, "pricing.md", 25, {
-      prompt: "Update the pricing table",
-      preview: "I couldn't find the pricing sheet this page links to — it may have moved.",
+    label: "Finished session · couldn't do it",
+    item: sessionItem(renamed, 14, {
+      preview:
+        "I couldn't make the rename because this session doesn't have permission to write files.",
+    }),
+  },
+  {
+    label: "Finished prompt · changed its document",
+    item: roundItem(NOTEFIG, "notes/attention.md", 31, {
+      prompt: "What seen.ts does and why",
+      touchedFiles: 1,
+      preview:
+        "It exists for the attention logic in utils/attention.ts, which flags something as needing you when it finished after you last looked.",
     }),
   },
   {
     label: "Failed session",
-    item: sessionItem(login, 12, {
-      kind: "error",
-      preview: "Harness exited (code 1) after 2 tool calls",
-    }),
-  },
-  {
-    label: "Failed prompt",
-    item: roundItem(API, "docs/runbook.md", 31, {
-      kind: "error",
-      prompt: "Add the on-call escalation steps",
-      preview: "Rate limited — try again in 30 seconds",
-    }),
+    item: sessionItem(failed, 12, { kind: "error" }),
   },
   {
     label: "Session gone",
-    item: sessionItem(flaky, 95, { kind: "error" }),
+    item: sessionItem(gone, 95, { kind: "error" }),
   },
   {
     label: "Untitled session",
-    item: sessionItem(untitled, 41, { preview: "hi! What would you like to work on?" }),
+    item: sessionItem(untitled, 41, { preview: "Hi! What would you like to work on?" }),
   },
 ];
 
 const RUNNING: RunningRowData[] = [
   {
     key: "r1",
-    title: "Refactor the attention model",
+    title: "Rename formatTimeAgoShort to formatShortAge",
     workspaceKey: NOTEFIG,
-    step: "Edit src/utils/attention.ts",
+    step: "Edit packages/desktop/src/components/attention/attention-item.tsx",
     startedAt: NOW - 252_000,
     onOpen: () => {},
   },
   {
     key: "r2",
-    title: "Port dictation to WebKit",
+    title: "Attention utils unit test run",
     workspaceKey: NOTEFIG,
-    step: "Bash: npm run test:perf -- --project=webkit",
+    step: "npx vitest run src/utils/__tests__/attention.test.ts",
     startedAt: NOW - 38_000,
     onOpen: () => {},
   },
   {
     key: "r3",
-    title: "Summarize every customer interview from October and November into one doc",
+    title: "Customer interview themes summary",
     workspaceKey: HANDBOOK,
     startedAt: NOW - 3_900_000,
     onOpen: () => {},
@@ -425,7 +401,7 @@ export function AttentionHarness() {
         <Row title="Notification · three asks, paged (› steps)">
           {WIDTHS.map(({ rem }) => (
             <NoticeFrame key={rem} rem={rem}>
-              <Notice items={[ASKS[0].item, ASKS[4].item, ASKS[5].item]} />
+              <Notice items={[ASKS[0].item, ASKS[3].item, ASKS[4].item]} />
             </NoticeFrame>
           ))}
         </Row>
