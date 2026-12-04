@@ -33,6 +33,10 @@ import {
 import { HarnessSettings } from "@/components/agent/harness-settings";
 import { UsageSettings } from "@/components/agent/usage-settings";
 import { SettingsSection } from "./settings-section";
+import { useKv } from "@/modules/kv/react";
+import { PROJECT_APPROVAL_NAMESPACE } from "@/modules/agents/agent-permissions";
+import { deriveProjectName } from "@/hooks/use-recent-projects";
+import { workspaceKey } from "@/utils/path";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../theme-provider";
 import { useAppSettings } from "@/hooks/use-app-settings";
@@ -58,6 +62,8 @@ import {
 } from "@/components/app-updater";
 
 interface SettingsModalProps {
+  /** The open project, for its own settings; none on the welcome screen. */
+  workspacePath?: string;
   direction: "ltr" | "rtl";
   onDirectionChange: (direction: "ltr" | "rtl") => void;
   onFocusTab: () => void;
@@ -100,6 +106,7 @@ interface SettingsState {
 }
 
 export function SettingsModal({
+  workspacePath,
   direction,
   onDirectionChange,
   onFocusTab,
@@ -188,6 +195,7 @@ export function SettingsModal({
           <ScrollArea ref={setContainer} className="flex-1 min-w-0 px-6">
             <SettingsSection id="general" title={t("general")}>
               <GeneralSettings
+                workspacePath={workspacePath}
                 settings={settings}
                 setSettings={setSettings}
                 direction={direction}
@@ -262,11 +270,13 @@ function SettingsIndexItem({
  * their own.
  */
 function GeneralSettings({
+  workspacePath,
   settings,
   setSettings,
   direction,
   onDirectionChange,
 }: {
+  workspacePath?: string;
   settings: SettingsState;
   setSettings: React.Dispatch<React.SetStateAction<SettingsState>>;
   direction: "ltr" | "rtl";
@@ -317,6 +327,7 @@ function GeneralSettings({
         </Select>
       </SettingRow>
 
+      {workspacePath && <ProjectApprovalToggle workspacePath={workspacePath} />}
       <ScratchpadOnStartupToggle />
       <DictationToggle />
 
@@ -650,6 +661,26 @@ function PrivacySettings() {
         />
       </SettingRow>
     </div>
+  );
+}
+
+/** Whether the open project's agents are granted their permission requests
+ *  without asking (agent-permissions): kept on this machine, per project. */
+function ProjectApprovalToggle({ workspacePath }: { workspacePath: string }) {
+  const { t } = useTranslation();
+  const { values, set, remove, isReady } = useKv<true>(PROJECT_APPROVAL_NAMESPACE);
+  const key = workspaceKey(workspacePath);
+  return (
+    <SettingRow
+      title={t("agentProjectApproval", { project: deriveProjectName(workspacePath) })}
+      description={t("agentProjectApprovalDesc")}
+    >
+      <Switch
+        checked={values[key] === true}
+        disabled={!isReady}
+        onCheckedChange={(checked) => (checked ? set(key, true) : remove(key))}
+      />
+    </SettingRow>
   );
 }
 

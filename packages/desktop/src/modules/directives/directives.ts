@@ -30,7 +30,7 @@ export interface DirectiveContext {
 }
 
 /** What directives ask a prompt to be sent with. */
-export type DirectiveExtras = Pick<PromptExtras, "commands" | "config" | "compact">;
+export type DirectiveExtras = Pick<PromptExtras, "commands" | "config" | "compact" | "approval">;
 
 /** A namespace as registered: a suggestion source given its context, and
  *  what its values do to a prompt. */
@@ -76,10 +76,11 @@ function stripDirectives(text: string, isDirective: (token: string) => boolean) 
 /** Every namespace's extras as one: lists concatenated, in order. */
 function mergeExtras(all: DirectiveExtras[]): DirectiveExtras {
   const merged: DirectiveExtras = {};
-  for (const { commands, config, compact } of all) {
+  for (const { commands, config, compact, approval } of all) {
     if (commands) merged.commands = [...(merged.commands ?? []), ...commands];
     if (config) merged.config = [...(merged.config ?? []), ...config];
     if (compact) merged.compact = true;
+    if (approval) merged.approval = approval;
   }
   return merged;
 }

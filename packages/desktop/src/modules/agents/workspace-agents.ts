@@ -17,6 +17,7 @@ import {
   type AgentWorkspaceHandle,
 } from "./agents";
 import { agentRuntimeConnection } from "./tunnel/require-connection";
+import { PROJECT_APPROVAL_NAMESPACE } from "./agent-permissions";
 import { agentStoreModule } from "./agent-collections";
 import { kvModule } from "@/modules/kv";
 import { tabsModule } from "@/modules/tabs";
@@ -94,8 +95,10 @@ export const workspaceAgentsModule = defineModule({
   },
   boot: (agents, ctx) => {
     // Each workspace's trust answer is read synchronously when a session
-    // starts, so load them before anyone can click.
+    // starts, and whether its project approves on its own when an agent
+    // asks for permission, so load them before anyone can click.
     void ctx.use("kv").collection(AGENT_KV_NAMESPACE).preload();
+    void ctx.use("kv").collection(PROJECT_APPROVAL_NAMESPACE).preload();
     // Bring persisted task rows in line with this session: rows without a
     // live runtime demote to "restored", rows with no session are dropped.
     void agents.whenReconciled();

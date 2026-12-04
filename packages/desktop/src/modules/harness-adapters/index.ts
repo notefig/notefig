@@ -1,5 +1,5 @@
 export * from "./harness-adapters";
-export { needsSignIn, placeCommands, tokensFrom, toolCallTitle } from "./adapter";
+export { callsAppTool, needsSignIn, placeCommands, tokensFrom, toolCallTitle } from "./adapter";
 export type {
   CatalogProbeIo,
   CompactionSignal,

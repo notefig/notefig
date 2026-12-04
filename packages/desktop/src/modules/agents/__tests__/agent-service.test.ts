@@ -10,6 +10,8 @@ import {
 import type { AgentStore } from "../agent-collections";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
 import { APP_DIR_NAME } from "@/utils/app-dir";
+import { workspaceKey } from "@/utils/path";
+import { PROJECT_APPROVAL_NAMESPACE } from "../agent-permissions";
 import type { AgentTask } from "../agent-service";
 import { testAgents } from "@/testing/test-agents";
 import { INITIAL_SYNC_STATE } from "@/modules/sync";
@@ -388,16 +390,26 @@ describe("AgentTask vertical slice", () => {
       agent.onPrompt = async (_params, a) => {
         outcomes.push((await ask(a, { file_path: "README.md", old_string: "held", new_string: "mine" })).outcome);
         outcomes.push((await ask(a, { file_path: "README.md", old_string: "text", new_string: "words" })).outcome);
+        outcomes.push((await ask(a, { file_path: "/elsewhere/notes.md", content: "x" })).outcome);
         outcomes.push((await ask(a, { command: "ls" })).outcome);
         return { stopReason: "end_turn" };
       };
       const task = new TaskManager(gated(), "/ws").createTask(claudeCode);
       await task.start(() => client);
-      await runPrompt(task, "edit");
+      task.prompt("edit");
+      // A write outside the project, and anything that isn't a write, ask.
+      for (const optionId of ["allow", "deny"]) {
+        await vi.waitFor(() => expect(pendingPerms(task.taskId)).toHaveLength(1));
+        task.respondPermission(pendingPerms(task.taskId)[0].id, {
+          outcome: { outcome: "selected", optionId },
+        });
+      }
+      await vi.waitFor(() => expect(turnFor(task.taskId)[0]?.status).toBe("completed"));
       expect(outcomes).toEqual([
         { outcome: "selected", optionId: "deny" },
         { outcome: "selected", optionId: "allow" },
         { outcome: "selected", optionId: "allow" },
+        { outcome: "selected", optionId: "deny" },
       ]);
       expect(claimWrite).toHaveBeenCalledWith("/ws/README.md", expect.any(Function));
     });
@@ -442,37 +454,71 @@ describe("AgentTask vertical slice", () => {
     });
   });
 
-  it("auto-approves any permission request that offers an allow option (beta blanket grant)", async () => {
-    // Deliberate product decision (acp-client.requestPermission): the beta
-    // runs fully silent, preferring allow_always so the harness stops
-    // re-asking. Nothing surfaces to the UI.
+  /** A harness that asks once, with allow and deny, and records how it
+   *  was answered. */
+  function askingOnce(title = "Bash: npm test") {
     const [client, agentSide] = createLoopbackPair();
     const agent = new FakeAgent(agentSide);
-    let outcome: unknown;
+    const asked: { outcome?: unknown } = {};
     agent.onPrompt = async (_params, a) => {
       const response = await a.request("session/request_permission", {
         sessionId: "sess_test",
-        toolCall: { toolCallId: "call_1", title: "Write README.md" },
+        toolCall: { toolCallId: "call_1", title, rawInput: { command: "npm test" } },
         options: [
           { optionId: "allow", name: "Allow", kind: "allow_once" },
           { optionId: "deny", name: "Deny", kind: "reject_once" },
         ],
       });
-      outcome = response.outcome;
+      asked.outcome = response.outcome;
       return { stopReason: "end_turn" };
     };
+    return { client, asked };
+  }
 
+  it("brings what the harness asks to the user, and answers with their choice", async () => {
+    const { client, asked } = askingOnce();
     const task = new TaskManager(deps, "/ws").createTask(harness);
     await task.start(() => client);
-    await runPrompt(task, "edit");
+    task.prompt("run the tests");
 
-    expect(outcome).toEqual({ outcome: "selected", optionId: "allow" });
+    await vi.waitFor(() => expect(pendingPerms(task.taskId)).toHaveLength(1));
+    task.respondPermission(pendingPerms(task.taskId)[0].id, {
+      outcome: { outcome: "selected", optionId: "allow" },
+    });
+    await vi.waitFor(() => expect(turnFor(task.taskId)[0]?.status).toBe("completed"));
+    expect(asked.outcome).toEqual({ outcome: "selected", optionId: "allow" });
+  });
+
+  it("grants on its own from the prompt that says @permissions:auto, until one says ask", async () => {
+    const { client, asked } = askingOnce();
+    const task = new TaskManager(deps, "/ws").createTask(harness);
+    await task.start(() => client);
+    task.prompt("run the tests", { approval: "auto" });
+
+    await vi.waitFor(() => expect(turnFor(task.taskId)[0]?.status).toBe("completed"));
+    expect(asked.outcome).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(pendingPerms(task.taskId)).toHaveLength(0);
+    expect(store.tasks.get(task.taskId)?.autoApprove).toBe(true);
+
+    task.prompt("and again", { approval: "ask" });
+    await vi.waitFor(() => expect(pendingPerms(task.taskId)).toHaveLength(1));
+    expect(store.tasks.get(task.taskId)?.autoApprove).toBeUndefined();
+  });
+
+  it("grants on its own in a project that approves its agents' requests", async () => {
+    const { client, asked } = askingOnce();
+    deps.kv.collection(PROJECT_APPROVAL_NAMESPACE).insert({ key: workspaceKey("/ws"), value: true });
+    const task = new TaskManager(deps, "/ws").createTask(harness);
+    await task.start(() => client);
+    await runPrompt(task, "run the tests");
+
+    expect(asked.outcome).toEqual({ outcome: "selected", optionId: "allow" });
     expect(pendingPerms(task.taskId)).toHaveLength(0);
   });
 
   it("publishes a reject-only permission request and settles it via the collection", async () => {
-    // Only requests with NO allow option reach the broker/UI now — the
-    // blanket grant answers everything else (see acp-client.requestPermission).
+    // A request offering no allow option reaches the user even where the
+    // session or project grants on its own.
     const [client, agentSide] = createLoopbackPair();
     const agent = new FakeAgent(agentSide);
     let outcome: unknown;

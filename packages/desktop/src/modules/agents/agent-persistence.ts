@@ -83,6 +83,8 @@ export const PersistedAgentTaskSchema = z
     // usage predates a shape change (or was hand-edited) keeps the task and
     // only loses its totals.
     usage: SessionUsageSchema.optional().catch(undefined),
+    // Loose: anything but true reads as "asks", the safe side.
+    autoApprove: z.literal(true).optional().catch(undefined),
   })
   .passthrough();
 
@@ -122,5 +124,7 @@ export function bootAgentTaskRow(row: PersistedAgentTask): AgentTaskRow | null {
     ...(row.lastSettled ? { lastSettled: row.lastSettled } : {}),
     // Durable too: a restored chat keeps what it has spent.
     ...(row.usage ? { usage: row.usage } : {}),
+    // Durable too: what the user told the session holds across a restart.
+    ...(row.autoApprove ? { autoApprove: true } : {}),
   };
 }

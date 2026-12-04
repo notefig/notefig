@@ -36,6 +36,9 @@ export interface PromptExtras {
   /** Compact the session's context, with the prompt's text as what the
    *  summary should keep. Run as the harness's own compaction command. */
   compact?: boolean;
+  /** How the session's permission requests are answered from this prompt
+   *  on: granted without asking ("auto"), or asked ("ask"). */
+  approval?: "auto" | "ask";
 }
 
 export interface ComposePromptInput {
