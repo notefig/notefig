@@ -122,6 +122,8 @@ export interface PromptWidgetHost {
     target: WidgetPromptTarget;
   }): { turnId: string; sentPrompt: string };
   cancelTask(taskId: string): void;
+  /** Answer a session's permission request with one of its options. */
+  respondPermission(taskId: string, requestId: string, optionId: string): void;
   /** Withdraw a turn that is still queued behind others. */
   removeQueuedPrompt(taskId: string, turnId: string): void;
   /**
@@ -201,7 +203,6 @@ export interface PromptWidgetHost {
 
   slots: {
     Markdown: ComponentType<{ text: string; className?: string }>;
-    PermissionCard: ComponentType<{ taskId: string }>;
     AuthCard: ComponentType<{ task: AgentTaskRow }>;
     FileIcon: ComponentType<{ path: string; className?: string }>;
     /** A directive namespace's mark, sized and placed like `FileIcon`. */

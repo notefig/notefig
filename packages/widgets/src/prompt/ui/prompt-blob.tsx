@@ -32,6 +32,7 @@ import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
 import {
   sortEntriesChronologically,
   type AgentEntry,
+  type AgentPermissionRequestRow,
   type AgentTaskRow,
   type AgentTurn,
   type WidgetResponse,
@@ -40,7 +41,8 @@ import { draftToNode, readDraftNode } from "../composer/draft-text";
 import { mentionPopupHasResults } from "../composer/mention-bridge";
 import { hostIsMention } from "../composer/mention-suggestion";
 import { registerComposerKeyHandler } from "../composer/key-bridge";
-import { choiceChipBaseClass, WidgetResponseView } from "./widget-response-view";
+import { choiceChipClass, WidgetResponseView } from "./widget-response-view";
+import { PermissionAsk } from "./permission-ask";
 import { usePromptChangeCounts, type PromptReview } from "../change-store";
 import {
   usePromptChangeNavigation,
@@ -264,7 +266,7 @@ function usePromptBlobRound({
     task,
     sortedEntries,
     taskTurns,
-    pendingPermission: pendingPermissions.length > 0,
+    pendingPermissions,
   };
 }
 
@@ -593,6 +595,8 @@ export type ChoiceDisplay = {
 interface PromptBlobDisplay extends OutcomeDisplay {
   /** The open choice question's options; null when none is asked. */
   choice?: ChoiceDisplay | null;
+  /** The oldest permission request the agent waits on, and how many wait. */
+  permission?: { request: AgentPermissionRequestRow; pending: number } | null;
   activeToolLine: string | null;
   assistantTeaser: string | null;
   queueAhead: number;
@@ -615,6 +619,8 @@ interface PromptBlobFaceActions {
   /** A choice option clicked: a single choice sends it, a multiple one
    *  toggles it. */
   pickOption?: (option: string) => void;
+  /** A permission request answered with one of its options. */
+  answerPermission?: (requestId: string, optionId: string) => void;
   editPrompt: () => void;
   retry: () => void;
   stop: () => void;
@@ -742,7 +748,8 @@ function RunningFace({
   actions: PromptBlobFaceActions;
 }) {
   const { t } = useTranslation();
-  const { slots } = usePromptWidgetHost();
+  const { permission } = display;
+  const answer = actions.answerPermission;
   const controls = {
     onEdit: actions.editPrompt,
     onStop: actions.stop,
@@ -785,9 +792,13 @@ function RunningFace({
           {...controls}
         />
       )}
-      {phase === "needs-permission" && boundTaskId && (
+      {phase === "needs-permission" && permission && answer && (
         <div className="px-2.5 pb-2">
-          <slots.PermissionCard taskId={boundTaskId} />
+          <PermissionAsk
+            {...permission}
+            onAnswer={(optionId) => answer(permission.request.id, optionId)}
+            controls
+          />
         </div>
       )}
     </div>
@@ -1122,6 +1133,15 @@ function openBoundChatAction(
   return (intent) => host.openAgentTab(boundTaskId, intent);
 }
 
+function answerPermissionAction(
+  host: PromptWidgetHost,
+  boundTaskId: string | null,
+): ((requestId: string, optionId: string) => void) | undefined {
+  if (!boundTaskId) return undefined;
+  return (requestId, optionId) =>
+    host.respondPermission(boundTaskId, requestId, optionId);
+}
+
 /**
  * The draft as the face shows it. The node view renders the face for an
  * edit to the draft only in the states that show its text (`liveDraft`),
@@ -1178,7 +1198,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
     draftIO,
   });
 
-  const { turn, task, sortedEntries, taskTurns, pendingPermission } = usePromptBlobRound({
+  const { turn, task, sortedEntries, taskTurns, pendingPermissions } = usePromptBlobRound({
     boundTurnId,
     boundTaskId,
   });
@@ -1210,9 +1230,12 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
       sortedEntries,
       taskTurns,
       task,
-      pendingPermission,
+      pendingPermission: pendingPermissions.length > 0,
     }),
     choice: choice.display,
+    permission: pendingPermissions[0]
+      ? { request: pendingPermissions[0], pending: pendingPermissions.length }
+      : null,
   };
 
   useComposerKeys({
@@ -1253,6 +1276,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
       ...actions,
       sendFollowUp,
       pickOption,
+      answerPermission: answerPermissionAction(host, boundTaskId),
       escapeToEditor,
       openBoundChat,
       openFile: host.openFile,
@@ -2378,7 +2402,3 @@ function ChoiceOptions({
   );
 }
 
-const choiceChipClass = cn(
-  choiceChipBaseClass,
-  "[--control-gap:0.375rem] cursor-pointer transition-colors hover:bg-accent hover:text-foreground",
-);

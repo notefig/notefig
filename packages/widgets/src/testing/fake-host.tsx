@@ -46,6 +46,7 @@ export function fakePromptWidgetHost(
 
     dispatchPrompt: vi.fn(({ text }) => ({ turnId: "trn_fake", sentPrompt: text })),
     cancelTask: vi.fn(),
+    respondPermission: vi.fn(),
     removeQueuedPrompt: vi.fn(),
     retryTurn: vi.fn(() => false),
     ensureRuntime: vi.fn(() => true),
@@ -80,9 +81,6 @@ export function fakePromptWidgetHost(
         <div data-testid="markdown" className={className}>
           {text}
         </div>
-      ),
-      PermissionCard: ({ taskId }) => (
-        <div data-testid="permission-card">{taskId}</div>
       ),
       AuthCard: ({ task }) => <div data-testid="auth-card">{task.taskId}</div>,
       DirectiveIcon: ({ namespace, className }) => (
