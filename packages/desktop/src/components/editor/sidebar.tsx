@@ -27,6 +27,7 @@ import {
   type SearchPanelHandle,
 } from "@/components/editor/search-panel";
 import { EverythingPanel } from "@/components/editor/everything-panel";
+import { AttentionNotice } from "@/components/attention/attention-notice";
 import { GlobalColumn } from "@/components/editor/global-column";
 import {
   TOOL_ICONS,
@@ -36,11 +37,6 @@ import { SidebarSeparator } from "@/components/editor/tool-bar";
 import { SessionsPanel } from "@/components/agent/sessions-panel";
 import { RemotePanel } from "@/components/sync/remote-panel";
 import { useCore, useWorkspaceModule } from "@notefig/core/react";
-import { useAttention } from "@/hooks/use-attention";
-import {
-  StatusGlyph,
-  attentionGlyphState,
-} from "@/components/agent/status-glyph";
 import {
   ensureNewFileNameHasDefaultMarkdownExtension,
   getDirectoryPath,
@@ -249,12 +245,13 @@ function SidebarBody({
       <SidebarSeparator vertical />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {isEverything ? (
-          <EverythingPanel
-            workspacePath={workspacePath}
-            activeTabId={activeTabId}
-          />
+          <EverythingPanel activeTabId={activeTabId} />
         ) : (
-          <WorkspacePanel tool={sidebarView} onShowTool={onShowTool}>
+          <WorkspacePanel
+            tool={sidebarView}
+            onShowTool={onShowTool}
+            footer={<AttentionNotice />}
+          >
             <ToolContent
               tool={sidebarView}
               workspacePath={workspacePath}
@@ -385,9 +382,8 @@ export function CollapsedSidebarHeader({
 
 /**
  * The header row: room for the macOS lights (a window drag region), then
- * one tab-like button — the focused workspace's name, one dot when
- * anything anywhere needs attention (terracotta if any of it is an error,
- * else sage — never both), and the open/close glyph — that toggles
+ * one tab-like button — the focused workspace's name and the open/close
+ * glyph — that toggles
  * the sidebar wherever it is clicked. Closed, this row is all that is left
  * of the sidebar (pinned at the start of the dock's tab bar).
  */
@@ -403,7 +399,6 @@ function SidebarHeader({
   onToggleCollapse: () => void;
 }) {
   const { t } = useTranslation();
-  const { overall } = useAttention();
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-stretch">
@@ -426,12 +421,6 @@ function SidebarHeader({
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
           {deriveProjectName(workspacePath)}
         </span>
-        {overall && (
-          <StatusGlyph
-            state={attentionGlyphState(overall)}
-            className="animate-in zoom-in-50 duration-200 motion-reduce:animate-none"
-          />
-        )}
         <span
           aria-hidden="true"
           className={cn(
@@ -457,10 +446,13 @@ function SidebarHeader({
 function WorkspacePanel({
   tool,
   onShowTool,
+  footer,
   children,
 }: {
   tool: WorkspaceTool;
   onShowTool: (tool: WorkspaceTool) => void;
+  /** Pinned under the tool, whichever it is (the attention notification). */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -502,6 +494,7 @@ function WorkspacePanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      {footer}
     </div>
   );
 }

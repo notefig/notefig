@@ -195,9 +195,8 @@ export function useStartSession(workspacePath: string): {
 /** A task from a session list, rendered as its row: the derived meta label,
  *  active when its chat tab is the active one, opening that tab on click —
  *  in place of the tab in front, or a new tab on Mod+click, as a file
- *  opens from the tree. Shared by the workspace's sessions panel and the
- *  Everything view. */
-export function SessionListRow({
+ *  opens from the tree. */
+function SessionListRow({
   meta,
   activeTabId,
   className,

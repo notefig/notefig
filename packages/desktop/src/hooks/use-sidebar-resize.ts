@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 
 // Widths in rem so they track the root font-size (app-wide UI scale).
 const SIDEBAR_DEFAULT_REM = 15;
-const SIDEBAR_MIN_REM = 10;
+const SIDEBAR_MIN_REM = 15;
 const SIDEBAR_MAX_REM = 26;
 
 /** Drag-to-resize, measured from the column's own left edge. */

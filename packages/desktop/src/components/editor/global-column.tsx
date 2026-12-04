@@ -44,10 +44,11 @@ interface GlobalColumnProps {
 
 /**
  * The rail down the sidebar card's left edge, under the header row: the
- * Everything view (the logo) on top, one chip per open workspace (the
- * current one marked, each carrying the count of things in it that failed
- * or are asking), a way to add one, and settings at the foot. A right-click on a
- * chip closes its workspace. Gone with the card when the sidebar closes.
+ * Everything view (the logo) on top — carrying the one dot when anything
+ * anywhere needs attention, since its list is where that leads — one chip
+ * per open workspace (the current one marked), a way to add one, and
+ * settings at the foot. A right-click on a chip closes its workspace. Gone
+ * with the card when the sidebar closes.
  */
 export function GlobalColumn({
   workspacePath,
@@ -58,7 +59,7 @@ export function GlobalColumn({
 }: GlobalColumnProps) {
   const { t } = useTranslation();
   const rows = useOpenWorkspaces();
-  const { byWorkspace } = useAttention();
+  const { overall, items } = useAttention();
   const { requestClose, dialog } = useCloseWorkspace();
   const focusedKey = workspaceKey(workspacePath);
 
@@ -68,17 +69,29 @@ export function GlobalColumn({
           inset separator under it, so the two rows read as one line. */}
       <div className="flex h-8 shrink-0 items-center">
         <ColumnButton
-          label={t("everything")}
+          label={
+            overall
+              ? `${t("everything")} · ${t("attentionWaiting", { count: items.length })}`
+              : t("everything")
+          }
           active={isEverything}
           onClick={onShowEverything}
         >
           <Logo size="1.25rem" />
+          {overall && (
+            // How many things are waiting, on the button that lists them.
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-1 -end-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-foreground/85 px-0.5 text-[0.5rem] font-semibold leading-none text-background tabular-nums ring-2 ring-card animate-in zoom-in-50 duration-200 motion-reduce:animate-none"
+            >
+              {items.length > 9 ? "9+" : items.length}
+            </span>
+          )}
         </ColumnButton>
       </div>
       <div className="flex min-h-0 flex-1 flex-col items-center gap-1 pt-1.5">
         {rows.map((row) => {
           const name = deriveProjectName(row.path);
-          const attention = byWorkspace.get(row.key) ?? 0;
           // Two different questions. "active" is which chip the sidebar is
           // showing, so Everything owns the selection and no chip is lit.
           // "current" is which workspace the dock is focused on, which is
@@ -91,14 +104,7 @@ export function GlobalColumn({
               <ContextMenuTrigger asChild>
                 <div>
                   <ColumnButton
-                    label={
-                      attention
-                        ? t("workspaceChipAttention", {
-                            name,
-                            count: attention,
-                          })
-                        : name
-                    }
+                    label={name}
                     active={!isEverything && focused}
                     current={focused}
                     onClick={() => onShowWorkspaceTools(row.path)}
@@ -106,14 +112,6 @@ export function GlobalColumn({
                     <span className="text-xs font-semibold">
                       {initial(name)}
                     </span>
-                    {attention > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -end-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-warning px-0.5 text-[0.5625rem] font-bold leading-none text-white animate-in zoom-in-50 duration-200 motion-reduce:animate-none"
-                      >
-                        {attention}
-                      </span>
-                    )}
                   </ColumnButton>
                 </div>
               </ContextMenuTrigger>
@@ -213,10 +211,9 @@ function AddWorkspaceButton() {
 /**
  * The add-workspace menu: recent projects not yet open, then the folder
  * picker. `children` is the trigger (wrapped in `DropdownMenuTrigger` by
- * the caller, so a tooltip can sit between). Shared by the rail's "+" and
- * the Everything view's "Open project" row.
+ * the caller, so a tooltip can sit between).
  */
-export function AddWorkspaceMenu({ children }: { children: ReactNode }) {
+function AddWorkspaceMenu({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const openProject = useOpenProject();
   const openFolder = useOpenProjectFromPicker();

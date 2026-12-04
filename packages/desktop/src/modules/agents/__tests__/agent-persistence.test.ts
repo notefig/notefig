@@ -64,14 +64,17 @@ async function boot(): Promise<void> {
 }
 
 /** Attention over the current store state, with no other rounds/asks. */
-function attentionForTasks(tasks: AgentTaskRow[]) {
+function attentionForTasks(
+  tasks: AgentTaskRow[],
+  seen: ReadonlyMap<string, number> = new Map(),
+) {
   return deriveAttention({
     tasks,
     rounds: [],
     runningTurns: [],
     openWorkspaceKeys: new Set([workspaceKey("/ws")]),
     pendingPermissions: [],
-    seen: new Map(),
+    seen,
   });
 }
 
@@ -366,9 +369,11 @@ describe("lifecycle", () => {
       status: "restored",
       lastSettled: { turnId: "trn_1", at: 7, status: "completed" },
     });
-    // A demoted session must not start claiming attention just because it
-    // still carries its old lastSettled turn.
-    expect(attentionForTasks(store.tasks.toArray).items).toEqual([]);
+    // Demoting changes nothing about what the user has seen: a turn they
+    // looked at stays quiet, one they never saw still needs them.
+    const looked = new Map([["task:task_a", 7]]);
+    expect(attentionForTasks(store.tasks.toArray, looked).items).toEqual([]);
+    expect(attentionForTasks(store.tasks.toArray).items).toHaveLength(1);
     expect(store.tasks.get("task_never")).toBeUndefined();
     // dispose does not await durability — it demotes optimistically and lets
     // the commits land behind it.
@@ -378,7 +383,7 @@ describe("lifecycle", () => {
     });
   });
 
-  it("booting a stored session into restored does not inherit attention", async () => {
+  it("booting a stored session into restored keeps only what was never seen", async () => {
     await seedDisk({
       status: "running",
       lastSettled: { turnId: "trn_1", at: 7, status: "completed" },
@@ -387,7 +392,9 @@ describe("lifecycle", () => {
     await boot();
 
     expect(store.tasks.get("task_a")).toMatchObject({ status: "restored" });
-    expect(attentionForTasks(store.tasks.toArray).items).toEqual([]);
+    const looked = new Map([["task:task_a", 7]]);
+    expect(attentionForTasks(store.tasks.toArray, looked).items).toEqual([]);
+    expect(attentionForTasks(store.tasks.toArray).items).toHaveLength(1);
   });
 
   it("delete removes the row, its transcript rows, and the disk row", async () => {
