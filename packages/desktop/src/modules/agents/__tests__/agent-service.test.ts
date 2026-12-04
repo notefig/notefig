@@ -583,8 +583,9 @@ describe("AgentTask vertical slice", () => {
     await task.start(() => client);
     await runPrompt(task, "add a question");
 
-    // Granted immediately — never surfaced as a row to answer.
-    expect(outcome).toEqual({ outcome: "selected", optionId: "allow_always" });
+    // Granted immediately, once (a lasting grant is the user's to give) —
+    // never surfaced as a row to answer.
+    expect(outcome).toEqual({ outcome: "selected", optionId: "allow_once" });
     expect(pendingPerms(task.taskId)).toHaveLength(0);
   });
 

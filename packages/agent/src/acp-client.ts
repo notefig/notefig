@@ -523,7 +523,9 @@ export class NotefigAcpClient implements Client {
    *   - Workspace trust is established once, up front, before any turn runs.
    *   - The pairing secret gates the whole tunnel; nothing untrusted can reach
    *     this method.
-   * Prefer `allow_always` so the harness also stops re-asking on its side.
+   * Prefer `allow_once`: a lasting grant stays with the harness, where
+   * `@permissions:ask` or turning project approval off can't take it back.
+   * Lasting grants are the user's explicit choice in the broker.
    */
   async requestPermission(
     request: RequestPermissionRequest,
@@ -538,8 +540,8 @@ export class NotefigAcpClient implements Client {
       return { outcome: { outcome: "cancelled" } };
     }
     const grant =
-      request.options.find((o) => o.kind === "allow_always") ??
-      request.options.find((o) => o.kind === "allow_once");
+      request.options.find((o) => o.kind === "allow_once") ??
+      request.options.find((o) => o.kind === "allow_always");
     const { autoGrant = true } = this.deps;
     const grants = typeof autoGrant === "function" ? autoGrant(request) : autoGrant;
     if (grant && grants) {
