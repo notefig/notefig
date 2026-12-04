@@ -651,7 +651,6 @@ function SentFace({
   record,
   draft,
   task,
-  boundTaskId,
   display,
   actions,
 }: {
@@ -660,7 +659,6 @@ function SentFace({
   /** The live draft, still in the document while the send is in flight. */
   draft: string;
   task: AgentTaskRow | undefined;
-  boundTaskId: string | null;
   display: PromptBlobDisplay;
   actions: PromptBlobFaceActions;
 }) {
@@ -694,7 +692,6 @@ function SentFace({
         phase={phase}
         record={record}
         task={task}
-        boundTaskId={boundTaskId}
         display={display}
         actions={actions}
       />
@@ -736,14 +733,12 @@ function RunningFace({
   phase,
   record,
   task,
-  boundTaskId,
   display,
   actions,
 }: {
   phase: BlobPhase;
   record: PromptBlobRecord;
   task: AgentTaskRow | undefined;
-  boundTaskId: string | null;
   display: PromptBlobDisplay;
   actions: PromptBlobFaceActions;
 }) {
@@ -899,7 +894,6 @@ export function PromptBlobFace({
               record={record}
               draft={draft}
               task={task}
-              boundTaskId={boundTaskId}
               display={display}
               actions={actions}
             />

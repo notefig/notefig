@@ -315,7 +315,6 @@ describe("PromptBlobFace", () => {
       sessionId: "sess_1",
       title: "git push origin main",
       status: "pending",
-      requestedAt: 1,
       options: [
         { optionId: "once", name: "Allow", kind: "allow_once" },
         { optionId: "always", name: "Always allow git push", kind: "allow_always" },
