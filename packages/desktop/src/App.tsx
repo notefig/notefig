@@ -10,6 +10,7 @@ import { isWeb } from "@/utils/platform";
 import { useAppSettings } from "@/hooks/use-app-settings";
 import { WorkspaceErrorBoundary } from "@/components/workspace-error-boundary";
 import { EditorHarness } from "@/test-harness/editor-harness";
+import { AttentionHarness } from "@/test-harness/attention-harness";
 import { PairDialog } from "@/components/tunnel/pair-dialog";
 import { useCore } from "@notefig/core/react";
 
@@ -51,6 +52,9 @@ export const App = () => {
         <Routes>
           {import.meta.env.DEV && (
             <Route path="/__harness/editor" element={<EditorHarness />} />
+          )}
+          {import.meta.env.DEV && (
+            <Route path="/__harness/attention" element={<AttentionHarness />} />
           )}
           {/* Deep-link landing: the pairing code was captured + scrubbed
               from the fragment at module load (pair-dialog-store), which

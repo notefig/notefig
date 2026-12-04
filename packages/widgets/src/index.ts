@@ -134,6 +134,7 @@ export {
 export { SessionMarkIcon } from "./prompt/session-mark";
 export {
   deriveRoundOutcome,
+  deriveTouchedFiles,
   isMutatingToolCall,
   type RoundOutcome,
 } from "./prompt/state";
@@ -175,3 +176,6 @@ export {
   SELECTION_ANCHORS_ATTRIBUTE,
   SelectionAnchors,
 } from "./selection-anchors";
+
+/** The prompt widget's choice chip, for hosts that show the same choices. */
+export { choiceChipBaseClass } from "./prompt/ui/widget-response-view";

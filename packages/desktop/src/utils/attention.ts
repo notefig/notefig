@@ -8,6 +8,10 @@
  * the thing lives). A new participant adds a row field and a case here;
  * it never registers, emits, or stores a mark of its own.
  *
+ * Everything that responded and has not been seen needs attention — a
+ * finished turn, a failure, a question — and all of it is listed together
+ * (the Everything view's "Needs attention"), asks first.
+ *
  * Two kinds, in two colours:
  *  - **bau** — a turn finished; the blue dot. Clears when looked at.
  *  - **error** — the amber the prompt widget uses for issues. A failed
@@ -48,20 +52,38 @@ export interface AttentionItem {
   task?: AgentTaskRow;
   /** The question a widget round asks (ask "question"). */
   question?: string;
+  /** How many documents a widget round changed. */
+  touchedFiles?: number;
+  /** A widget round's prompt, first line — what its row is called. */
+  prompt?: string;
+  /** What a widget round came back with, first line: its error, its answer
+   *  or its summary. Absent on a question (the question is the label). */
+  preview?: string;
+  /** A session's turns that settled since it was last looked at, when
+   *  there is more than one: the row stands for all of them. */
+  turns?: number;
+}
+
+/** Why an item needs the user, in a word — what its row says first. */
+export type AttentionReason =
+  "approval" | "sign-in" | "question" | "failed" | "unavailable" | "finished";
+
+export function attentionReason(item: AttentionItem): AttentionReason {
+  if (item.ask === "permission") return "approval";
+  if (item.ask === "auth") return "sign-in";
+  if (item.ask === "question") return "question";
+  if (item.task?.status === "unavailable") return "unavailable";
+  return item.kind === "error" ? "failed" : "finished";
 }
 
 export interface Attention {
+  /** Asks first (the agent is blocked on them), then newest first. */
   items: AttentionItem[];
-  /** The questions, for the one card that lists them. */
-  asks: AttentionItem[];
   byTask: ReadonlyMap<string, AttentionKind>;
   byRound: ReadonlyMap<string, AttentionKind>;
-  /** The most pressing kind over everything — the sidebar's one dot. A
-   *  list that shows only some rows marks its title from those rows
-   *  (`mostPressing` over what it renders), never from here. */
+  /** The most pressing kind over everything — the one dot, on the rail's
+   *  Everything button (where the list is). */
   overall: AttentionKind | null;
-  /** Per workspaceKey: items of kind "error" — the rail's badge. */
-  byWorkspace: ReadonlyMap<string, number>;
 }
 
 function isWorking(task: AgentTaskRow): boolean {
@@ -140,6 +162,7 @@ function taskAttention(
   runningTurnId: string | null,
   isWidgetRound: (turnId: string) => boolean,
   seen: ReadonlyMap<string, number>,
+  settledTurns: readonly Pick<AgentTurn, "turnId" | "startedAt">[],
 ): AttentionItem | null {
   const target: SeenTarget = { kind: "task", id: task.taskId };
   const base = {
@@ -152,10 +175,6 @@ function taskAttention(
     workspaceKey: workspaceKey(task.workspacePath),
     task,
   };
-  // A restored session is live-but-unspawned: nothing new has happened to
-  // it since it was last closed, so its old turns must not claim attention
-  // again before the user revives it and it actually starts running.
-  if (task.status === "restored") return null;
   // Asks clear when answered, not when looked at: the run is blocked on it.
   const ask = askOf(task, permission);
   if (ask) return { ...base, kind: "error", ...ask };
@@ -169,29 +188,66 @@ function taskAttention(
     return task.updatedAt > lastLooked ? { ...base, kind: "error" } : null;
   }
   if (!task.lastSettled) return null;
-  const settled = settledTurnAttention(task, task.lastSettled, isWidgetRound, lastLooked);
-  return settled ? { ...base, ...settled } : null;
+  const settled = settledTurnAttention(
+    task,
+    task.lastSettled,
+    isWidgetRound,
+    lastLooked,
+  );
+  if (!settled) return null;
+  // Every chat turn that settled since the last look is in this one row.
+  const turns = settledTurns.filter(
+    (turn) => turn.startedAt > lastLooked && !isWidgetRound(turn.turnId),
+  ).length;
+  return { ...base, ...settled, ...(turns > 1 ? { turns } : {}) };
+}
+
+/** The first line of what a round came back with: its error, else its
+ *  answer, else its summary. */
+function roundPreview(outcome: NonNullable<PromptRoundRow["outcome"]>): string {
+  return firstLine(outcome.error ?? outcome.response?.markdown ?? outcome.summary ?? "");
+}
+
+/** What a settled round left for its row: the question it asks, or the
+ *  first line of what came back; and how many documents it changed. */
+function roundFindings(
+  round: PromptRoundRow,
+): Pick<AttentionItem, "ask" | "question" | "preview" | "touchedFiles"> {
+  const outcome = round.outcome;
+  if (!outcome) return {};
+  const touched = outcome.touchedFiles.length;
+  const files = touched > 0 ? { touchedFiles: touched } : {};
+  const response = outcome.response;
+  if (round.status === "completed" && response && awaitsReply(response)) {
+    return { ask: "question", question: response.markdown, ...files };
+  }
+  const preview = roundPreview(outcome);
+  return preview ? { preview, ...files } : files;
 }
 
 function roundAttention(
   round: PromptRoundRow,
   seen: ReadonlyMap<string, number>,
 ): AttentionItem | null {
-  if (round.status !== "completed" && round.status !== "error") return null;
-  if (round.settledAt === undefined) return null;
+  const settled = round.status === "completed" || round.status === "error";
+  if (!settled || round.settledAt === undefined) return null;
   const target: SeenTarget = { kind: "document", id: round.documentPath };
   if (round.settledAt <= lastSeenAt(seen, target)) return null;
-  const response = round.outcome?.response ?? null;
-  const asks = round.status === "completed" && awaitsReply(response);
+  const findings = roundFindings(round);
   return {
     target,
-    kind: round.status === "error" || asks ? "error" : "bau",
-    ...(asks && response ? { ask: "question" as const, question: response.markdown } : {}),
+    kind: round.status === "error" || findings.ask ? "error" : "bau",
     taskId: round.taskId,
     turnId: round.turnId,
+    prompt: round.prompt,
+    ...findings,
     since: round.settledAt,
     workspaceKey: round.workspaceKey,
   };
+}
+
+function firstLine(text: string): string {
+  return text.trim().split("\n", 1)[0] ?? "";
 }
 
 /** The attention model as a pure function of the rows — exported for tests. */
@@ -199,19 +255,33 @@ export function deriveAttention(rows: {
   tasks: AgentTaskRow[];
   rounds: PromptRoundRow[];
   runningTurns: Pick<AgentTurn, "taskId" | "turnId">[];
+  /** Turns that completed or failed, for how many a row stands for. Turn
+   *  rows live in memory only, so a relaunch counts from none. */
+  settledTurns?: Pick<AgentTurn, "taskId" | "turnId" | "startedAt">[];
   openWorkspaceKeys: ReadonlySet<string>;
   pendingPermissions: AgentPermissionRequestRow[];
   seen: ReadonlyMap<string, number>;
 }): Attention {
   const heads = headPermissionByTask(rows.pendingPermissions);
-  const runningByTask = new Map(rows.runningTurns.map((t) => [t.taskId, t.turnId]));
+  const runningByTask = new Map(
+    rows.runningTurns.map((t) => [t.taskId, t.turnId]),
+  );
+  const settledByTask = new Map<
+    string,
+    Pick<AgentTurn, "turnId" | "startedAt">[]
+  >();
+  for (const turn of rows.settledTurns ?? []) {
+    settledByTask.set(turn.taskId, [
+      ...(settledByTask.get(turn.taskId) ?? []),
+      turn,
+    ]);
+  }
   const roundTurnIds = new Set(rows.rounds.map((round) => round.turnId));
   const isWidgetRound = (turnId: string) => roundTurnIds.has(turnId);
 
   const items: AttentionItem[] = [];
   const byTask = new Map<string, AttentionKind>();
   const byRound = new Map<string, AttentionKind>();
-  const byWorkspace = new Map<string, number>();
   let overall: AttentionKind | null = null;
 
   for (const task of rows.tasks) {
@@ -221,6 +291,7 @@ export function deriveAttention(rows: {
       runningByTask.get(task.taskId) ?? null,
       isWidgetRound,
       rows.seen,
+      settledByTask.get(task.taskId) ?? [],
     );
     if (!item) continue;
     items.push(item);
@@ -233,19 +304,17 @@ export function deriveAttention(rows: {
     items.push(item);
     byRound.set(round.turnId, item.kind);
   }
-  for (const item of items) {
-    overall = mostPressing(overall, item.kind);
-    if (item.kind !== "error") continue;
-    byWorkspace.set(item.workspaceKey, (byWorkspace.get(item.workspaceKey) ?? 0) + 1);
-  }
-  items.sort((a, b) => b.since - a.since);
+  for (const item of items) overall = mostPressing(overall, item.kind);
+  items.sort(
+    (a, b) =>
+      Number(b.ask !== undefined) - Number(a.ask !== undefined) ||
+      b.since - a.since,
+  );
 
   return {
     items,
-    asks: items.filter((item) => item.ask !== undefined),
     byTask,
     byRound,
     overall,
-    byWorkspace,
   };
 }

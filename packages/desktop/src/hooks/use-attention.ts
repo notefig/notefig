@@ -19,11 +19,7 @@ export function useAttention(): Attention {
   const { data: rounds = [] } = useLiveQuery((q) =>
     q.from({ round: roundRows }),
   );
-  const { data: runningTurns = [] } = useLiveQuery((q) =>
-    q
-      .from({ turn: store.turns })
-      .where(({ turn }) => eq(turn.status, "running")),
-  );
+  const { data: turns = [] } = useLiveQuery((q) => q.from({ turn: store.turns }));
   const { data: pendingPermissions = [] } = useLiveQuery((q) =>
     q
       .from({ req: store.permissionRequests })
@@ -36,11 +32,14 @@ export function useAttention(): Attention {
       deriveAttention({
         tasks,
         rounds,
-        runningTurns,
+        runningTurns: turns.filter((turn) => turn.status === "running"),
+        settledTurns: turns.filter(
+          (turn) => turn.status === "completed" || turn.status === "error",
+        ),
         openWorkspaceKeys: new Set(openWorkspaces.map((row) => row.key)),
         pendingPermissions,
         seen,
       }),
-    [tasks, rounds, runningTurns, openWorkspaces, pendingPermissions, seen],
+    [tasks, rounds, turns, openWorkspaces, pendingPermissions, seen],
   );
 }
