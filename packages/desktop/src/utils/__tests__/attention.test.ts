@@ -36,8 +36,8 @@ function round(
   };
 }
 
-function permission(id: string, taskId: string): AgentPermissionRequestRow {
-  return { id, taskId, sessionId: "s", title: `allow ${id}`, options: [], status: "pending" };
+function permission(id: string, taskId: string, requestedAt = 1): AgentPermissionRequestRow {
+  return { id, taskId, sessionId: "s", title: `allow ${id}`, options: [], status: "pending", requestedAt };
 }
 
 const seenAt = (entries: [string, number][]) => new Map(entries);
@@ -204,7 +204,7 @@ describe("deriveAttention", () => {
       ...EMPTY,
       tasks,
       runningTurns: [{ taskId: "task_perm", turnId: "t_asking" }],
-      pendingPermissions: [permission("p2", "task_perm"), permission("p1", "task_perm")],
+      pendingPermissions: [permission("p2", "task_perm", 3), permission("p1", "task_perm", 3)],
       seen: seenAt(tasks.map((t) => [seenKey({ kind: "task", id: t.taskId }), 1_000])),
     });
     expect([...attention.byTask.values()]).toEqual(["error", "error"]);
@@ -215,6 +215,16 @@ describe("deriveAttention", () => {
       ["task_auth", "auth", null],
     ]);
     expect(attention.items[0].permission?.id).toBe("p1");
+  });
+
+  it("a permission request is news from when it was asked, not from the task's last change", () => {
+    const running = task({ taskId: "task_perm", status: "running", updatedAt: 5 });
+    const [item] = deriveAttention({
+      ...EMPTY,
+      tasks: [running],
+      pendingPermissions: [permission("p1", "task_perm", 50)],
+    }).items;
+    expect(item.since).toBe(50);
   });
 
   it("a widget round that ended on a choice question asks from its document until looked at", () => {
@@ -318,10 +328,12 @@ describe("deriveAttention", () => {
 
   it("a session's row stands for every chat turn that settled since the last look", () => {
     const done = task({ taskId: "task_done", lastSettled: { turnId: "t3", at: 30, status: "completed" } });
+    // t2 was running when the user looked (at 10) and finished after: its
+    // result is as unread as t3's.
     const settledTurns = [
-      { taskId: "task_done", turnId: "t1", startedAt: 5 },
-      { taskId: "task_done", turnId: "t2", startedAt: 15 },
-      { taskId: "task_done", turnId: "t3", startedAt: 25 },
+      { taskId: "task_done", turnId: "t1", settledAt: 5 },
+      { taskId: "task_done", turnId: "t2", settledAt: 20 },
+      { taskId: "task_done", turnId: "t3", settledAt: 30 },
     ];
     const looked = seenAt([[seenKey({ kind: "task", id: "task_done" }), 10]]);
     const [item] = deriveAttention({ ...EMPTY, tasks: [done], settledTurns, seen: looked }).items;

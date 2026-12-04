@@ -118,8 +118,11 @@ function headPermissionByTask(
 function askOf(
   task: AgentTaskRow,
   permission: AgentPermissionRequestRow | undefined,
-): Pick<AttentionItem, "ask" | "permission"> | null {
-  if (permission) return { ask: "permission", permission };
+): (Pick<AttentionItem, "ask" | "permission"> & Partial<Pick<AttentionItem, "since">>) | null {
+  // A request is news from when it was made, not from the row's last change.
+  if (permission) {
+    return { ask: "permission", permission, since: permission.requestedAt };
+  }
   if (task.authRequired) return { ask: "auth" };
   return null;
 }
@@ -163,7 +166,7 @@ function taskAttention(
   runningTurnId: string | null,
   isWidgetRound: (turnId: string) => boolean,
   seen: ReadonlyMap<string, number>,
-  settledTurns: readonly Pick<AgentTurn, "turnId" | "startedAt">[],
+  settledTurns: readonly Pick<AgentTurn, "turnId" | "settledAt">[],
 ): AttentionItem | null {
   const target: SeenTarget = { kind: "task", id: task.taskId };
   const base = {
@@ -198,7 +201,8 @@ function taskAttention(
   if (!settled) return null;
   // Every chat turn that settled since the last look is in this one row.
   const turns = settledTurns.filter(
-    (turn) => turn.startedAt > lastLooked && !isWidgetRound(turn.turnId),
+    (turn) =>
+      (turn.settledAt ?? 0) > lastLooked && !isWidgetRound(turn.turnId),
   ).length;
   return { ...base, ...settled, ...(turns > 1 ? { turns } : {}) };
 }
@@ -254,7 +258,7 @@ export function deriveAttention(rows: {
   runningTurns: Pick<AgentTurn, "taskId" | "turnId">[];
   /** Turns that completed or failed, for how many a row stands for. Turn
    *  rows live in memory only, so a relaunch counts from none. */
-  settledTurns?: Pick<AgentTurn, "taskId" | "turnId" | "startedAt">[];
+  settledTurns?: Pick<AgentTurn, "taskId" | "turnId" | "settledAt">[];
   openWorkspaceKeys: ReadonlySet<string>;
   pendingPermissions: AgentPermissionRequestRow[];
   seen: ReadonlyMap<string, number>;
@@ -265,7 +269,7 @@ export function deriveAttention(rows: {
   );
   const settledByTask = new Map<
     string,
-    Pick<AgentTurn, "turnId" | "startedAt">[]
+    Pick<AgentTurn, "turnId" | "settledAt">[]
   >();
   for (const turn of rows.settledTurns ?? []) {
     settledByTask.set(turn.taskId, [

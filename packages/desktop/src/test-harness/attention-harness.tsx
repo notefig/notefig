@@ -67,6 +67,7 @@ function permission(
     sessionId: `sess_${taskId}`,
     title,
     status: "pending",
+    requestedAt: Date.now(),
     options: kinds.map((kind) => ({ optionId: kind, name: names[kind], kind })),
   };
 }

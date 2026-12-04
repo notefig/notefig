@@ -66,7 +66,7 @@ interface EverythingPanelProps {
  */
 export function EverythingPanel({ activeTabId }: EverythingPanelProps) {
   const attention = useAttention();
-  const recent = useRecentItems(attention);
+  const { items: recent, liveDocuments } = useRecentItems(attention);
   const running = useRunningTurns();
 
   return (
@@ -74,7 +74,11 @@ export function EverythingPanel({ activeTabId }: EverythingPanelProps) {
       <RunningSection turns={running} />
       <AttentionSections items={attention.items} idle={running.length === 0} />
       {recent.length > 0 && (
-        <RecentSection items={recent} activeTabId={activeTabId} />
+        <RecentSection
+          items={recent}
+          liveDocuments={liveDocuments}
+          activeTabId={activeTabId}
+        />
       )}
     </div>
   );
@@ -87,11 +91,16 @@ type RecentItem = { key: string; at: number } & (
 );
 
 /** Prompts, sessions and documents, newest first — minus what is running
- *  or listed under Needs attention, which drop in here once done and seen. */
-function useRecentItems(
-  attention: Pick<Attention, "byRound" | "byTask">,
-): RecentItem[] {
+ *  or listed under Needs attention, which drop in here once done and seen —
+ *  and the documents a round is running in, which keep a running mark. */
+function useRecentItems(attention: Pick<Attention, "byRound" | "byTask">): {
+  items: RecentItem[];
+  liveDocuments: ReadonlySet<string>;
+} {
   const rounds = usePromptRounds(RECENT_SHOWN);
+  const liveDocuments = new Set(
+    rounds.filter(isLiveRound).map((round) => round.documentPath),
+  );
   const sessions = useAgentSessionList(RECENT_SHOWN);
   const documents = useRecentDocuments(RECENT_SHOWN);
   const items: RecentItem[] = [
@@ -123,7 +132,10 @@ function useRecentItems(
       document,
     })),
   ];
-  return items.sort((a, b) => b.at - a.at).slice(0, RECENT_SHOWN);
+  return {
+    items: items.sort((a, b) => b.at - a.at).slice(0, RECENT_SHOWN),
+    liveDocuments,
+  };
 }
 
 /** Rows here are rounded — a list of pills in the card, not a table. */
@@ -249,9 +261,12 @@ function folderIn(workspacePath: string, path: string): string {
  *  each led by what kind of thing it is, its project and place under it. */
 function RecentSection({
   items,
+  liveDocuments,
   activeTabId,
 }: {
   items: RecentItem[];
+  /** Documents with a round in flight: their rows show it. */
+  liveDocuments: ReadonlySet<string>;
   activeTabId: string | null;
 }) {
   // Each round's session, for its mark: one query for all the rows.
@@ -264,14 +279,6 @@ function RecentSection({
   ];
   const roundSessions = new Map(
     useAgentTaskRowsById(roundTaskIds).map((task) => [task.taskId, task]),
-  );
-  // Documents with a round in flight show it on their row too.
-  const liveDocuments = new Set(
-    items.flatMap((item) =>
-      item.kind === "round" && isLiveRound(item.round)
-        ? [item.round.documentPath]
-        : [],
-    ),
   );
 
   const { t } = useTranslation();

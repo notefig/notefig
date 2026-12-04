@@ -32,17 +32,19 @@ const PAGER_BUTTON =
 export function AttentionNotice() {
   const { items } = useAttention();
   const { values, set } = useKv<number>(NOTICE_NAMESPACE);
-  const [index, setIndex] = useState(0);
   const hiddenAt = values[HIDDEN_AT] ?? 0;
+  const shown = items.filter((item) => item.since > hiddenAt);
+  // The page stepped to holds while the newest item (asks first, the head of
+  // what the pager steps through) is the one it was stepped from; something
+  // newer arriving brings the notification back to the front.
+  const head = shown[0] ? keyOf(shown[0]) : "";
+  const [page, setPage] = useState({ head, index: 0 });
   return (
     <AttentionNoticeView
-      items={items.filter((item) => item.since > hiddenAt)}
-      index={index}
-      onStep={setIndex}
-      onHide={() => {
-        set(HIDDEN_AT, Date.now());
-        setIndex(0);
-      }}
+      items={shown}
+      index={page.head === head ? page.index : 0}
+      onStep={(index) => setPage({ head, index })}
+      onHide={() => set(HIDDEN_AT, Date.now())}
     />
   );
 }
