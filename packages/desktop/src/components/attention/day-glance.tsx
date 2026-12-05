@@ -9,7 +9,7 @@
  * of one height — so the skeleton shown while the usage rows load takes
  * exactly the room the glance will.
  */
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@notefig/ui/utils";
 import {
@@ -301,10 +301,13 @@ function HourBars({
   turnsByHour: number[];
 }) {
   const { t, i18n } = useTranslation();
+  // One formatter for every bar: making one per label is what costs.
+  const hours = useMemo(
+    () => new Intl.DateTimeFormat(i18n.language, { hour: "numeric" }),
+    [i18n.language],
+  );
   const hourLabel = (hour: number) =>
-    new Intl.DateTimeFormat(i18n.language, { hour: "numeric" }).format(
-      new Date(now).setHours(hour, 0, 0, 0),
-    );
+    hours.format(new Date(now).setHours(hour, 0, 0, 0));
   return (
     <>
       <Bars
@@ -338,8 +341,15 @@ function DayBars({
   format: (value: number, t: Translate) => string;
 }) {
   const { t, i18n } = useTranslation();
+  const weekdays = useMemo(
+    () => ({
+      narrow: new Intl.DateTimeFormat(i18n.language, { weekday: "narrow" }),
+      long: new Intl.DateTimeFormat(i18n.language, { weekday: "long" }),
+    }),
+    [i18n.language],
+  );
   const weekday = (start: number, style: "narrow" | "long") =>
-    new Intl.DateTimeFormat(i18n.language, { weekday: style }).format(start);
+    weekdays[style].format(start);
   return (
     <>
       <Bars

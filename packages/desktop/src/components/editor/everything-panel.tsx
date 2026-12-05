@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useLiveQuery, eq } from "@tanstack/react-db";
 import { useCore } from "@notefig/core/react";
@@ -27,7 +28,11 @@ interface EverythingPanelProps {
  * what happened in it. What needs the user, runs or is new happens inside
  * its place, which rises to the top (utils/places.ts).
  */
-export function EverythingPanel({ activeTabId }: EverythingPanelProps) {
+// Memoized: the shell re-renders on every toggle and resize, and nothing
+// here depends on those, only on its own live rows and the active tab.
+export const EverythingPanel = memo(function EverythingPanel({
+  activeTabId,
+}: EverythingPanelProps) {
   const { t } = useTranslation();
   const places = usePlaces();
 
@@ -51,7 +56,7 @@ export function EverythingPanel({ activeTabId }: EverythingPanelProps) {
       )}
     </div>
   );
-}
+});
 
 function PlaceList({
   places,

@@ -311,7 +311,20 @@ export function SessionRow({
  * gesture is deliberate enough that delete needs no extra confirm step (it
  * replaced the MET-91 two-step inline trash button).
  */
-export function SessionRowMenu({
+export function SessionRowMenu(props: {
+  task: AgentTaskRow;
+  onOpenInNewTab: () => void;
+}) {
+  // The content mounts only while the menu is open, so a list of rows
+  // doesn't each read the harnesses (`useSessionActions`) until one opens.
+  return (
+    <ContextMenuContent>
+      <SessionRowMenuItems {...props} />
+    </ContextMenuContent>
+  );
+}
+
+function SessionRowMenuItems({
   task,
   onOpenInNewTab,
 }: {
@@ -322,7 +335,7 @@ export function SessionRowMenu({
   const { agents } = useCore();
   const actions = useSessionActions(task);
   return (
-    <ContextMenuContent>
+    <>
       <OpenInNewTabMenuItem
         label={t("openInNewTab")}
         onSelect={onOpenInNewTab}
@@ -361,7 +374,7 @@ export function SessionRowMenu({
         <Trash2 />
         {t("agentDeleteSession")}
       </ContextMenuItem>
-    </ContextMenuContent>
+    </>
   );
 }
 
