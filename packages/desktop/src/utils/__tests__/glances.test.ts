@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessLimits, UsagePoint } from "@/modules/usage";
-import { deriveGlances } from "@/utils/glances";
+import { deriveGlances, pickGlance } from "@/utils/glances";
 
 const NOW = Date.UTC(2026, 11, 4, 15);
 const HOURS = Array<number>(24).fill(0);
@@ -72,5 +72,32 @@ describe("deriveGlances", () => {
         ),
       ).toEqual(["day"]);
     }
+  });
+});
+
+describe("pickGlance", () => {
+  const quiet = [3, 0, 5, 0, 0, 2, 4].map((turns, i) => day(i, turns, turns));
+  const glances = (week: UsagePoint[], rows: HarnessLimits[] = []) =>
+    deriveGlances({ limits: rows, turnsByHour: HOURS, week, now: NOW });
+
+  it("shows a near limit over anything drawn", () => {
+    expect(pickGlance(glances(quiet, [limits(0.9)]), 0.99)?.kind).toBe("limit");
+  });
+
+  it("shows spend when today is well over the week's average", () => {
+    const pricey = [...quiet.slice(0, -1), day(6, 4, 20)];
+    expect(pickGlance(glances(pricey), 0)?.kind).toBe("spend");
+  });
+
+  it("shows cache hits when they dropped", () => {
+    const cold = [...quiet.slice(0, -1), day(6, 4, 4)];
+    cold[6]!.total.tokens = { ...cold[6]!.total.tokens, cacheRead: 0 };
+    expect(pickGlance(glances(cold), 0)?.kind).toBe("cache");
+  });
+
+  it("otherwise draws one", () => {
+    const shown = glances(quiet);
+    expect(pickGlance(shown, 0)?.kind).toBe("day");
+    expect(pickGlance(shown, 0.99)?.kind).toBe("spend");
   });
 });

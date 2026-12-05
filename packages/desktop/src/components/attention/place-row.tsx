@@ -129,13 +129,35 @@ const GLYPH_SLOT_CLASS =
   "flex h-4 w-3.5 shrink-0 items-center justify-center text-muted-foreground";
 
 /** Two surfaces: what waits on the user is a card, as its notification
- *  is (attention-item.tsx); everything else is a row of the list, its
- *  state in its thread's glyphs. */
+ *  is (attention-item.tsx); everything else sits on the list. */
 const PLACE_CLASS = {
-  card: "border-border/70 bg-muted/40 hover:border-border",
-  // A thread line under the pointer is what opens, so it alone lights.
-  row: "border-transparent hover:bg-accent/50 [&:has([data-open-line]:hover)]:bg-transparent",
+  card: "border-border/70 bg-muted/40",
+  row: "border-transparent",
 };
+
+/** The place's head and each thread line are targets of their own: each
+ *  lights alone under the pointer and opens what it is. */
+/**
+ * The thread's rule: a hairline down the glyph column, from the place's
+ * mark through each line's glyph, stopping short of each. Drawn per
+ * target, below its glyph, to the next one's (2px gap, a 16px glyph row
+ * under 2px padding): the column's centre is the target's 4px padding plus
+ * half the 14px slot.
+ */
+function Rule({ from }: { from: "mark" | "glyph" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute -bottom-[7px] start-[10.5px] w-px bg-border",
+        from === "mark" ? "top-[19px]" : "top-[15px]",
+      )}
+    />
+  );
+}
+
+const TARGET_CLASS =
+  "cursor-pointer rounded-md px-1 transition-colors hover:bg-accent/50";
 
 export function PlaceRow({
   place,
@@ -185,31 +207,53 @@ function PlaceCard({
   active: boolean;
 }) {
   const core = useCore();
+  const { t } = useTranslation();
   const open = (intent: OpenIntent) => openPlace(core, place, intent);
+  // Lines with nothing to say (a turn whose transcript isn't loaded) are
+  // left out, and so is the thread when none has.
+  const lines = place.lines.flatMap((line) => {
+    const text = lineText(line, core.agentStore, t);
+    return text ? [{ line, ...text }] : [];
+  });
   return (
     <div
       {...trigger}
-      role="button"
-      tabIndex={0}
       data-place={place.kind}
       data-place-state={place.state}
-      aria-current={active ? "true" : undefined}
-      onClick={(event) => open(openIntentOf(event))}
-      onKeyDown={(event) => {
-        // Enter on a chip inside is the chip's.
-        if (event.key === "Enter" && event.target === event.currentTarget)
-          open("replace");
-      }}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2 py-1.5 text-start text-[0.71875rem] transition-colors",
+        "flex w-full flex-col gap-0.5 rounded-lg border p-1 text-start text-[0.71875rem]",
         ARRIVE_CLASS,
         PLACE_CLASS[place.state === "needs-you" ? "card" : "row"],
-        active && place.state !== "needs-you" && "bg-accent",
       )}
     >
-      <PlaceHeading place={place} />
-      <PlaceWhere place={place} />
-      <Thread place={place} />
+      <div
+        role="button"
+        tabIndex={0}
+        aria-current={active ? "true" : undefined}
+        onClick={(event) => open(openIntentOf(event))}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") open("replace");
+        }}
+        className={cn(
+          "relative flex flex-col gap-1 py-0.5",
+          TARGET_CLASS,
+          active && "bg-accent",
+        )}
+      >
+        <PlaceHeading place={place} />
+        <PlaceWhere place={place} />
+        {lines.length > 0 && <Rule from="mark" />}
+      </div>
+      {lines.map(({ line, text, mono }, index) => (
+        <ThreadLine
+          key={line.key}
+          place={place}
+          line={line}
+          text={text}
+          mono={mono}
+          last={index === lines.length - 1}
+        />
+      ))}
     </div>
   );
 }
@@ -305,33 +349,6 @@ function PlaceMeta({ place, now }: { place: Place; now: number }) {
   );
 }
 
-/** The thread: one line per prompt or turn, its glyph in the column of
- *  the place's own mark and its text in the name's. Lines with nothing to
- *  say (a turn whose transcript isn't loaded) are left out, and so is the
- *  thread when none has. */
-function Thread({ place }: { place: Place }) {
-  const core = useCore();
-  const { t } = useTranslation();
-  const lines = place.lines.flatMap((line) => {
-    const text = lineText(line, core.agentStore, t);
-    return text ? [{ line, ...text }] : [];
-  });
-  if (lines.length === 0) return null;
-  return (
-    <span className="flex flex-col gap-1">
-      {lines.map(({ line, text, mono }) => (
-        <ThreadLine
-          key={line.key}
-          place={place}
-          line={line}
-          text={text}
-          mono={mono}
-        />
-      ))}
-    </span>
-  );
-}
-
 /** Every line's glyph is the sidebar's status vocabulary (status-glyph.tsx):
  *  a ring for what is settled, a dot for what is news or asks, the orb for
  *  what runs. */
@@ -382,38 +399,42 @@ const LOUD: ReadonlySet<PlaceLine["glyph"]> = new Set([
   "sign-in",
 ]);
 
-/** A line opens its own prompt or turn, not the place's: a click or
- *  Enter on it stops there. */
+/** A line opens its own prompt or turn. */
 function ThreadLine({
   place,
   line,
   text,
   mono,
+  last,
 }: {
   place: Place;
   line: PlaceLine;
   text: string;
   mono: boolean;
+  /** The thread's last: no rule under it. */
+  last: boolean;
 }) {
   const core = useCore();
   const open = (intent: OpenIntent) => openLine(core, place, line, intent);
   return (
-    <span data-place-line={line.glyph} className="flex min-w-0 flex-col gap-1">
+    <span
+      data-place-line={line.glyph}
+      className="relative flex min-w-0 flex-col gap-1"
+    >
+      {!last && <Rule from="glyph" />}
       <span
         role="button"
         tabIndex={0}
-        data-open-line
         onClick={(event) => {
-          event.stopPropagation();
           open(openIntentOf(event));
         }}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.target !== event.currentTarget)
-            return;
-          event.stopPropagation();
-          open("replace");
+          if (event.key === "Enter") open("replace");
         }}
-        className="-mx-1 flex min-w-0 items-start gap-2 rounded-md px-1 py-px text-[0.6875rem] leading-4 hover:bg-foreground/[0.06]"
+        className={cn(
+          "flex min-w-0 items-start gap-2 py-0.5 text-[0.6875rem] leading-4",
+          TARGET_CLASS,
+        )}
       >
         <span className={GLYPH_SLOT_CLASS}>
           <StatusGlyph state={LINE_GLYPHS[line.glyph]} />
@@ -448,7 +469,7 @@ function LineApproval({
 }) {
   const { agents } = useCore();
   return (
-    <span className="ms-[1.375rem]">
+    <span className="ms-[1.625rem] pb-1">
       <PermissionChips
         request={permission}
         className="min-w-0 max-w-full px-1.5 text-[0.6875rem]"

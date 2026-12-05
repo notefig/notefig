@@ -457,7 +457,6 @@ i18n
           glanceSpend: "Spend",
           glanceSpendAverage: "{{amount}} a day this week",
           glanceLimit: "{{name}}",
-          glanceLimitPage: "Limit",
           glanceLimitReached: "{{name}} \u00b7 limit reached",
           attentionAllCaughtUp: "All caught up",
           attentionAllCaughtUpHint: "Nothing is running or waiting on you. New answers and questions show up here.",

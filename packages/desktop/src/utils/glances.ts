@@ -2,7 +2,8 @@
  * Glances — the cards under the Everything view's day header: one view of
  * the day at a time, each from the usage module's rows (modules/usage), and
  * only the ones the rows have something to say for. A limit close to
- * running out goes first, so it is what the user sees until they page on.
+ * running out, cache hits well down or spend well up is news; the view
+ * shows news first (`pickGlance`).
  *
  * A pure function of the rows; nothing here is stored.
  */
@@ -19,6 +20,12 @@ import type { HarnessLimits, UsagePoint } from "@/modules/usage";
 
 /** From here a window is close enough to its limit to be shown. */
 const LIMIT_NEAR = 0.75;
+/** Under this, today's cache hit rate is news… */
+const CACHE_LOW = 0.5;
+/** …and so is a rate this far under the week's. */
+const CACHE_DROP = 0.15;
+/** Today's spend this many times the week's daily average is news. */
+const SPEND_RISE = 1.5;
 
 export type Glance =
   | {
@@ -138,4 +145,33 @@ export function deriveGlances({
     cacheGlance(week),
     spendGlance(week),
   ].filter((glance): glance is Glance => glance !== null);
+}
+
+/** Is the glance news: a near limit, cache hits down, spend up? */
+function isNews(glance: Glance): boolean {
+  switch (glance.kind) {
+    case "limit":
+      return true;
+    case "cache":
+      return (
+        glance.rate < CACHE_LOW ||
+        (glance.weekRate !== null && glance.rate < glance.weekRate - CACHE_DROP)
+      );
+    case "spend":
+      return (
+        glance.average !== null &&
+        glance.today.amount > glance.average.amount * SPEND_RISE
+      );
+    default:
+      return false;
+  }
+}
+
+/** The glance to show: the first that is news, else the one `draw` (in
+ *  [0, 1)) lands on. */
+export function pickGlance(
+  glances: Glance[],
+  draw: number,
+): Glance | undefined {
+  return glances.find(isNews) ?? glances[Math.floor(draw * glances.length)];
 }

@@ -1,10 +1,9 @@
 /**
- * The card under the day header: one glance at the day (utils/glances.ts)
- * at a time — by hour, the week, the cache, the spend, or a limit close to
- * running out — with a dot for each the rows have something to say for.
- * Which one is shown is the view's own choice, not kept: a limit close to
- * running out when there is one, else one at random each time the view
- * mounts, until the user picks another.
+ * Under the day header, the width of the header: one glance at the day
+ * (utils/glances.ts) — by hour, the week, the cache, the spend, or a limit
+ * close to running out. Which one is the rows' to say, not the user's: one
+ * that is news (a near limit, cache hits down, spend up) when there is
+ * one, else one drawn at random each time the view mounts.
  */
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +14,7 @@ import {
   until,
   utilizationColor,
 } from "@/components/agent/usage-settings";
-import type { Glance, GlanceKind } from "@/utils/glances";
+import { pickGlance, type Glance, type GlanceKind } from "@/utils/glances";
 import { formatCost, formatTokens } from "@/utils/usage-format";
 
 const GLANCE_KEYS: Record<GlanceKind, string> = {
@@ -36,23 +35,14 @@ export function DayGlance({
   /** A harness's name. */
   labelOf: (harnessId: string) => string;
 }) {
-  const [chosen, choose] = useState<GlanceKind | null>(null);
-  // Drawn once; the glances it lands on can grow as the usage rows load.
+  // Drawn once per mount; the glances it lands on can grow as the usage
+  // rows load.
   const [draw] = useState(Math.random);
-  const glance =
-    glances.find((candidate) => candidate.kind === chosen) ??
-    glances.find((candidate) => candidate.kind === "limit") ??
-    glances[Math.floor(draw * glances.length)];
+  const glance = pickGlance(glances, draw);
   if (!glance) return null;
   return (
-    <div
-      data-glance={glance.kind}
-      className="mt-2.5 flex flex-col gap-2 rounded-lg border border-border/60 px-2.5 pb-2 pt-2"
-    >
-      <div className="flex min-w-0 items-center gap-2">
-        <GlanceTitle glance={glance} labelOf={labelOf} />
-        <Pager glances={glances} shown={glance.kind} onChoose={choose} />
-      </div>
+    <div data-glance={glance.kind} className="mt-3 flex flex-col gap-1.5">
+      <GlanceTitle glance={glance} labelOf={labelOf} />
       <GlanceBody glance={glance} now={now} />
     </div>
   );
@@ -80,43 +70,6 @@ function GlanceTitle({
       )}
     >
       {title}
-    </span>
-  );
-}
-
-/** A dot per glance; the shown one filled. */
-function Pager({
-  glances,
-  shown,
-  onChoose,
-}: {
-  glances: Glance[];
-  shown: GlanceKind;
-  onChoose: (kind: GlanceKind) => void;
-}) {
-  const { t } = useTranslation();
-  if (glances.length < 2) return null;
-  return (
-    <span className="flex shrink-0 items-center">
-      {glances.map(({ kind }) => (
-        <button
-          key={kind}
-          type="button"
-          aria-label={t(
-            kind === "limit" ? "glanceLimitPage" : GLANCE_KEYS[kind],
-          )}
-          aria-pressed={kind === shown}
-          onClick={() => onChoose(kind)}
-          className="flex size-3.5 items-center justify-center"
-        >
-          <span
-            className={cn(
-              "size-[5px] rounded-full transition-colors",
-              kind === shown ? "bg-foreground/80" : "bg-foreground/20",
-            )}
-          />
-        </button>
-      ))}
     </span>
   );
 }
