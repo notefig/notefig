@@ -136,6 +136,10 @@ export interface Shown {
   text?: string;
   empty?: boolean;
   focused?: boolean;
+  /** Its width is over this many px (a column tweening open). */
+  widerThan?: number;
+  /** Its width is under this many px (a column tweening shut). */
+  narrowerThan?: number;
 }
 
 /** In the page: arm one sample, input (keydown or pointerdown) → the first
@@ -156,7 +160,11 @@ async function armAction(args: {
         (shown.text === undefined ||
           (el.textContent ?? "").includes(shown.text)) &&
         (!shown.empty || (el.textContent ?? "") === "") &&
-        (!shown.focused || el.contains(document.activeElement)),
+        (!shown.focused || el.contains(document.activeElement)) &&
+        (shown.widerThan === undefined ||
+          el.getBoundingClientRect().width > shown.widerThan) &&
+        (shown.narrowerThan === undefined ||
+          el.getBoundingClientRect().width < shown.narrowerThan),
     );
   const gone = performance.now() + 10_000;
   while (showing()) {
