@@ -57,7 +57,7 @@ export function DayHeader({ counts }: { counts: DayCounts }) {
       // Picked once the week is read, so the pick isn't made on a day alone.
       glances={
         week.loading
-          ? []
+          ? null
           : deriveGlances({ limits, turnsByHour, week: week.points, now })
       }
       labelOf={useHarnessLabels()}
@@ -76,7 +76,8 @@ export function DayHeaderView({
   /** Prompts sent today. */
   prompts: number;
   counts: DayCounts;
-  glances: Glance[];
+  /** Null while the usage rows load. */
+  glances: Glance[] | null;
   labelOf: (harnessId: string) => string;
 }) {
   const { i18n } = useTranslation();

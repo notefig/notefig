@@ -652,6 +652,18 @@ export function AttentionHarness() {
           ))}
         </Row>
 
+        <Row title="Day header · while the usage rows load">
+          <SidebarFrame rem={15}>
+            <DayHeaderView
+              now={NOW}
+              prompts={157}
+              counts={{ waiting: 0, running: 1 }}
+              glances={null}
+              labelOf={labelOf}
+            />
+          </SidebarFrame>
+        </Row>
+
         <Row title="All caught up · no places at all (a first launch)">
           {WIDTHS.map(({ rem }) => (
             <SidebarFrame key={rem} rem={rem}>

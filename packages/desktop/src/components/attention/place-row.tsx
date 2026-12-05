@@ -139,18 +139,22 @@ const PLACE_CLASS = {
  *  lights alone under the pointer and opens what it is. */
 /**
  * The thread's rule: a hairline down the glyph column, from the place's
- * mark through each line's glyph, stopping short of each. Drawn per
- * target, below its glyph, to the next one's (2px gap, a 16px glyph row
- * under 2px padding): the column's centre is the target's 4px padding plus
- * half the 14px slot.
+ * mark through each line's glyph, stopping 2px short of each. Drawn per
+ * target, from below its glyph to the next one's. In rem, as the slots
+ * are: the column's centre is the target's padding (0.25rem) plus half the
+ * 0.875rem slot; a glyph row is 1rem under 0.125rem padding, targets
+ * 0.125rem apart; the mark is 0.875rem tall, a line's dot 0.375rem.
  */
 function Rule({ from }: { from: "mark" | "glyph" }) {
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute -bottom-[7px] start-[10.5px] w-px bg-border",
-        from === "mark" ? "top-[19px]" : "top-[15px]",
+        "pointer-events-none absolute start-[calc(0.6875rem-0.5px)] w-px bg-border",
+        "-bottom-[calc(0.5625rem-2px)]",
+        from === "mark"
+          ? "top-[calc(1.0625rem+3px)]"
+          : "top-[calc(0.8125rem+2px)]",
       )}
     />
   );
