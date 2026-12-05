@@ -17,24 +17,36 @@ import type { AttentionKind } from "@/utils/attention";
 export type StatusGlyphState = StatusMark;
 
 type GlyphSpec =
-  | { shape: "orb"; orb: OrbState; tone: string }
-  | { shape: "ring" | "dot"; tone: string };
+  | { shape: "orb"; orb: OrbState; tone: string; size?: string; pace?: number }
+  | { shape: "ring" | "dot"; tone: string; asks?: true };
 
 const GLYPHS: Record<StatusGlyphState, GlyphSpec> = {
   // The thinking orb: "connecting" while the harness spawns and shakes
   // hands, then the sweeping globe ("searching") once a turn is running —
   // calmer in a list than the prompt widget's own "working" orbits.
   starting: { shape: "orb", orb: "connecting", tone: "text-muted-foreground" },
-  running: { shape: "orb", orb: "searching", tone: "text-foreground" },
+  // The globe fills its square where the orbits don't: drawn a size down
+  // to sit level with the rings and dots around it, and at half speed —
+  // what runs is no business of the user's, so it shouldn't catch the
+  // eye before what asks for them does.
+  running: {
+    shape: "orb",
+    orb: "searching",
+    tone: "text-foreground",
+    size: "0.5625rem",
+    pace: 0.5,
+  },
   queued: { shape: "ring", tone: "text-warning" },
   idle: { shape: "ring", tone: "text-muted-foreground/70" },
   done: { shape: "ring", tone: "text-muted-foreground/70" },
   cancelled: { shape: "ring", tone: "text-muted-foreground/70" },
-  error: { shape: "dot", tone: "text-warning" },
-  unavailable: { shape: "dot", tone: "text-warning" },
-  auth: { shape: "dot", tone: "text-warning" },
+  // What waits on the user sends a ring out every few seconds (`asks`):
+  // it, not what runs, is what should catch the eye.
+  error: { shape: "dot", tone: "text-warning", asks: true },
+  unavailable: { shape: "dot", tone: "text-warning", asks: true },
+  auth: { shape: "dot", tone: "text-warning", asks: true },
   "attention-bau": { shape: "dot", tone: "text-success" },
-  "attention-error": { shape: "dot", tone: "text-warning" },
+  "attention-error": { shape: "dot", tone: "text-warning", asks: true },
 };
 
 export function StatusGlyph({
@@ -56,7 +68,11 @@ export function StatusGlyph({
           className,
         )}
       >
-        <OrbLoader state={spec.orb} size="0.75rem" />
+        <OrbLoader
+          state={spec.orb}
+          size={spec.size ?? "0.75rem"}
+          pace={spec.pace}
+        />
       </span>
     );
   }
@@ -65,12 +81,16 @@ export function StatusGlyph({
       aria-hidden="true"
       data-status-glyph={state}
       className={cn(
-        "size-1.5 shrink-0 rounded-full",
+        "relative size-1.5 shrink-0 rounded-full",
         spec.shape === "dot" ? "bg-current" : "border border-current",
         spec.tone,
         className,
       )}
-    />
+    >
+      {spec.asks && (
+        <span className="absolute inset-0 animate-attention-pulse rounded-full border border-current motion-reduce:hidden" />
+      )}
+    </span>
   );
 }
 

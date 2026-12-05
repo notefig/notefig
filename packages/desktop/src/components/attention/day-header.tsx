@@ -16,6 +16,7 @@ import {
   useUsageSeries,
 } from "@/modules/usage/react";
 import { deriveGlances, type Glance } from "@/utils/glances";
+import { StatusGlyph } from "@/components/agent/status-glyph";
 import { DayGlance } from "./day-glance";
 
 const DAY_MS = 24 * 3_600_000;
@@ -123,7 +124,7 @@ function DayStats({
     <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.65625rem] text-muted-foreground">
       {waiting > 0 && (
         <span className="flex shrink-0 items-center gap-1 font-medium text-warning">
-          <span className="size-1.5 rounded-full bg-current" />
+          <StatusGlyph state="attention-error" />
           {t("everythingWaiting", { count: waiting })}
         </span>
       )}
