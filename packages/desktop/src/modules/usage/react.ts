@@ -30,7 +30,10 @@ function useBuckets({ from, to }: Range): {
   data: UsageBucket[];
   loading: boolean;
 } {
-  const { buckets } = useCore().usage;
+  const { usage } = useCore();
+  // A range inside the last week is read from memory (`recent`); older
+  // ones from SQLite.
+  const buckets = from >= usage.recentFrom ? usage.recent : usage.buckets;
   const firstHour = startOfHour(from);
   const { data = [], isReady } = useLiveQuery(
     (q) =>
