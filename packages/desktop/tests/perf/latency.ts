@@ -176,7 +176,12 @@ async function armAction(args: {
       if (event instanceof KeyboardEvent && MODIFIERS.has(event.key)) return;
       window.removeEventListener("keydown", onInput, true);
       window.removeEventListener("pointerdown", onInput, true);
-      const start = event.timeStamp;
+      // WebKit stamps pointer events on a clock of its own, not the
+      // page's: those start at dispatch instead, a hair late.
+      const start =
+        Math.abs(performance.now() - event.timeStamp) > 10_000
+          ? performance.now()
+          : event.timeStamp;
       window.__perf.setLabel(label);
       // Checked in each frame's rAF, after the frame's DOM work and before
       // its paint: the first frame that passes is the one that shows it.

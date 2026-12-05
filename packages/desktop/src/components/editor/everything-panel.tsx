@@ -40,7 +40,10 @@ export const EverythingPanel = memo(function EverythingPanel({
   // A place that rises (opened, asking, running) glides up, and the rest
   // glide down to make room, instead of the list jumping.
   const list = useRef<HTMLDivElement>(null);
-  useFlip(list);
+  useFlip(
+    list,
+    [...places.today, ...places.earlier].map((place) => place.key),
+  );
 
   return (
     <div
