@@ -18,7 +18,7 @@ test("the sidebar tweens open onto the Everything view", async ({ page }) => {
   await page.getByRole("treeitem", { name: "notes.md" }).first().click();
   await page.getByRole("button", { name: "Everything", exact: true }).click();
   await page.keyboard.press("Control+Backslash");
-  await expect(page.locator("[data-sidebar]")).toHaveCount(0);
+  await expect(page.locator("[data-sidebar]")).toBeHidden();
   const widths = await page.evaluate(async () => {
     const out: number[] = [];
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "\\", code: "Backslash", ctrlKey: true, bubbles: true }));

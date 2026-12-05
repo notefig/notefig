@@ -1,4 +1,5 @@
 import {
+  Activity,
   useState,
   useEffect,
   useCallback,
@@ -127,60 +128,63 @@ export function Sidebar({
   const { rendered, expanded } = tween;
   // Collapsed and done tweening, the sidebar has no column at all: the
   // shell lays its header into the dock's tab bar (`CollapsedSidebarHeader`).
-  if (!rendered) return null;
-
+  // It stays rendered, hidden (Activity): its effects pause and React keeps
+  // it current in the background at idle priority, so opening reveals a
+  // tree already built instead of mounting one under the tween.
   return (
-    <div
-      ref={containerRef}
-      data-sidebar
-      className="relative flex min-h-0 shrink-0 flex-col overflow-hidden transition-[width,margin] duration-200 ease-out motion-reduce:transition-none"
-      style={{
-        width: expanded ? sidebarWidth : 0,
-        // Give the gap back while closed so the dock lands flush.
-        marginInlineEnd: expanded ? 0 : "calc(var(--shell-gap) * -1)",
-      }}
-    >
+    <Activity mode={rendered ? "visible" : "hidden"}>
       <div
-        className={cn(
-          SHELL_CARD_CLASS,
-          "texture-surface",
-          "flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
-          expanded ? "opacity-100" : "opacity-0",
-        )}
-        // Fixed to the open width so nothing inside reflows mid-tween.
-        style={{ width: sidebarWidth }}
+        ref={containerRef}
+        data-sidebar
+        className="relative flex min-h-0 shrink-0 flex-col overflow-hidden transition-[width,margin] duration-200 ease-out motion-reduce:transition-none"
+        style={{
+          width: expanded ? sidebarWidth : 0,
+          // Give the gap back while closed so the dock lands flush.
+          marginInlineEnd: expanded ? 0 : "calc(var(--shell-gap) * -1)",
+        }}
       >
-        <SidebarHeaderRow
-          workspacePath={workspacePath}
-          lightsInset={lightsInset}
-          onToggleCollapse={onToggleCollapse}
-        />
-        <SidebarBody
-          workspacePath={workspacePath}
-          searchWorkspacePath={searchWorkspacePath}
-          sidebarView={sidebarView}
-          activeTabId={activeTabId}
-          openTabs={openTabs}
-          onFileSelect={onFileSelect}
-          closeTab={closeTab}
-          onRenameOpenFile={onRenameOpenFile}
-          mode={mode}
-          onModeChange={onModeChange}
-          searchPanelRef={searchPanelRef}
-          onShowEverything={onShowEverything}
-          onShowTool={onShowTool}
-          onShowWorkspaceTools={onShowWorkspaceTools}
-          onOpenSettings={onOpenSettings}
-        />
-      </div>
-      {expanded && (
         <div
-          data-resize-handle
-          onMouseDown={handleResizeStart}
-          className="absolute inset-y-0 end-0 w-2 cursor-col-resize"
-        />
-      )}
-    </div>
+          className={cn(
+            SHELL_CARD_CLASS,
+            "texture-surface",
+            "flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
+            expanded ? "opacity-100" : "opacity-0",
+          )}
+          // Fixed to the open width so nothing inside reflows mid-tween.
+          style={{ width: sidebarWidth }}
+        >
+          <SidebarHeaderRow
+            workspacePath={workspacePath}
+            lightsInset={lightsInset}
+            onToggleCollapse={onToggleCollapse}
+          />
+          <SidebarBody
+            workspacePath={workspacePath}
+            searchWorkspacePath={searchWorkspacePath}
+            sidebarView={sidebarView}
+            activeTabId={activeTabId}
+            openTabs={openTabs}
+            onFileSelect={onFileSelect}
+            closeTab={closeTab}
+            onRenameOpenFile={onRenameOpenFile}
+            mode={mode}
+            onModeChange={onModeChange}
+            searchPanelRef={searchPanelRef}
+            onShowEverything={onShowEverything}
+            onShowTool={onShowTool}
+            onShowWorkspaceTools={onShowWorkspaceTools}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
+        {expanded && (
+          <div
+            data-resize-handle
+            onMouseDown={handleResizeStart}
+            className="absolute inset-y-0 end-0 w-2 cursor-col-resize"
+          />
+        )}
+      </div>
+    </Activity>
   );
 }
 
