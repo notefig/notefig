@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { OrbLoader, type OrbState } from "@notefig/ui/orb-loader";
 import { cn } from "@notefig/ui/utils";
 import type { AgentTaskRow, AgentTurnStatus } from "@/modules/agents/react";
@@ -57,6 +58,7 @@ export function StatusGlyph({
   className?: string;
 }) {
   const spec = GLYPHS[state];
+  const settled = useSettled(state);
   if (spec.shape === "orb") {
     return (
       <span
@@ -87,11 +89,30 @@ export function StatusGlyph({
         className,
       )}
     >
-      {spec.news && (
-        <span className="absolute inset-0 animate-attention-pulse rounded-full bg-current motion-reduce:hidden" />
+      {(spec.news || settled > 0) && (
+        <span
+          // Keyed by the settle, so each one plays it again.
+          key={settled}
+          className="absolute inset-0 animate-attention-pulse rounded-full bg-current opacity-0 motion-reduce:hidden"
+        />
       )}
     </span>
   );
+}
+
+/** How many times this glyph has stopped moving — gone from an orb to a
+ *  ring or a dot — since it mounted: a turn finishing pulses once, even
+ *  when it was read as it finished (a ring, not news). What was already
+ *  settled when the list mounted doesn't. */
+function useSettled(state: StatusGlyphState): number {
+  const [previous, setPrevious] = useState(state);
+  const [settled, setSettled] = useState(0);
+  if (previous !== state) {
+    setPrevious(state);
+    if (GLYPHS[previous].shape === "orb" && GLYPHS[state].shape !== "orb")
+      setSettled((count) => count + 1);
+  }
+  return settled;
 }
 
 const TASK_GLYPH: Record<AgentTaskRow["status"], StatusGlyphState> = {
