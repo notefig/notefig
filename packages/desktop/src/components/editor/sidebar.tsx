@@ -126,23 +126,24 @@ export function Sidebar({
   });
 
   const { rendered, expanded } = tween;
-  // Collapsed and done tweening, the sidebar has no column at all: the
-  // shell lays its header into the dock's tab bar (`CollapsedSidebarHeader`).
-  // It stays rendered, hidden (Activity): its effects pause and React keeps
-  // it current in the background at idle priority, so opening reveals a
-  // tree already built instead of mounting one under the tween.
+  // Collapsed, the column stays on the page at 0 wide, so opening tweens
+  // from there in the frame it's asked for; the shell lays the header into
+  // the dock's tab bar (`CollapsedSidebarHeader`). Once the close tween has
+  // played, what's inside is hidden (Activity): its effects pause and React
+  // keeps it current in the background at idle priority, so opening
+  // reveals a tree already built instead of mounting one under the tween.
   return (
-    <Activity mode={rendered ? "visible" : "hidden"}>
-      <div
-        ref={containerRef}
-        data-sidebar
-        className="relative flex min-h-0 shrink-0 flex-col overflow-hidden transition-[width,margin] duration-200 ease-out motion-reduce:transition-none"
-        style={{
-          width: expanded ? sidebarWidth : 0,
-          // Give the gap back while closed so the dock lands flush.
-          marginInlineEnd: expanded ? 0 : "calc(var(--shell-gap) * -1)",
-        }}
-      >
+    <div
+      ref={containerRef}
+      data-sidebar
+      className="relative flex min-h-0 shrink-0 flex-col overflow-hidden transition-[width,margin] duration-200 ease-out motion-reduce:transition-none"
+      style={{
+        width: expanded ? sidebarWidth : 0,
+        // Give the gap back while closed so the dock lands flush.
+        marginInlineEnd: expanded ? 0 : "calc(var(--shell-gap) * -1)",
+      }}
+    >
+      <Activity mode={rendered ? "visible" : "hidden"}>
         <div
           className={cn(
             SHELL_CARD_CLASS,
@@ -176,15 +177,15 @@ export function Sidebar({
             onOpenSettings={onOpenSettings}
           />
         </div>
-        {expanded && (
-          <div
-            data-resize-handle
-            onMouseDown={handleResizeStart}
-            className="absolute inset-y-0 end-0 w-2 cursor-col-resize"
-          />
-        )}
-      </div>
-    </Activity>
+      </Activity>
+      {expanded && (
+        <div
+          data-resize-handle
+          onMouseDown={handleResizeStart}
+          className="absolute inset-y-0 end-0 w-2 cursor-col-resize"
+        />
+      )}
+    </div>
   );
 }
 

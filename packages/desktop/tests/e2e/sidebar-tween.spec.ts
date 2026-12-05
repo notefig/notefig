@@ -1,8 +1,7 @@
 /**
  * The sidebar opens with its width tween, even onto a view whose first
- * render is slow (Everything: places, the day's usage). It mounts at 0 and
- * widens once that has painted; widened in the same paint as the mount,
- * it would jump open.
+ * render is slow (Everything: places, the day's usage). The column stays
+ * on the page at 0 while closed, so widening it tweens from there.
  */
 import { test, expect } from "@playwright/test";
 import { openWorkspace, seedTestFiles, setupTestDatabase, waitForFileTree } from "../setup/test-helpers";
