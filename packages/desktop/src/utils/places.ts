@@ -13,9 +13,13 @@
  * happen inside their place — its thread line becomes the ask, the step or
  * the reply — and a place that needs the user rises to the top.
  *
- * A widget's session is not a place of its own: its turns are its
+ * A session is as recent as its last turn or the last time its chat was in
+ * front of the user (the seen ledger, modules/seen), whichever is later:
+ * opening one brings it up, as opening a document does.
+ *
+ * A widget's session is not a place of its own — its turns are its
  * document's thread, and so is a permission it asks for while one of them
- * runs.
+ * runs — until the user opens it as a chat.
  */
 import type {
   AgentPermissionRequestRow,
@@ -24,6 +28,7 @@ import type {
 } from "@/modules/agents/react";
 import { isLiveRound, type PromptRound } from "@/modules/prompt-rounds";
 import type { RecentDocument } from "@/modules/recent-documents";
+import { seenKey } from "@/modules/seen";
 import { attentionReason, type AttentionItem } from "@/utils/attention";
 
 /** The newest prompts a document's thread shows. */
@@ -207,6 +212,8 @@ type PlaceRows = {
   /** The turn each running session is on. */
   runningTurns: { taskId: string; turnId: string; startedAt: number }[];
   items: AttentionItem[];
+  /** The seen ledger: `seenKey` → when the user last had it in front. */
+  seen: ReadonlyMap<string, number>;
   /** Local midnight: what is older is Earlier. */
   startOfToday: number;
   limit: number;
@@ -293,6 +300,7 @@ function sessionPlace(
   meta: AgentTaskMeta,
   item: AttentionItem | undefined,
   turn: { turnId: string; startedAt: number } | undefined,
+  openedAt: number,
 ): Place {
   const { task } = meta;
   const line = sessionLine(task, item, turn?.turnId);
@@ -302,7 +310,7 @@ function sessionPlace(
     key: `session:${task.taskId}`,
     meta,
     workspacePath: task.workspacePath,
-    at: Math.max(task.updatedAt, item?.since ?? 0),
+    at: Math.max(task.updatedAt, openedAt, item?.since ?? 0),
     lines,
     waitingSince: waitingSince(lines),
     runningSince: turn?.startedAt,
@@ -321,19 +329,26 @@ export function derivePlaces(rows: PlaceRows): Places {
       .map((turn) => [turn.taskId, turn]),
   );
 
+  const openedAt = (taskId: string) =>
+    rows.seen.get(seenKey({ kind: "task", id: taskId })) ?? 0;
+
   const places = [
     ...documentRows(rows).map((document) => documentPlace(document, byRound)),
     ...rows.sessions
       // A widget's session is its document's thread — unless it has news
-      // of its own (a chat turn, a sign-in).
+      // of its own (a chat turn, a sign-in), or the user opened its chat.
       .filter(
-        ({ task }) => !widgetTasks.has(task.taskId) || byTask.has(task.taskId),
+        ({ task }) =>
+          !widgetTasks.has(task.taskId) ||
+          byTask.has(task.taskId) ||
+          openedAt(task.taskId) > 0,
       )
       .map((meta) =>
         sessionPlace(
           meta,
           byTask.get(meta.task.taskId),
           running.get(meta.task.taskId),
+          openedAt(meta.task.taskId),
         ),
       ),
   ];

@@ -7,6 +7,7 @@ import { useAgentSessionList } from "@/modules/agents/react";
 import { usePromptRounds } from "@/modules/prompt-rounds/react";
 import { useRecentDocuments } from "@/modules/recent-documents/react";
 import { useAttention } from "@/hooks/use-attention";
+import { useSeen } from "@/modules/seen/react";
 import { derivePlaces, type Place } from "@/utils/places";
 import {
   AllCaughtUp,
@@ -92,7 +93,10 @@ function usePlaces() {
   const attention = useAttention();
   const documents = useRecentDocuments(PLACES_SHOWN);
   const rounds = usePromptRounds(PLACES_SHOWN * 2);
-  const sessions = useAgentSessionList(PLACES_SHOWN);
+  // Every session: one opened a while after its last turn ranks by the
+  // open, which the session list's own order (last turn) doesn't know.
+  const sessions = useAgentSessionList(Number.POSITIVE_INFINITY);
+  const seen = useSeen();
   const { data: runningTurns = [] } = useLiveQuery((q) =>
     q
       .from({ turn: core.agentStore.turns })
@@ -104,6 +108,7 @@ function usePlaces() {
     sessions,
     runningTurns,
     items: attention.items,
+    seen,
     startOfToday: startOfDay(Date.now()),
     limit: PLACES_SHOWN,
   });

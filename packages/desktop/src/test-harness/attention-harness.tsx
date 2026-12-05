@@ -351,6 +351,7 @@ function scene({
     sessions: sessions.map(meta),
     runningTurns: running,
     items,
+    seen: new Map(),
     startOfToday: startOfDay(NOW),
     limit: 16,
   });

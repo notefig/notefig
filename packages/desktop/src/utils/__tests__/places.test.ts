@@ -8,7 +8,9 @@ import { derivePlaces } from "@/utils/places";
 const DAY = 24 * 3_600_000;
 const TODAY = 10 * DAY;
 
-function session(overrides: Partial<AgentTaskRow> & Pick<AgentTaskRow, "taskId">): AgentTaskMeta {
+function session(
+  overrides: Partial<AgentTaskRow> & Pick<AgentTaskRow, "taskId">,
+): AgentTaskMeta {
   const task: AgentTaskRow = {
     workspacePath: "/ws",
     title: overrides.taskId,
@@ -32,7 +34,9 @@ function document(path: string, lastOpenedAt = TODAY + 1): RecentDocument {
   return { path, workspacePath: "/ws", lastOpenedAt, isScratchpad: false };
 }
 
-function round(overrides: Partial<PromptRound> & Pick<PromptRound, "turnId">): PromptRound {
+function round(
+  overrides: Partial<PromptRound> & Pick<PromptRound, "turnId">,
+): PromptRound {
   return {
     taskId: "task_w",
     workspacePath: "/ws",
@@ -44,7 +48,9 @@ function round(overrides: Partial<PromptRound> & Pick<PromptRound, "turnId">): P
   };
 }
 
-function item(overrides: Partial<AttentionItem> & Pick<AttentionItem, "taskId">): AttentionItem {
+function item(
+  overrides: Partial<AttentionItem> & Pick<AttentionItem, "taskId">,
+): AttentionItem {
   return {
     target: { kind: "task", id: overrides.taskId },
     kind: "bau",
@@ -61,6 +67,7 @@ const NONE = {
   sessions: [],
   runningTurns: [],
   items: [],
+  seen: new Map(),
   startOfToday: TODAY,
   limit: 20,
 };
@@ -112,7 +119,9 @@ describe("derivePlaces", () => {
         }),
       ],
     });
-    expect(places.today.map((place) => place.key)).toEqual(["document:/ws/doc.md"]);
+    expect(places.today.map((place) => place.key)).toEqual([
+      "document:/ws/doc.md",
+    ]);
     const [line] = places.today[0].lines;
     expect(line.glyph).toBe("approval");
     expect(line.text).toBe("Edit a.ts");
@@ -124,13 +133,21 @@ describe("derivePlaces", () => {
   it("lists what needs the user first, then by recency, and yesterday's quiet places under Earlier", () => {
     const places = derivePlaces({
       ...NONE,
-      documents: [document("/ws/new.md", TODAY + 9), document("/ws/old.md", TODAY - 5)],
+      documents: [
+        document("/ws/new.md", TODAY + 9),
+        document("/ws/old.md", TODAY - 5),
+      ],
       sessions: [
         session({ taskId: "task_ask", updatedAt: TODAY - DAY }),
         session({ taskId: "task_done", updatedAt: TODAY + 4 }),
       ],
       items: [
-        item({ taskId: "task_ask", kind: "error", ask: "auth", since: TODAY - DAY }),
+        item({
+          taskId: "task_ask",
+          kind: "error",
+          ask: "auth",
+          since: TODAY - DAY,
+        }),
         item({ taskId: "task_done", turnId: "t", preview: "All green." }),
       ],
     });
@@ -139,8 +156,13 @@ describe("derivePlaces", () => {
       "session:task_done",
       "document:/ws/new.md",
     ]);
-    expect(places.today[1].lines[0]).toMatchObject({ glyph: "new", text: "All green." });
-    expect(places.earlier.map((place) => place.key)).toEqual(["document:/ws/old.md"]);
+    expect(places.today[1].lines[0]).toMatchObject({
+      glyph: "new",
+      text: "All green.",
+    });
+    expect(places.earlier.map((place) => place.key)).toEqual([
+      "document:/ws/old.md",
+    ]);
     expect(places.waiting).toBe(1);
   });
 
@@ -148,18 +170,30 @@ describe("derivePlaces", () => {
     const places = derivePlaces({
       ...NONE,
       sessions: [
-        session({ taskId: "task_run", status: "running", updatedAt: TODAY + 3 }),
+        session({
+          taskId: "task_run",
+          status: "running",
+          updatedAt: TODAY + 3,
+        }),
         session({
           taskId: "task_idle",
           lastSettled: { turnId: "t0", at: TODAY + 1, status: "completed" },
         }),
       ],
-      runningTurns: [{ taskId: "task_run", turnId: "t1", startedAt: TODAY + 3 }],
+      runningTurns: [
+        { taskId: "task_run", turnId: "t1", startedAt: TODAY + 3 },
+      ],
     });
     const [run, idle] = places.today;
     expect(run).toMatchObject({ state: "live", runningSince: TODAY + 3 });
-    expect(run.lines[0]).toMatchObject({ glyph: "running", turn: { turnId: "t1" } });
-    expect(idle.lines[0]).toMatchObject({ glyph: "said", turn: { turnId: "t0" } });
+    expect(run.lines[0]).toMatchObject({
+      glyph: "running",
+      turn: { turnId: "t1" },
+    });
+    expect(idle.lines[0]).toMatchObject({
+      glyph: "said",
+      turn: { turnId: "t0" },
+    });
     expect(places.running).toBe(1);
   });
 
@@ -169,6 +203,39 @@ describe("derivePlaces", () => {
       rounds: [round({ turnId: "r1" })],
       sessions: [session({ taskId: "task_w" })],
     });
-    expect(places.today.map((place) => place.key)).toEqual(["document:/ws/doc.md"]);
+    expect(places.today.map((place) => place.key)).toEqual([
+      "document:/ws/doc.md",
+    ]);
+  });
+
+  it("ranks a session by when its chat was last opened, and lists a widget's session once opened as a chat", () => {
+    const rows = {
+      ...NONE,
+      documents: [document("/ws/doc.md", TODAY + 3)],
+      rounds: [round({ turnId: "r1" })],
+      sessions: [
+        session({ taskId: "task_w", updatedAt: TODAY + 2 }),
+        session({ taskId: "task_new", updatedAt: TODAY + 4 }),
+        session({ taskId: "task_old", updatedAt: TODAY - 3 * DAY }),
+      ],
+    };
+    expect(derivePlaces(rows).today.map((place) => place.key)).toEqual([
+      "session:task_new",
+      "document:/ws/doc.md",
+    ]);
+    const opened = derivePlaces({
+      ...rows,
+      seen: new Map([
+        ["task:task_old", TODAY + 9],
+        ["task:task_w", TODAY + 8],
+      ]),
+    });
+    expect(opened.today.map((place) => place.key)).toEqual([
+      "session:task_old",
+      "session:task_w",
+      "session:task_new",
+      "document:/ws/doc.md",
+    ]);
+    expect(opened.earlier).toEqual([]);
   });
 });

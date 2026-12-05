@@ -62,6 +62,7 @@ function documentPlace(
     sessions: [],
     runningTurns: [],
     items,
+    seen: new Map(),
     startOfToday: NOW - 16 * 3_600_000,
     limit: 10,
   }).today[0];
