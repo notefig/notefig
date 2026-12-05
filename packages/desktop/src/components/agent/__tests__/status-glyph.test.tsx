@@ -12,20 +12,22 @@ function show(state: StatusGlyphState) {
     root ??= createRoot(host);
     root.render(createElement(StatusGlyph, { state }));
   });
-  return host.querySelector(
-    "[data-status-glyph] > span.animate-attention-pulse",
+  const pulse = host.querySelector("[data-status-glyph] > span");
+  return (
+    pulse &&
+    (pulse.classList.contains("animate-attention-pulse") ? "news" : "settle")
   );
 }
 
 describe("StatusGlyph's pulse", () => {
-  it("plays when a turn settles, even read as it does", () => {
+  it("rings once when a turn settles, even read as it does", () => {
     expect(show("running")).toBeNull();
-    expect(show("done")).not.toBeNull();
+    expect(show("done")).toBe("settle");
   });
 
-  it("doesn't play for what was already settled, and does for news", () => {
+  it("doesn't ring for what was already settled; news rings on", () => {
     root = undefined;
     expect(show("done")).toBeNull();
-    expect(show("attention-bau")).not.toBeNull();
+    expect(show("attention-bau")).toBe("news");
   });
 });

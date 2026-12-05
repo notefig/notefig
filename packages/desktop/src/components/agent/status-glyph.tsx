@@ -41,8 +41,9 @@ const GLYPHS: Record<StatusGlyphState, GlyphSpec> = {
   idle: { shape: "ring", tone: "text-muted-foreground/70" },
   done: { shape: "ring", tone: "text-muted-foreground/70" },
   cancelled: { shape: "ring", tone: "text-muted-foreground/70" },
-  // News — what waits on the user, and a reply not yet read — pulses
-  // once as it appears (`news`): it, not what runs, should catch the eye.
+  // News — what waits on the user, and a reply not yet read — sends a
+  // ring out every few seconds for as long as it is news (`news`): it,
+  // not what runs, should catch the eye.
   error: { shape: "dot", tone: "text-warning", news: true },
   unavailable: { shape: "dot", tone: "text-warning", news: true },
   auth: { shape: "dot", tone: "text-warning", news: true },
@@ -94,10 +95,12 @@ export function StatusGlyph({
           // Keyed by the settle, so each one plays it again.
           key={settled}
           className={cn(
-            "absolute inset-0 animate-attention-pulse rounded-full opacity-0 motion-reduce:hidden",
-            // News pulses in its own colour; a settle in the text colour —
-            // a settled ring's muted grey would barely show.
-            spec.news ? "bg-current" : "bg-foreground",
+            "absolute inset-0 rounded-full opacity-0 motion-reduce:hidden",
+            // News rings on, in its own colour; a settle rings once, in the
+            // text colour — a settled ring's muted grey would barely show.
+            spec.news
+              ? "animate-attention-pulse bg-current"
+              : "animate-settle-pulse bg-foreground",
           )}
         />
       )}

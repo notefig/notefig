@@ -196,19 +196,23 @@
 
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
-  /* A status dot that is news — a reply, or something that waits on the
-     user — as it appears: one ring out, once. */
-  --animate-attention-pulse: attention-pulse 0.7s ease-out 1;
+  /* A status dot that is news — a reply not yet read, or something that
+     waits on the user — sends a ring out every few seconds for as long as
+     it is news. A turn settling sends one: the same ring, played once (the
+     rest of the cycle is the ring gone). */
+  --animate-attention-pulse: attention-pulse 2.4s ease-out infinite;
+  --animate-settle-pulse: attention-pulse 1.6s ease-out 1;
 
   @keyframes attention-pulse {
-    from {
-      opacity: 0.55;
+    0% {
+      opacity: 0.7;
       transform: scale(1);
     }
 
-    to {
+    45%,
+    100% {
       opacity: 0;
-      transform: scale(3);
+      transform: scale(3.2);
     }
   }
 
