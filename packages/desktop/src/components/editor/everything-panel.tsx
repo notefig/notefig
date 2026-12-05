@@ -5,7 +5,7 @@ import { useAgentSessionList } from "@/modules/agents/react";
 import { usePromptRounds } from "@/modules/prompt-rounds/react";
 import { useRecentDocuments } from "@/modules/recent-documents/react";
 import { useAttention } from "@/hooks/use-attention";
-import { derivePlaces, projectsOf, type Place } from "@/utils/places";
+import { derivePlaces, type Place } from "@/utils/places";
 import {
   AllCaughtUp,
   SectionTitle,
@@ -34,12 +34,7 @@ export function EverythingPanel({ activeTabId }: EverythingPanelProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-3">
       <DayHeader
-        counts={{
-          waiting: places.waiting,
-          running: places.running,
-          fresh: places.fresh,
-          projects: projectsOf(places.today),
-        }}
+        counts={{ waiting: places.waiting, running: places.running }}
       />
       {places.today.length + places.earlier.length === 0 ? (
         <AllCaughtUp />

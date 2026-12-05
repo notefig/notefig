@@ -249,14 +249,14 @@ function hourRange(hour: number): string {
 }
 
 /** "5h", "7d": a limit window's length. */
-function duration(ms: number): string {
+export function duration(ms: number): string {
   if (ms >= DAY_MS && ms % DAY_MS === 0) return `${ms / DAY_MS}d`;
   if (ms >= HOUR_MS) return `${Math.round(ms / HOUR_MS)}h`;
   return `${Math.round(ms / 60_000)}m`;
 }
 
 /** "2h 14m", "3d 5h": time left until `at`. */
-function until(at: number, now: number): string {
+export function until(at: number, now: number): string {
   const ms = Math.max(0, at - now);
   if (ms >= DAY_MS)
     return `${Math.floor(ms / DAY_MS)}d ${Math.floor((ms % DAY_MS) / HOUR_MS)}h`;
@@ -1376,7 +1376,7 @@ function Cap({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Meter({ fraction, color }: { fraction: number; color: string }) {
+export function Meter({ fraction, color }: { fraction: number; color: string }) {
   return (
     <div className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
       <div
@@ -1390,7 +1390,7 @@ function Meter({ fraction, color }: { fraction: number; color: string }) {
   );
 }
 
-function utilizationColor(utilization: number): string {
+export function utilizationColor(utilization: number): string {
   if (utilization >= 0.9) return "hsl(var(--destructive))";
   if (utilization >= 0.7) return "var(--warning)";
   return "hsl(var(--foreground))";

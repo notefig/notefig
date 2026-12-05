@@ -18,7 +18,9 @@ import type {
 import type { PromptRound } from "@/modules/prompt-rounds";
 import type { RecentDocument } from "@/modules/recent-documents";
 import type { AttentionItem } from "@/utils/attention";
-import { derivePlaces, projectsOf, type Place } from "@/utils/places";
+import type { HarnessLimits, UsagePoint } from "@/modules/usage";
+import { deriveGlances, type Glance } from "@/utils/glances";
+import { derivePlaces, type Place } from "@/utils/places";
 import {
   AllCaughtUp,
   SectionTitle,
@@ -405,12 +407,74 @@ const HOURS = [
   0, 0, 0, 0, 0, 0, 2, 4, 9, 14, 20, 17, 6, 8, 15, 22, 18, 11, 7, 4, 0, 0, 0, 0,
 ].map((turns, hour) => (hour <= new Date(NOW).getHours() ? turns : 0));
 
+/** The last seven days, today last: prompts, tokens and spend. */
+const WEEK: UsagePoint[] = [41, 0, 63, 88, 52, 70, 157].map((turns, index) => {
+  const start = new Date(startOfDay(NOW)).setDate(
+    new Date(NOW).getDate() - (6 - index),
+  );
+  return {
+    start,
+    turns,
+    groups: [],
+    total: {
+      tokens: {
+        input: turns * 900,
+        cacheRead: turns * 21_000,
+        cacheWrite: turns * 2_400,
+        output: turns * 1_100,
+        thought: 0,
+      },
+      cost: { amount: turns * 0.031, currency: "USD", type: "currency" },
+    },
+  };
+});
+
+/** Claude's account, most of the way through its five-hour window. */
+const NEAR_LIMIT: HarnessLimits[] = [
+  {
+    limitsId: "ulm_harness",
+    harnessId: "claude",
+    at: NOW,
+    limits: {
+      status: "warning",
+      usingOverage: false,
+      windows: [
+        {
+          id: "five_hour",
+          utilization: 0.86,
+          resetsAt: NOW + 72 * 60_000,
+          durationMs: 5 * 3_600_000,
+        },
+        {
+          id: "seven_day",
+          utilization: 0.41,
+          resetsAt: NOW + 3 * 86_400_000,
+          durationMs: 7 * 86_400_000,
+        },
+      ],
+    },
+  },
+];
+
+/** Every glance the rows above make, a near limit first. */
+const GLANCES = deriveGlances({
+  limits: NEAR_LIMIT,
+  turnsByHour: HOURS,
+  week: WEEK,
+  now: NOW,
+});
+
+const labelOf = (harnessId: string) =>
+  harnessId === "claude" ? "Claude Code" : harnessId;
+
 /** The Everything view as the app draws it, from derived places. */
 function Everything({
   places,
+  glances = GLANCES.filter((glance) => glance.kind !== "limit"),
   bare = false,
 }: {
   places: ReturnType<typeof scene>;
+  glances?: Glance[];
   /** The places alone, without the day over them. */
   bare?: boolean;
 }) {
@@ -426,13 +490,10 @@ function Everything({
       {!bare && (
         <DayHeaderView
           now={NOW}
-          turnsByHour={HOURS}
-          counts={{
-            waiting: places.waiting,
-            running: places.running,
-            fresh: places.fresh,
-            projects: projectsOf(places.today),
-          }}
+          prompts={HOURS.reduce((sum, turns) => sum + turns, 0)}
+          counts={{ waiting: places.waiting, running: places.running }}
+          glances={glances}
+          labelOf={labelOf}
         />
       )}
       {list(places.today)}
@@ -534,6 +595,7 @@ export function AttentionHarness() {
         const target = event.target as HTMLElement;
         if (
           target.closest("[data-harness-live]") ||
+          target.closest("[aria-pressed]") ||
           target.closest("[aria-label='Next']")
         )
           return;
@@ -573,6 +635,23 @@ export function AttentionHarness() {
             ))}
           </Row>
         ))}
+
+        <Row title="Day header · each glance (the dots page between them)">
+          {GLANCES.map((glance) => (
+            <SidebarFrame key={glance.kind} rem={15}>
+              <DayHeaderView
+                now={NOW}
+                prompts={157}
+                counts={{
+                  waiting: glance.kind === "limit" ? 1 : 0,
+                  running: 1,
+                }}
+                glances={[glance, ...GLANCES.filter((g) => g !== glance)]}
+                labelOf={labelOf}
+              />
+            </SidebarFrame>
+          ))}
+        </Row>
 
         <Row title="All caught up · no places at all (a first launch)">
           {WIDTHS.map(({ rem }) => (

@@ -6,13 +6,11 @@
  * that thread: the place lifts into a card (warm when it waits on the
  * user), and the line becomes the ask, the step or the reply.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, CornerDownRight, Lock, X } from "lucide-react";
 import type { Core } from "@notefig/core";
 import { useCore } from "@notefig/core/react";
 import { ContextMenu, ContextMenuTrigger } from "@notefig/ui/context-menu";
-import { IconSwap } from "@notefig/ui/icon-swap";
 import { OpenInNewTabContextMenu } from "@notefig/ui/open-in-new-tab-item";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
@@ -20,7 +18,10 @@ import { PermissionChips } from "@notefig/widgets";
 import { jumpToRound } from "@/components/agent/jump-to-task";
 import { SessionRowMenu } from "@/components/agent/sessions-panel";
 import { SessionGlyph } from "@/components/agent/session-glyph";
-import { StatusGlyph, taskGlyphState } from "@/components/agent/status-glyph";
+import {
+  StatusGlyph,
+  type StatusGlyphState,
+} from "@/components/agent/status-glyph";
 import { FileTypeIcon } from "@/components/editor/file-type-icon";
 import { RevealInFolderMenuItem } from "@/components/editor/reveal-in-folder";
 import { ScratchpadIcon } from "@/components/editor/scratchpad-icon";
@@ -106,11 +107,12 @@ function folderIn(workspacePath: string, path: string): string {
 const GLYPH_SLOT_CLASS =
   "flex h-4 w-3.5 shrink-0 items-center justify-center text-muted-foreground";
 
-const PLACE_CLASS: Record<Place["state"], string> = {
-  "needs-you": "bg-card ring-1 ring-warning/35 shadow-sm",
-  live: "bg-card ring-1 ring-border/80 shadow-sm",
-  new: "bg-card ring-1 ring-border/80 shadow-sm",
-  quiet: "hover:bg-accent/50",
+/** Two surfaces: what waits on the user is a card, as its notification
+ *  is (attention-item.tsx); everything else is a row of the list, its
+ *  state in its thread's glyphs. */
+const PLACE_CLASS = {
+  card: "border-border/70 bg-muted/40 hover:border-border",
+  row: "border-transparent hover:bg-accent/50",
 };
 
 export function PlaceRow({
@@ -177,10 +179,10 @@ function PlaceCard({
           open("replace");
       }}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-1 rounded-lg px-2 py-1.5 text-start text-[0.71875rem] transition-colors",
+        "flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2 py-1.5 text-start text-[0.71875rem] transition-colors",
         ARRIVE_CLASS,
-        PLACE_CLASS[place.state],
-        active && place.state === "quiet" && "bg-accent",
+        PLACE_CLASS[place.state === "needs-you" ? "card" : "row"],
+        active && place.state !== "needs-you" && "bg-accent",
       )}
     >
       <PlaceHeading place={place} />
@@ -253,24 +255,16 @@ function placeWhere(place: Place, t: Translate): string | null {
   );
 }
 
-/** What kind of thing it is: a file's icon, a scratchpad's, a session's
- *  mark — or the running glyph while something runs in it. */
+/** What it is: a file's icon, a scratchpad's, a session's mark. How it
+ *  stands is its thread's to say. */
 function PlaceGlyph({ place }: { place: Place }) {
   if (place.kind === "session") {
-    const { task } = place.meta;
-    return <SessionGlyph state={taskGlyphState(task)} session={task} />;
+    return <SessionGlyph state="done" session={place.meta.task} />;
   }
-  const live = place.state === "live";
-  return (
-    <IconSwap swapKey={live ? "running" : "file"}>
-      {live ? (
-        <StatusGlyph state="running" />
-      ) : place.isScratchpad ? (
-        <ScratchpadIcon className="size-3" />
-      ) : (
-        <FileTypeIcon path={place.path} className="size-3.5" />
-      )}
-    </IconSwap>
+  return place.isScratchpad ? (
+    <ScratchpadIcon className="size-3" />
+  ) : (
+    <FileTypeIcon path={place.path} className="size-3.5" />
   );
 }
 
@@ -289,38 +283,39 @@ function PlaceMeta({ place, now }: { place: Place; now: number }) {
   );
 }
 
+/** The thread: one line per prompt or turn, its glyph in the column of
+ *  the place's own mark and its text in the name's. Lines with nothing to
+ *  say (a turn whose transcript isn't loaded) are left out, and so is the
+ *  thread when none has. */
 function Thread({ place }: { place: Place }) {
-  const lines = place.lines;
+  const core = useCore();
+  const { t } = useTranslation();
+  const lines = place.lines.flatMap((line) => {
+    const text = lineText(line, core.agentStore, t);
+    return text ? [{ line, ...text }] : [];
+  });
   if (lines.length === 0) return null;
   return (
-    <span
-      className={cn(
-        "ms-[0.6875rem] mt-0.5 flex flex-col gap-1 border-s ps-3",
-        place.state === "needs-you" ? "border-warning/30" : "border-border",
-      )}
-    >
-      {lines.map((line) => (
-        <ThreadLine key={line.key} line={line} />
+    <span className="flex flex-col gap-1">
+      {lines.map(({ line, text, mono }) => (
+        <ThreadLine key={line.key} line={line} text={text} mono={mono} />
       ))}
     </span>
   );
 }
 
-const LINE_GLYPHS: Record<PlaceLine["glyph"], ReactNode> = {
-  running: <StatusGlyph state="running" className="size-2.5" />,
-  done: (
-    <Check className="size-2.5 text-muted-foreground/70" strokeWidth={2.5} />
-  ),
-  failed: <X className="size-2.5 text-warning" strokeWidth={2.5} />,
-  new: <span className="size-1.5 rounded-full bg-success" />,
-  said: <CornerDownRight className="size-2.5 text-muted-foreground/50" />,
-  approval: <Lock className="size-2.5 text-warning" strokeWidth={2.25} />,
-  "sign-in": <Lock className="size-2.5 text-warning" strokeWidth={2.25} />,
-  question: (
-    <span className="text-[0.625rem] font-bold leading-none text-warning">
-      ?
-    </span>
-  ),
+/** Every line's glyph is the sidebar's status vocabulary (status-glyph.tsx):
+ *  a ring for what is settled, a dot for what is news or asks, the orb for
+ *  what runs. */
+const LINE_GLYPHS: Record<PlaceLine["glyph"], StatusGlyphState> = {
+  running: "running",
+  done: "done",
+  said: "done",
+  failed: "error",
+  new: "attention-bau",
+  approval: "attention-error",
+  question: "attention-error",
+  "sign-in": "auth",
 };
 
 /** What a line says from the transcript: the step a running turn is on,
@@ -332,6 +327,24 @@ function transcriptText(line: PlaceLine, store: Store, t: Translate) {
   return line.turn && lastSaid(turnEntries(store, line.turn));
 }
 
+/** A line's text, and whether it is code: a running turn's step, read off
+ *  the transcript, and what an approval would run. */
+function lineText(
+  line: PlaceLine,
+  store: Store,
+  t: Translate,
+): { text: string; mono: boolean } | null {
+  if (line.glyph === "sign-in")
+    return { text: t("agentNeedsSignIn"), mono: false };
+  const step =
+    line.glyph === "running" ? transcriptText(line, store, t) : undefined;
+  if (step) return { text: step, mono: true };
+  const text = line.text
+    ? previewLine(line.text)
+    : transcriptText(line, store, t);
+  return text ? { text, mono: line.glyph === "approval" } : null;
+}
+
 /** Lines that are news, or waiting on the user, read in the text colour. */
 const LOUD: ReadonlySet<PlaceLine["glyph"]> = new Set([
   "running",
@@ -341,29 +354,20 @@ const LOUD: ReadonlySet<PlaceLine["glyph"]> = new Set([
   "sign-in",
 ]);
 
-function ThreadLine({ line }: { line: PlaceLine }) {
-  const core = useCore();
-  const { t } = useTranslation();
-  // A running turn's step, read off the transcript, is code: it goes in
-  // mono, as does what an approval would run.
-  const step =
-    line.glyph === "running"
-      ? transcriptText(line, core.agentStore, t)
-      : undefined;
-  const text =
-    line.glyph === "sign-in"
-      ? t("agentNeedsSignIn")
-      : (step ??
-        (line.text
-          ? previewLine(line.text)
-          : transcriptText(line, core.agentStore, t)));
-  if (!text) return null;
-  const mono = line.glyph === "approval" || step !== undefined;
+function ThreadLine({
+  line,
+  text,
+  mono,
+}: {
+  line: PlaceLine;
+  text: string;
+  mono: boolean;
+}) {
   return (
     <span data-place-line={line.glyph} className="flex min-w-0 flex-col gap-1">
-      <span className="flex min-w-0 items-start gap-1.5 text-[0.6875rem] leading-snug">
-        <span className="flex h-[1.1em] w-2.5 shrink-0 items-center justify-center">
-          {LINE_GLYPHS[line.glyph]}
+      <span className="flex min-w-0 items-start gap-2 text-[0.6875rem] leading-4">
+        <span className={GLYPH_SLOT_CLASS}>
+          <StatusGlyph state={LINE_GLYPHS[line.glyph]} />
         </span>
         <span
           title={text}
@@ -395,7 +399,7 @@ function LineApproval({
 }) {
   const { agents } = useCore();
   return (
-    <span className="ms-4">
+    <span className="ms-[1.375rem]">
       <PermissionChips
         request={permission}
         className="min-w-0 max-w-full px-1.5 text-[0.6875rem]"

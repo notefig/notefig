@@ -1,16 +1,25 @@
 /**
- * The top of the Everything view: today, what it has added up to — what
- * waits on the user, how many prompts, in how many projects, what runs and
- * what is new — and the day hour by hour, the current hour dark.
+ * The top of the Everything view: the day by name, what waits on the user
+ * beside it, what the day has added up to — prompts, what runs — and a
+ * glance at it (day-glance.tsx): by hour, the week, the cache, the spend,
+ * or a limit close to running out.
  *
- * The hours are the usage time series (modules/usage), which already
- * counts every settled turn per hour; the rest is the places below.
+ * The numbers are the usage module's (modules/usage), which counts every
+ * settled turn per hour and keeps each harness's limits; what waits and
+ * runs is the places below.
  */
 import { useTranslation } from "react-i18next";
-import { cn } from "@notefig/ui/utils";
-import { useUsagePattern } from "@/modules/usage/react";
+import { useHarnessLabels } from "@/modules/agents/react";
+import {
+  useHarnessLimits,
+  useUsagePattern,
+  useUsageSeries,
+} from "@/modules/usage/react";
+import { deriveGlances, type Glance } from "@/utils/glances";
+import { DayGlance } from "./day-glance";
 
 const DAY_MS = 24 * 3_600_000;
+const WEEK_DAYS = 7;
 
 export function startOfDay(at: number): number {
   const day = new Date(at);
@@ -21,12 +30,9 @@ export function startOfDay(at: number): number {
 export interface DayCounts {
   waiting: number;
   running: number;
-  fresh: number;
-  /** Projects worked in today. */
-  projects: number;
 }
 
-/** The header over the usage series for today. */
+/** The header over today's usage and the harnesses' limits. */
 export function DayHeader({ counts }: { counts: DayCounts }) {
   const now = Date.now();
   const from = startOfDay(now);
@@ -35,130 +41,81 @@ export function DayHeader({ counts }: { counts: DayCounts }) {
     to: from + DAY_MS,
     groupBy: "harness",
   });
+  const week = useUsageSeries({
+    from: new Date(from).setDate(new Date(from).getDate() - (WEEK_DAYS - 1)),
+    to: from + DAY_MS,
+    grain: "day",
+    groupBy: "harness",
+  });
+  const limits = useHarnessLimits();
+  const turnsByHour = pattern.hours.map((hour) => hour.turns);
   return (
     <DayHeaderView
       now={now}
-      turnsByHour={pattern.hours.map((hour) => hour.turns)}
+      prompts={Math.round(turnsByHour.reduce((sum, turns) => sum + turns, 0))}
       counts={counts}
+      glances={deriveGlances({ limits, turnsByHour, week: week.points, now })}
+      labelOf={useHarnessLabels()}
     />
   );
 }
 
-/** The bar's tallest hour, in px; an hour with nothing keeps a sliver. */
-const BAR_PX = 22;
-const EMPTY_PX = 2;
-
 export function DayHeaderView({
   now,
-  turnsByHour,
+  prompts,
   counts,
+  glances,
+  labelOf,
 }: {
   now: number;
-  /** 24 local hours' prompts, midnight first. */
-  turnsByHour: number[];
+  /** Prompts sent today. */
+  prompts: number;
   counts: DayCounts;
+  glances: Glance[];
+  labelOf: (harnessId: string) => string;
 }) {
-  const { t, i18n } = useTranslation();
-  const date = new Intl.DateTimeFormat(i18n.language, {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  }).format(now);
+  const { i18n } = useTranslation();
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(i18n.language, options).format(now);
   return (
     <header data-day-header className="flex shrink-0 flex-col px-2 pb-1 pt-1">
-      <div className="flex items-baseline gap-2">
-        <span className="text-[0.875rem] font-semibold">
-          {t("everythingToday")}
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className="text-[0.9375rem] font-semibold">
+          {format({ weekday: "long" })}
         </span>
-        <span className="truncate text-[0.65625rem] text-muted-foreground/80">
-          {date}
+        <span className="min-w-0 flex-1 truncate text-[0.65625rem] text-muted-foreground/80">
+          {format({ month: "short", day: "numeric" })}
         </span>
+        <Waiting count={counts.waiting} />
       </div>
-      <DayStats
-        counts={counts}
-        prompts={Math.round(turnsByHour.reduce((sum, turns) => sum + turns, 0))}
-      />
-      <HourBar now={now} turnsByHour={turnsByHour} />
+      <DayStats prompts={prompts} running={counts.running} />
+      <DayGlance glances={glances} now={now} labelOf={labelOf} />
     </header>
   );
 }
 
-/** What waits on the user, in the warning colour, then what the day has
- *  added up to. */
-function DayStats({ counts, prompts }: { counts: DayCounts; prompts: number }) {
+/** What waits on the user, in the warning colour; nothing when nothing. */
+function Waiting({ count }: { count: number }) {
   const { t } = useTranslation();
-  const stats = [
-    prompts > 0 && t("everythingPrompts", { count: prompts }),
-    counts.projects > 0 && t("everythingProjects", { count: counts.projects }),
-    counts.running > 0 && t("everythingRunning", { count: counts.running }),
-    counts.fresh > 0 && t("everythingNew", { count: counts.fresh }),
-  ].filter(Boolean);
-  const waiting = counts.waiting > 0;
+  if (count === 0) return null;
   return (
-    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[0.65625rem] text-muted-foreground">
-      {waiting && (
-        <span className="flex items-center gap-1 font-medium text-warning">
-          <span className="size-1.5 rounded-full bg-current" />
-          {t("everythingWaiting", { count: counts.waiting })}
-        </span>
-      )}
-      {waiting && stats.length > 0 && <span aria-hidden="true">·</span>}
-      <span className="truncate">
-        {stats.length > 0
-          ? stats.join(" · ")
-          : !waiting && t("everythingQuietDay")}
-      </span>
-    </div>
+    <span className="flex shrink-0 items-center gap-1 text-[0.65625rem] font-medium text-warning">
+      <span className="size-1.5 rounded-full bg-current" />
+      {t("everythingWaiting", { count })}
+    </span>
   );
 }
 
-function hourTone(hour: number, hourNow: number): string {
-  if (hour === hourNow) return "bg-foreground";
-  return hour > hourNow ? "bg-border/50" : "bg-border";
-}
-
-/** The day hour by hour, scaled to its busiest hour, the current one dark;
- *  later hours faint. */
-function HourBar({ now, turnsByHour }: { now: number; turnsByHour: number[] }) {
-  const { t, i18n } = useTranslation();
-  const hourNow = new Date(now).getHours();
-  const peak = Math.max(1, ...turnsByHour);
-  const hourLabel = (hour: number) =>
-    new Intl.DateTimeFormat(i18n.language, { hour: "numeric" }).format(
-      new Date(now).setHours(hour, 0, 0, 0),
-    );
+/** What the day has added up to. */
+function DayStats({ prompts, running }: { prompts: number; running: number }) {
+  const { t } = useTranslation();
+  const stats = [
+    prompts > 0 && t("everythingPrompts", { count: prompts }),
+    running > 0 && t("everythingRunning", { count: running }),
+  ].filter(Boolean);
   return (
-    <>
-      <div
-        aria-hidden="true"
-        className="mt-2.5 flex items-end gap-[2px]"
-        style={{ height: BAR_PX }}
-      >
-        {turnsByHour.map((turns, hour) => (
-          <span
-            key={hour}
-            title={`${hourLabel(hour)} · ${t("everythingPrompts", { count: Math.round(turns) })}`}
-            className={cn("flex-1 rounded-[1.5px]", hourTone(hour, hourNow))}
-            style={{
-              height:
-                turns > 0
-                  ? Math.max(EMPTY_PX + 1, (turns / peak) * BAR_PX)
-                  : EMPTY_PX,
-            }}
-          />
-        ))}
-      </div>
-      <div className="relative mt-1 h-3 text-[0.59375rem] text-muted-foreground/60">
-        {[6, 12, 18].map((hour) => (
-          <span
-            key={hour}
-            className="absolute -translate-x-1/2"
-            style={{ left: `${((hour + 0.5) / 24) * 100}%` }}
-          >
-            {hourLabel(hour)}
-          </span>
-        ))}
-      </div>
-    </>
+    <span className="mt-0.5 truncate text-[0.65625rem] text-muted-foreground">
+      {stats.length > 0 ? stats.join(" · ") : t("everythingQuietDay")}
+    </span>
   );
 }

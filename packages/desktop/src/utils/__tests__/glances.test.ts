@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import type { HarnessLimits, UsagePoint } from "@/modules/usage";
+import { deriveGlances } from "@/utils/glances";
+
+const NOW = Date.UTC(2026, 11, 4, 15);
+const HOURS = Array<number>(24).fill(0);
+
+function day(index: number, turns: number, amount = 0): UsagePoint {
+  return {
+    start: NOW - (6 - index) * 86_400_000,
+    turns,
+    groups: [],
+    total: {
+      tokens: {
+        input: turns * 10,
+        cacheRead: turns * 80,
+        cacheWrite: turns * 10,
+        output: 0,
+        thought: 0,
+      },
+      cost: amount ? { amount, currency: "USD", type: "currency" } : null,
+    },
+  };
+}
+
+function limits(utilization: number, resetsAt = NOW + 60_000): HarnessLimits {
+  return {
+    limitsId: "ulm_1",
+    harnessId: "claude",
+    at: NOW,
+    limits: {
+      status: "ok",
+      usingOverage: null,
+      windows: [
+        { id: "five_hour", utilization, resetsAt, durationMs: 18_000_000 },
+      ],
+    },
+  };
+}
+
+const kinds = (glances: ReturnType<typeof deriveGlances>) =>
+  glances.map((glance) => glance.kind);
+
+describe("deriveGlances", () => {
+  it("is the day alone on a first day with nothing spent", () => {
+    const week = [0, 0, 0, 0, 0, 0, 0].map((turns, i) => day(i, turns));
+    expect(
+      kinds(deriveGlances({ limits: [], turnsByHour: HOURS, week, now: NOW })),
+    ).toEqual(["day"]);
+  });
+
+  it("puts a near limit first, then the day, week, cache and spend", () => {
+    const week = [3, 0, 5, 0, 0, 2, 4].map((turns, i) => day(i, turns, turns));
+    const glances = deriveGlances({
+      limits: [limits(0.9)],
+      turnsByHour: HOURS,
+      week,
+      now: NOW,
+    });
+    expect(kinds(glances)).toEqual(["limit", "day", "week", "cache", "spend"]);
+    expect(glances[3]).toMatchObject({ kind: "cache", rate: 0.8, read: 320 });
+    // The days before today that spent anything, on average.
+    expect(glances[4]).toMatchObject({ average: { amount: 10 / 3 } });
+  });
+
+  it("leaves out a limit that is far off, or one whose window has reset", () => {
+    const week = [day(6, 0)];
+    for (const row of [limits(0.5), limits(0.95, NOW - 1)]) {
+      expect(
+        kinds(
+          deriveGlances({ limits: [row], turnsByHour: HOURS, week, now: NOW }),
+        ),
+      ).toEqual(["day"]);
+    }
+  });
+});
