@@ -141,7 +141,7 @@ describe("derivePlaces", () => {
     ]);
     expect(places.today[1].lines[0]).toMatchObject({ glyph: "new", text: "All green." });
     expect(places.earlier.map((place) => place.key)).toEqual(["document:/ws/old.md"]);
-    expect([places.waiting, places.fresh]).toEqual([1, 1]);
+    expect(places.waiting).toBe(1);
   });
 
   it("shows a running session's turn, and a settled one's last turn", () => {

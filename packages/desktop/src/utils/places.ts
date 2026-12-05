@@ -25,7 +25,6 @@ import type {
 import { isLiveRound, type PromptRound } from "@/modules/prompt-rounds";
 import type { RecentDocument } from "@/modules/recent-documents";
 import { attentionReason, type AttentionItem } from "@/utils/attention";
-import { workspaceKey } from "@/utils/path";
 
 /** The newest prompts a document's thread shows. */
 const THREAD_ROUNDS = 2;
@@ -86,7 +85,6 @@ export interface Places {
   /** Lines waiting on the user: asks and failures. */
   waiting: number;
   running: number;
-  fresh: number;
 }
 
 /** The lines an attention item makes: the ask, the failure or the news. */
@@ -347,18 +345,10 @@ function summarize(shown: Place[], startOfToday: number): Places {
   const isToday = (place: Place) =>
     place.state !== "quiet" || place.at >= startOfToday;
   const lines = shown.flatMap((place) => place.lines);
-  const count = (glyph: PlaceLineGlyph) =>
-    lines.filter((line) => line.glyph === glyph).length;
   return {
     today: shown.filter(isToday),
     earlier: shown.filter((place) => !isToday(place)),
     waiting: lines.filter(needsYou).length,
-    running: count("running"),
-    fresh: count("new"),
+    running: lines.filter((line) => line.glyph === "running").length,
   };
-}
-
-/** The projects today's places are in, by key. */
-export function projectsOf(places: Place[]): number {
-  return new Set(places.map((place) => workspaceKey(place.workspacePath))).size;
 }

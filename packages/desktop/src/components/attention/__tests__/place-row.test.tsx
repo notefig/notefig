@@ -136,26 +136,33 @@ describe("PlaceRow", () => {
 
 describe("DayHeaderView", () => {
   it("leads with what waits on the user, then what the day added up to", () => {
-    const hours = Array.from({ length: 24 }, (_, hour) =>
+    const hours: number[] = Array.from({ length: 24 }, (_, hour) =>
       hour === 9 ? 3 : hour === 16 ? 2 : 0,
     );
     const host = render(
       createElement(DayHeaderView, {
         now: NOW,
-        turnsByHour: hours,
-        counts: { waiting: 1, running: 1, fresh: 0, projects: 2 },
+        prompts: 5,
+        counts: { waiting: 1, running: 1 },
+        glances: [{ kind: "day", turnsByHour: hours }],
+        labelOf: (id: string) => id,
       }),
     );
     expect(host.textContent).toContain("1 waiting on you");
-    expect(host.textContent).toContain("5 prompts · 2 projects · 1 running");
+    expect(host.textContent).toContain("5 prompts · 1 running");
+    expect(
+      host.querySelector("[data-glance]")?.getAttribute("data-glance"),
+    ).toBe("day");
   });
 
   it("says the day is quiet when nothing has happened", () => {
     const host = render(
       createElement(DayHeaderView, {
         now: NOW,
-        turnsByHour: Array(24).fill(0),
-        counts: { waiting: 0, running: 0, fresh: 0, projects: 0 },
+        prompts: 0,
+        counts: { waiting: 0, running: 0 },
+        glances: [],
+        labelOf: (id: string) => id,
       }),
     );
     expect(host.textContent).toContain("Nothing yet today");
