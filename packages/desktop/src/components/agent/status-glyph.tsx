@@ -93,7 +93,12 @@ export function StatusGlyph({
         <span
           // Keyed by the settle, so each one plays it again.
           key={settled}
-          className="absolute inset-0 animate-attention-pulse rounded-full bg-current opacity-0 motion-reduce:hidden"
+          className={cn(
+            "absolute inset-0 animate-attention-pulse rounded-full opacity-0 motion-reduce:hidden",
+            // News pulses in its own colour; a settle in the text colour —
+            // a settled ring's muted grey would barely show.
+            spec.news ? "bg-current" : "bg-foreground",
+          )}
         />
       )}
     </span>
