@@ -2,8 +2,9 @@
  * The card under the day header: one glance at the day (utils/glances.ts)
  * at a time — by hour, the week, the cache, the spend, or a limit close to
  * running out — with a dot for each the rows have something to say for.
- * Which one is shown is the view's own choice, not kept: the first (a near
- * limit, else the day by hour) until the user picks another.
+ * Which one is shown is the view's own choice, not kept: a limit close to
+ * running out when there is one, else one at random each time the view
+ * mounts, until the user picks another.
  */
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,8 +37,12 @@ export function DayGlance({
   labelOf: (harnessId: string) => string;
 }) {
   const [chosen, choose] = useState<GlanceKind | null>(null);
+  // Drawn once; the glances it lands on can grow as the usage rows load.
+  const [draw] = useState(Math.random);
   const glance =
-    glances.find((candidate) => candidate.kind === chosen) ?? glances[0];
+    glances.find((candidate) => candidate.kind === chosen) ??
+    glances.find((candidate) => candidate.kind === "limit") ??
+    glances[Math.floor(draw * glances.length)];
   if (!glance) return null;
   return (
     <div
