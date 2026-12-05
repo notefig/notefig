@@ -10,8 +10,8 @@ import type { AttentionKind } from "@/utils/attention";
  * or something waiting on the user: the sessions panel, the Everything view
  * and the platform's outside-the-window view all draw from it, so a spinner
  * means the same thing in each. Deliberately quiet — a hairline ring for
- * anything settled, a filled dot for anything asking, a thin orb (the prompt
- * widget's own) for anything moving — so a list of them reads as text, not
+ * anything settled, a filled dot for anything asking, a thin orb for
+ * anything moving — so a list of them reads as text, not
  * as an icon strip.
  */
 export type StatusGlyphState = StatusMark;
@@ -21,10 +21,11 @@ type GlyphSpec =
   | { shape: "ring" | "dot"; tone: string };
 
 const GLYPHS: Record<StatusGlyphState, GlyphSpec> = {
-  // The prompt widget's thinking orb: "connecting" while the harness
-  // spawns and shakes hands, "working" once a turn is running.
+  // The thinking orb: "connecting" while the harness spawns and shakes
+  // hands, then the sweeping globe ("searching") once a turn is running —
+  // calmer in a list than the prompt widget's own "working" orbits.
   starting: { shape: "orb", orb: "connecting", tone: "text-muted-foreground" },
-  running: { shape: "orb", orb: "working", tone: "text-foreground" },
+  running: { shape: "orb", orb: "searching", tone: "text-foreground" },
   queued: { shape: "ring", tone: "text-warning" },
   idle: { shape: "ring", tone: "text-muted-foreground/70" },
   done: { shape: "ring", tone: "text-muted-foreground/70" },

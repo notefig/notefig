@@ -1,4 +1,5 @@
-import { memo } from "react";
+import { memo, useRef } from "react";
+import { useFlip } from "@/hooks/use-flip";
 import { useTranslation } from "react-i18next";
 import { useLiveQuery, eq } from "@tanstack/react-db";
 import { useCore } from "@notefig/core/react";
@@ -35,9 +36,16 @@ export const EverythingPanel = memo(function EverythingPanel({
 }: EverythingPanelProps) {
   const { t } = useTranslation();
   const places = usePlaces();
+  // A place that rises (opened, asking, running) glides up, and the rest
+  // glide down to make room, instead of the list jumping.
+  const list = useRef<HTMLDivElement>(null);
+  useFlip(list);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-3">
+    <div
+      ref={list}
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-3"
+    >
       <DayHeader
         counts={{ waiting: places.waiting, running: places.running }}
       />
