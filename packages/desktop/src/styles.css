@@ -196,6 +196,22 @@
 
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
+  /* A status dot that waits on the user: a ring goes out every few
+     seconds for as long as it waits, then the dot rests till the next. */
+  --animate-attention-pulse: attention-pulse 2.4s ease-out infinite;
+
+  @keyframes attention-pulse {
+    0% {
+      opacity: 0.9;
+      transform: scale(1);
+    }
+
+    45%,
+    100% {
+      opacity: 0;
+      transform: scale(3.2);
+    }
+  }
 
   @keyframes accordion-down {
     from {
@@ -417,7 +433,6 @@
 }
 
 @layer base {
-
   /* Map Dockable CSS variables to our design tokens */
   :root {
     --dockable-colors-headers: hsl(var(--background));
@@ -831,7 +846,9 @@ file-tree-container:focus-visible {
 
 /* The words being heard take the placeholder's place: the ghost is a
    decoration, so the editor still counts as empty and would paint both. */
-.prompt-editor .ProseMirror[data-dictating] p.is-editor-empty:first-child::before,
+.prompt-editor
+  .ProseMirror[data-dictating]
+  p.is-editor-empty:first-child::before,
 [data-prompt-draft]:has([data-draft-empty]):has(.dictation-ghost)::before {
   content: none;
 }
@@ -861,13 +878,17 @@ file-tree-container:focus-visible {
 }
 
 .dictation-swap > .dictation-active-only,
-:is([data-type="ai-prompt"], [data-dictation-scope]):has(.dictation-ghost) .dictation-swap > .dictation-idle-only {
+:is([data-type="ai-prompt"], [data-dictation-scope]):has(.dictation-ghost)
+  .dictation-swap
+  > .dictation-idle-only {
   opacity: 0;
   transform: scale(0.5);
   visibility: hidden;
 }
 
-:is([data-type="ai-prompt"], [data-dictation-scope]):has(.dictation-ghost) .dictation-swap > .dictation-active-only,
+:is([data-type="ai-prompt"], [data-dictation-scope]):has(.dictation-ghost)
+  .dictation-swap
+  > .dictation-active-only,
 .dictation-swap > .dictation-idle-only {
   opacity: 1;
   transform: none;
@@ -877,6 +898,7 @@ file-tree-container:focus-visible {
 
 /* The chat's send button is disabled on an empty draft, and the draft is
    empty until the words land; the wave inside it shouldn't look disabled. */
-[data-dictation-scope]:has(.dictation-ghost) button:disabled:has(.dictation-active-only) {
+[data-dictation-scope]:has(.dictation-ghost)
+  button:disabled:has(.dictation-active-only) {
   opacity: 1;
 }

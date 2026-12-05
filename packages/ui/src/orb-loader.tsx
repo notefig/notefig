@@ -574,10 +574,13 @@ export function OrbLoader({
   state = "working",
   size = "0.875rem",
   animateOnHover = false,
+  pace = 1,
   className,
 }: {
   state?: OrbState;
   size?: number | string;
+  /** How fast it plays, against the state's own speed (0.5 = half). */
+  pace?: number;
   /** Rest on a frozen frame and animate only while the parent element is
    *  hovered, resuming from the frozen pose. Default: animate always. */
   animateOnHover?: boolean;
@@ -604,7 +607,8 @@ export function OrbLoader({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const { draw, speed } = STATES[state];
+    const { draw } = STATES[state];
+    const speed = STATES[state].speed * pace;
     const frame = () => {
       // re-resolved every frame so class/theme-driven color changes are
       // picked up on the next repaint with no observers needed
@@ -687,7 +691,7 @@ export function OrbLoader({
       io?.disconnect();
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [state, reduced, animateOnHover]);
+  }, [state, reduced, animateOnHover, pace]);
 
   return (
     <canvas
