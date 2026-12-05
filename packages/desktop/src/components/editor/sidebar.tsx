@@ -1,4 +1,5 @@
 import {
+  Activity,
   useState,
   useEffect,
   useCallback,
@@ -27,6 +28,7 @@ import {
   type SearchPanelHandle,
 } from "@/components/editor/search-panel";
 import { EverythingPanel } from "@/components/editor/everything-panel";
+import { AttentionNotice } from "@/components/attention/attention-notice";
 import { GlobalColumn } from "@/components/editor/global-column";
 import {
   TOOL_ICONS,
@@ -36,11 +38,6 @@ import { SidebarSeparator } from "@/components/editor/tool-bar";
 import { SessionsPanel } from "@/components/agent/sessions-panel";
 import { RemotePanel } from "@/components/sync/remote-panel";
 import { useCore, useWorkspaceModule } from "@notefig/core/react";
-import { useAttention } from "@/hooks/use-attention";
-import {
-  StatusGlyph,
-  attentionGlyphState,
-} from "@/components/agent/status-glyph";
 import {
   ensureNewFileNameHasDefaultMarkdownExtension,
   getDirectoryPath,
@@ -131,60 +128,63 @@ export function Sidebar({
   const { rendered, expanded } = tween;
   // Collapsed and done tweening, the sidebar has no column at all: the
   // shell lays its header into the dock's tab bar (`CollapsedSidebarHeader`).
-  if (!rendered) return null;
-
+  // It stays rendered, hidden (Activity): its effects pause and React keeps
+  // it current in the background at idle priority, so opening reveals a
+  // tree already built instead of mounting one under the tween.
   return (
-    <div
-      ref={containerRef}
-      data-sidebar
-      className="relative flex min-h-0 shrink-0 flex-col overflow-hidden transition-[width,margin] duration-200 ease-out motion-reduce:transition-none"
-      style={{
-        width: expanded ? sidebarWidth : 0,
-        // Give the gap back while closed so the dock lands flush.
-        marginInlineEnd: expanded ? 0 : "calc(var(--shell-gap) * -1)",
-      }}
-    >
+    <Activity mode={rendered ? "visible" : "hidden"}>
       <div
-        className={cn(
-          SHELL_CARD_CLASS,
-          "texture-surface",
-          "flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
-          expanded ? "opacity-100" : "opacity-0",
-        )}
-        // Fixed to the open width so nothing inside reflows mid-tween.
-        style={{ width: sidebarWidth }}
+        ref={containerRef}
+        data-sidebar
+        className="relative flex min-h-0 shrink-0 flex-col overflow-hidden transition-[width,margin] duration-200 ease-out motion-reduce:transition-none"
+        style={{
+          width: expanded ? sidebarWidth : 0,
+          // Give the gap back while closed so the dock lands flush.
+          marginInlineEnd: expanded ? 0 : "calc(var(--shell-gap) * -1)",
+        }}
       >
-        <SidebarHeaderRow
-          workspacePath={workspacePath}
-          lightsInset={lightsInset}
-          onToggleCollapse={onToggleCollapse}
-        />
-        <SidebarBody
-          workspacePath={workspacePath}
-          searchWorkspacePath={searchWorkspacePath}
-          sidebarView={sidebarView}
-          activeTabId={activeTabId}
-          openTabs={openTabs}
-          onFileSelect={onFileSelect}
-          closeTab={closeTab}
-          onRenameOpenFile={onRenameOpenFile}
-          mode={mode}
-          onModeChange={onModeChange}
-          searchPanelRef={searchPanelRef}
-          onShowEverything={onShowEverything}
-          onShowTool={onShowTool}
-          onShowWorkspaceTools={onShowWorkspaceTools}
-          onOpenSettings={onOpenSettings}
-        />
-      </div>
-      {expanded && (
         <div
-          data-resize-handle
-          onMouseDown={handleResizeStart}
-          className="absolute inset-y-0 end-0 w-2 cursor-col-resize"
-        />
-      )}
-    </div>
+          className={cn(
+            SHELL_CARD_CLASS,
+            "texture-surface",
+            "flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
+            expanded ? "opacity-100" : "opacity-0",
+          )}
+          // Fixed to the open width so nothing inside reflows mid-tween.
+          style={{ width: sidebarWidth }}
+        >
+          <SidebarHeaderRow
+            workspacePath={workspacePath}
+            lightsInset={lightsInset}
+            onToggleCollapse={onToggleCollapse}
+          />
+          <SidebarBody
+            workspacePath={workspacePath}
+            searchWorkspacePath={searchWorkspacePath}
+            sidebarView={sidebarView}
+            activeTabId={activeTabId}
+            openTabs={openTabs}
+            onFileSelect={onFileSelect}
+            closeTab={closeTab}
+            onRenameOpenFile={onRenameOpenFile}
+            mode={mode}
+            onModeChange={onModeChange}
+            searchPanelRef={searchPanelRef}
+            onShowEverything={onShowEverything}
+            onShowTool={onShowTool}
+            onShowWorkspaceTools={onShowWorkspaceTools}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
+        {expanded && (
+          <div
+            data-resize-handle
+            onMouseDown={handleResizeStart}
+            className="absolute inset-y-0 end-0 w-2 cursor-col-resize"
+          />
+        )}
+      </div>
+    </Activity>
   );
 }
 
@@ -249,12 +249,13 @@ function SidebarBody({
       <SidebarSeparator vertical />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {isEverything ? (
-          <EverythingPanel
-            workspacePath={workspacePath}
-            activeTabId={activeTabId}
-          />
+          <EverythingPanel activeTabId={activeTabId} />
         ) : (
-          <WorkspacePanel tool={sidebarView} onShowTool={onShowTool}>
+          <WorkspacePanel
+            tool={sidebarView}
+            onShowTool={onShowTool}
+            footer={<AttentionNotice />}
+          >
             <ToolContent
               tool={sidebarView}
               workspacePath={workspacePath}
@@ -385,9 +386,8 @@ export function CollapsedSidebarHeader({
 
 /**
  * The header row: room for the macOS lights (a window drag region), then
- * one tab-like button — the focused workspace's name, one dot when
- * anything anywhere needs attention (terracotta if any of it is an error,
- * else sage — never both), and the open/close glyph — that toggles
+ * one tab-like button — the focused workspace's name and the open/close
+ * glyph — that toggles
  * the sidebar wherever it is clicked. Closed, this row is all that is left
  * of the sidebar (pinned at the start of the dock's tab bar).
  */
@@ -403,7 +403,6 @@ function SidebarHeader({
   onToggleCollapse: () => void;
 }) {
   const { t } = useTranslation();
-  const { overall } = useAttention();
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-stretch">
@@ -426,12 +425,6 @@ function SidebarHeader({
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
           {deriveProjectName(workspacePath)}
         </span>
-        {overall && (
-          <StatusGlyph
-            state={attentionGlyphState(overall)}
-            className="animate-in zoom-in-50 duration-200 motion-reduce:animate-none"
-          />
-        )}
         <span
           aria-hidden="true"
           className={cn(
@@ -457,10 +450,13 @@ function SidebarHeader({
 function WorkspacePanel({
   tool,
   onShowTool,
+  footer,
   children,
 }: {
   tool: WorkspaceTool;
   onShowTool: (tool: WorkspaceTool) => void;
+  /** Pinned under the tool, whichever it is (the attention notification). */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -502,6 +498,7 @@ function WorkspacePanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      {footer}
     </div>
   );
 }

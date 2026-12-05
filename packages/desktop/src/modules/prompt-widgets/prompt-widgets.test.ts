@@ -74,6 +74,7 @@ describe("promptWidgets over the agent store", () => {
       title: "Edit notes.md",
       options: [],
       status: "pending",
+      requestedAt: 1,
     });
     expect(prompts.get("blob").state).toEqual({
       name: "asking",

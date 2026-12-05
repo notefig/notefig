@@ -4,7 +4,7 @@ import type {
   AgentTaskRow,
 } from "@/modules/agents/agent-collections";
 import type { PromptRoundRow } from "@/modules/prompt-rounds";
-import { deriveAttention, mostPressing } from "@/utils/attention";
+import { attentionReason, deriveAttention, mostPressing } from "@/utils/attention";
 import { seenKey } from "@/modules/seen";
 
 function task(
@@ -36,8 +36,8 @@ function round(
   };
 }
 
-function permission(id: string, taskId: string): AgentPermissionRequestRow {
-  return { id, taskId, sessionId: "s", title: `allow ${id}`, options: [], status: "pending" };
+function permission(id: string, taskId: string, requestedAt = 1): AgentPermissionRequestRow {
+  return { id, taskId, sessionId: "s", title: `allow ${id}`, options: [], status: "pending", requestedAt };
 }
 
 const seenAt = (entries: [string, number][]) => new Map(entries);
@@ -204,17 +204,27 @@ describe("deriveAttention", () => {
       ...EMPTY,
       tasks,
       runningTurns: [{ taskId: "task_perm", turnId: "t_asking" }],
-      pendingPermissions: [permission("p2", "task_perm"), permission("p1", "task_perm")],
+      pendingPermissions: [permission("p2", "task_perm", 3), permission("p1", "task_perm", 3)],
       seen: seenAt(tasks.map((t) => [seenKey({ kind: "task", id: t.taskId }), 1_000])),
     });
     expect([...attention.byTask.values()]).toEqual(["error", "error"]);
-    // Only the questions make the card; the oldest request is the one asked,
-    // and the ask carries the turn that raised it so a jump lands there.
-    expect(attention.asks.map((item) => [item.taskId, item.ask, item.turnId])).toEqual([
+    // The oldest request is the one asked, and the ask carries the turn that
+    // raised it so a jump lands there.
+    expect(attention.items.map((item) => [item.taskId, item.ask, item.turnId])).toEqual([
       ["task_perm", "permission", "t_asking"],
       ["task_auth", "auth", null],
     ]);
-    expect(attention.asks[0].permission?.id).toBe("p1");
+    expect(attention.items[0].permission?.id).toBe("p1");
+  });
+
+  it("a permission request is news from when it was asked, not from the task's last change", () => {
+    const running = task({ taskId: "task_perm", status: "running", updatedAt: 5 });
+    const [item] = deriveAttention({
+      ...EMPTY,
+      tasks: [running],
+      pendingPermissions: [permission("p1", "task_perm", 50)],
+    }).items;
+    expect(item.since).toBe(50);
   });
 
   it("a widget round that ended on a choice question asks from its document until looked at", () => {
@@ -229,7 +239,7 @@ describe("deriveAttention", () => {
     });
     const attention = deriveAttention({ ...EMPTY, rounds: [question] });
     expect(attention.byRound.get("t_q")).toBe("error");
-    expect(attention.asks.map((item) => [item.ask, item.question, item.turnId])).toEqual([
+    expect(attention.items.map((item) => [item.ask, item.question, item.turnId])).toEqual([
       ["question", "Pro or Team?", "t_q"],
     ]);
     // Answering means looking at it in its document; that clears it.
@@ -237,18 +247,34 @@ describe("deriveAttention", () => {
     expect(deriveAttention({ ...EMPTY, rounds: [question], seen: looked }).items).toEqual([]);
   });
 
-  it("a restored session is quiet until it is revived", () => {
+  it("a restored session keeps a response the user never saw", () => {
+    // A restart or a closed workspace puts the session to sleep; what it
+    // answered before that is still unread until its chat is looked at.
     const restored = task({
       taskId: "task_restored",
       status: "restored",
       lastSettled: { turnId: "t1", at: 10, status: "completed" },
     });
-    expect(deriveAttention({ ...EMPTY, tasks: [restored] }).items).toEqual([]);
+    expect(deriveAttention({ ...EMPTY, tasks: [restored] }).byTask.get("task_restored")).toBe("bau");
+    const looked = seenAt([[seenKey({ kind: "task", id: "task_restored" }), 10]]);
+    expect(deriveAttention({ ...EMPTY, tasks: [restored], seen: looked }).items).toEqual([]);
+  });
 
-    const revived = { ...restored, status: "idle" as const };
+  it("lists every unseen response, asks first and then newest", () => {
+    const tasks = [
+      task({ taskId: "task_done", lastSettled: { turnId: "t1", at: 30, status: "completed" } }),
+      task({ taskId: "task_failed", lastSettled: { turnId: "t2", at: 20, status: "error" } }),
+      task({ taskId: "task_auth", authRequired: true, updatedAt: 5 }),
+    ];
+    const rounds = [round({ turnId: "t_r", settledAt: 40 })];
     expect(
-      deriveAttention({ ...EMPTY, tasks: [revived] }).byTask.get("task_restored"),
-    ).toBe("bau");
+      deriveAttention({ ...EMPTY, tasks, rounds }).items.map((item) => [item.taskId, item.kind]),
+    ).toEqual([
+      ["task_auth", "error"],
+      [rounds[0].taskId, "bau"],
+      ["task_done", "bau"],
+      ["task_failed", "error"],
+    ]);
   });
 
   it("the sidebar's one dot is terracotta when anything is an error, else sage", () => {
@@ -265,7 +291,7 @@ describe("deriveAttention", () => {
     expect(attention.overall).toBe("error");
   });
 
-  it("counts errors per workspace key for the rail, newest first overall", () => {
+  it("orders across workspaces newest first", () => {
     const attention = deriveAttention({
       ...EMPTY,
       openWorkspaceKeys: new Set(["/ws-a", "/ws-b"]),
@@ -276,10 +302,49 @@ describe("deriveAttention", () => {
       ],
       rounds: [round({ turnId: "t_b", workspaceKey: "/ws-b", status: "error", settledAt: 7 })],
     });
-    expect([...attention.byWorkspace]).toEqual([
-      ["/ws-a", 1],
-      ["/ws-b", 1],
-    ]);
     expect(attention.items.map((item) => item.since)).toEqual([9, 7, 3]);
+  });
+
+  it("says why each item is here", () => {
+    const tasks = [
+      task({ taskId: "task_perm" }),
+      task({ taskId: "task_auth", authRequired: true }),
+      task({ taskId: "task_failed", lastSettled: { turnId: "t1", at: 10, status: "error" } }),
+      task({ taskId: "task_done", lastSettled: { turnId: "t2", at: 10, status: "completed" } }),
+      task({ taskId: "task_gone", status: "unavailable", updatedAt: 5 }),
+    ];
+    const reasons = new Map(
+      deriveAttention({ ...EMPTY, tasks, pendingPermissions: [permission("p1", "task_perm")] })
+        .items.map((item) => [item.taskId, attentionReason(item)]),
+    );
+    expect(Object.fromEntries(reasons)).toEqual({
+      task_perm: "approval",
+      task_auth: "sign-in",
+      task_failed: "failed",
+      task_done: "finished",
+      task_gone: "unavailable",
+    });
+  });
+
+  it("a session's row stands for every chat turn that settled since the last look", () => {
+    const done = task({ taskId: "task_done", lastSettled: { turnId: "t3", at: 30, status: "completed" } });
+    // t2 was running when the user looked (at 10) and finished after: its
+    // result is as unread as t3's.
+    const settledTurns = [
+      { taskId: "task_done", turnId: "t1", settledAt: 5 },
+      { taskId: "task_done", turnId: "t2", settledAt: 20 },
+      { taskId: "task_done", turnId: "t3", settledAt: 30 },
+    ];
+    const looked = seenAt([[seenKey({ kind: "task", id: "task_done" }), 10]]);
+    const [item] = deriveAttention({ ...EMPTY, tasks: [done], settledTurns, seen: looked }).items;
+    expect(item.turns).toBe(2);
+    // One turn is just the row; no count.
+    const [single] = deriveAttention({
+      ...EMPTY,
+      tasks: [done],
+      settledTurns: settledTurns.slice(2),
+      seen: looked,
+    }).items;
+    expect(single.turns).toBeUndefined();
   });
 });

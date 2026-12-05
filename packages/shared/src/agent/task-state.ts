@@ -165,6 +165,9 @@ export type AgentTurn = {
   /** Failure reason when status is "error" — the "why did it fail?" answer. */
   error?: string;
   startedAt: number;
+  /** When it completed, failed or was cancelled (the `agent:turn-settled`
+   *  moment). Absent while it runs and on replayed turns. */
+  settledAt?: number;
   /**
    * The turn's place among its task's prompts, 1-based: the task's
    * `promptCount` when this prompt was sent. Absent on replayed turns.
@@ -234,6 +237,8 @@ export type AgentPermissionRequestRow = {
   /** ACP PermissionOption[] rendered verbatim */
   options: unknown[];
   status: "pending" | "granted" | "denied" | "cancelled";
+  /** When the harness asked: the ask's moment, for what arrived since. */
+  requestedAt: number;
 };
 
 /**

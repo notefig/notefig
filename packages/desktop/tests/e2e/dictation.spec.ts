@@ -17,6 +17,7 @@ import {
   seedTestFiles,
   setupTestDatabase,
   waitForFileTree,
+  newScratchpad,
 } from "../setup/test-helpers";
 import {
   composer,
@@ -223,7 +224,7 @@ test.describe("dictation", () => {
     await openWorkspace(page, "/workspace/dictation-widget");
     await page.reload();
     // An empty scratchpad gets a prompt widget with the caret in its draft.
-    await page.getByRole("button", { name: "New scratchpad" }).click();
+    await newScratchpad(page);
     const widget = page.locator('[data-type="ai-prompt"]').locator("visible=true").first();
     const draft = widget.locator("[data-prompt-draft]");
     await expect(draft).toBeVisible();

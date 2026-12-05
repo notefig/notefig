@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import type { AgentTaskMeta, AgentTaskRow } from "@/modules/agents/react";
+import type { PromptRound } from "@/modules/prompt-rounds";
+import type { RecentDocument } from "@/modules/recent-documents";
+import type { AttentionItem } from "@/utils/attention";
+import { derivePlaces } from "@/utils/places";
+
+const DAY = 24 * 3_600_000;
+const TODAY = 10 * DAY;
+
+function session(overrides: Partial<AgentTaskRow> & Pick<AgentTaskRow, "taskId">): AgentTaskMeta {
+  const task: AgentTaskRow = {
+    workspacePath: "/ws",
+    title: overrides.taskId,
+    status: "idle",
+    harnessId: "claude-code",
+    createdAt: TODAY,
+    updatedAt: TODAY + 1,
+    ...overrides,
+  };
+  return {
+    task,
+    queuedCount: 0,
+    isRunning: task.status === "running",
+    needsAuth: false,
+    isError: false,
+    isUnavailable: false,
+  };
+}
+
+function document(path: string, lastOpenedAt = TODAY + 1): RecentDocument {
+  return { path, workspacePath: "/ws", lastOpenedAt, isScratchpad: false };
+}
+
+function round(overrides: Partial<PromptRound> & Pick<PromptRound, "turnId">): PromptRound {
+  return {
+    taskId: "task_w",
+    workspacePath: "/ws",
+    documentPath: "/ws/doc.md",
+    prompt: `prompt ${overrides.turnId}`,
+    status: "completed",
+    startedAt: TODAY + 2,
+    ...overrides,
+  };
+}
+
+function item(overrides: Partial<AttentionItem> & Pick<AttentionItem, "taskId">): AttentionItem {
+  return {
+    target: { kind: "task", id: overrides.taskId },
+    kind: "bau",
+    turnId: null,
+    since: TODAY + 5,
+    workspaceKey: "/ws",
+    ...overrides,
+  };
+}
+
+const NONE = {
+  documents: [],
+  rounds: [],
+  sessions: [],
+  runningTurns: [],
+  items: [],
+  startOfToday: TODAY,
+  limit: 20,
+};
+
+describe("derivePlaces", () => {
+  it("hangs a document's newest prompts under it, oldest first", () => {
+    const places = derivePlaces({
+      ...NONE,
+      documents: [document("/ws/doc.md")],
+      rounds: [
+        round({ turnId: "r1", startedAt: TODAY + 2 }),
+        round({ turnId: "r2", startedAt: TODAY + 3, status: "error" }),
+        round({ turnId: "r3", startedAt: TODAY + 4 }),
+      ],
+    });
+    expect(places.today).toHaveLength(1);
+    const [doc] = places.today;
+    expect(doc.lines.map((line) => [line.text, line.glyph])).toEqual([
+      ["prompt r2", "failed"],
+      ["prompt r3", "done"],
+    ]);
+    // A failure already seen is history, not something waiting.
+    expect(doc.state).toBe("quiet");
+    expect(places.waiting).toBe(0);
+  });
+
+  it("puts a widget's permission on its document's running prompt, not on a session", () => {
+    const places = derivePlaces({
+      ...NONE,
+      documents: [document("/ws/doc.md")],
+      rounds: [round({ turnId: "r1", status: "running" })],
+      sessions: [session({ taskId: "task_w", status: "running" })],
+      runningTurns: [{ taskId: "task_w", turnId: "r1", startedAt: TODAY + 2 }],
+      items: [
+        item({
+          taskId: "task_w",
+          turnId: "r1",
+          kind: "error",
+          ask: "permission",
+          permission: {
+            id: "p1",
+            taskId: "task_w",
+            sessionId: "s",
+            title: "Edit a.ts",
+            options: [],
+            status: "pending",
+            requestedAt: TODAY + 5,
+          },
+        }),
+      ],
+    });
+    expect(places.today.map((place) => place.key)).toEqual(["document:/ws/doc.md"]);
+    const [line] = places.today[0].lines;
+    expect(line.glyph).toBe("approval");
+    expect(line.text).toBe("Edit a.ts");
+    expect(places.today[0].state).toBe("needs-you");
+    expect(places.today[0].waitingSince).toBe(TODAY + 5);
+    expect(places.waiting).toBe(1);
+  });
+
+  it("lists what needs the user first, then by recency, and yesterday's quiet places under Earlier", () => {
+    const places = derivePlaces({
+      ...NONE,
+      documents: [document("/ws/new.md", TODAY + 9), document("/ws/old.md", TODAY - 5)],
+      sessions: [
+        session({ taskId: "task_ask", updatedAt: TODAY - DAY }),
+        session({ taskId: "task_done", updatedAt: TODAY + 4 }),
+      ],
+      items: [
+        item({ taskId: "task_ask", kind: "error", ask: "auth", since: TODAY - DAY }),
+        item({ taskId: "task_done", turnId: "t", preview: "All green." }),
+      ],
+    });
+    expect(places.today.map((place) => place.key)).toEqual([
+      "session:task_ask",
+      "session:task_done",
+      "document:/ws/new.md",
+    ]);
+    expect(places.today[1].lines[0]).toMatchObject({ glyph: "new", text: "All green." });
+    expect(places.earlier.map((place) => place.key)).toEqual(["document:/ws/old.md"]);
+    expect(places.waiting).toBe(1);
+  });
+
+  it("shows a running session's turn, and a settled one's last turn", () => {
+    const places = derivePlaces({
+      ...NONE,
+      sessions: [
+        session({ taskId: "task_run", status: "running", updatedAt: TODAY + 3 }),
+        session({
+          taskId: "task_idle",
+          lastSettled: { turnId: "t0", at: TODAY + 1, status: "completed" },
+        }),
+      ],
+      runningTurns: [{ taskId: "task_run", turnId: "t1", startedAt: TODAY + 3 }],
+    });
+    const [run, idle] = places.today;
+    expect(run).toMatchObject({ state: "live", runningSince: TODAY + 3 });
+    expect(run.lines[0]).toMatchObject({ glyph: "running", turn: { turnId: "t1" } });
+    expect(idle.lines[0]).toMatchObject({ glyph: "said", turn: { turnId: "t0" } });
+    expect(places.running).toBe(1);
+  });
+
+  it("folds a widget's session into its document", () => {
+    const places = derivePlaces({
+      ...NONE,
+      rounds: [round({ turnId: "r1" })],
+      sessions: [session({ taskId: "task_w" })],
+    });
+    expect(places.today.map((place) => place.key)).toEqual(["document:/ws/doc.md"]);
+  });
+});
