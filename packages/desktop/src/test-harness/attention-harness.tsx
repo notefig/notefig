@@ -595,7 +595,6 @@ export function AttentionHarness() {
         const target = event.target as HTMLElement;
         if (
           target.closest("[data-harness-live]") ||
-          target.closest("[aria-pressed]") ||
           target.closest("[aria-label='Next']")
         )
           return;
@@ -636,7 +635,7 @@ export function AttentionHarness() {
           </Row>
         ))}
 
-        <Row title="Day header · each glance (the app shows one at random, a near limit first)">
+        <Row title="Day header · each glance (the app shows news first: a near limit, cache down, spend up; else one at random)">
           {GLANCES.map((glance) => (
             <SidebarFrame key={glance.kind} rem={15}>
               <DayHeaderView
