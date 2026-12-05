@@ -452,7 +452,7 @@ i18n
           glanceDay: "By hour",
           glanceWeek: "This week",
           glanceCache: "Cache hits",
-          glanceCacheWeek: "week {{rate}}",
+          glanceToday: "today",
           glanceSpend: "Spent today",
           glanceSpendAverage: "{{amount}} a day this week",
           glanceLimit: "{{name}}",
