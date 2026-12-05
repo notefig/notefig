@@ -196,20 +196,19 @@
 
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
-  /* A status dot that waits on the user: a ring goes out every few
-     seconds for as long as it waits, then the dot rests till the next. */
-  --animate-attention-pulse: attention-pulse 2.4s ease-out infinite;
+  /* A status dot that is news — a reply, or something that waits on the
+     user — as it appears: one ring out, once. */
+  --animate-attention-pulse: attention-pulse 0.7s ease-out 1;
 
   @keyframes attention-pulse {
-    0% {
-      opacity: 0.9;
+    from {
+      opacity: 0.55;
       transform: scale(1);
     }
 
-    45%,
-    100% {
+    to {
       opacity: 0;
-      transform: scale(3.2);
+      transform: scale(3);
     }
   }
 

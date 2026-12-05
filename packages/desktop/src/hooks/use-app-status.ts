@@ -31,7 +31,12 @@ import {
 } from "@/modules/agents/react";
 import { useAttention } from "@/hooks/use-attention";
 import { type Attention, type AttentionItem } from "@/utils/attention";
-import { MAX_PROMPT_ROUNDS, describePromptRound, isLiveRound, type PromptRound } from "@/modules/prompt-rounds";
+import {
+  MAX_PROMPT_ROUNDS,
+  describePromptRound,
+  isLiveRound,
+  type PromptRound,
+} from "@/modules/prompt-rounds";
 import { usePromptRounds } from "@/modules/prompt-rounds/react";
 import { type RecentDocument } from "@/modules/recent-documents";
 import { useRecentDocuments } from "@/modules/recent-documents/react";
@@ -58,6 +63,7 @@ export interface AppStatusHost {
   tabs: AppStatusTabs | null;
   /** Where a round's widget is, for an entry's jump. */
   promptWidgets: Jumper["promptWidgets"];
+  promptRounds: Jumper["promptRounds"];
   openWorkspace: () => void;
   openSettings: () => void;
 }
@@ -74,7 +80,9 @@ export interface AppStatusInputs {
 }
 
 function clip(label: string): string {
-  return label.length > LABEL_CHARS ? `${label.slice(0, LABEL_CHARS - 1)}…` : label;
+  return label.length > LABEL_CHARS
+    ? `${label.slice(0, LABEL_CHARS - 1)}…`
+    : label;
 }
 
 function roundMark(
@@ -112,7 +120,9 @@ function attentionSection(
   jumper: Jumper,
 ): AppStatusSection {
   const listedIds = new Set(listed.flatMap((s) => s.entries.map((e) => e.id)));
-  const leftOut = attention.items.filter((item) => !listedIds.has(listedIdOf(item)));
+  const leftOut = attention.items.filter(
+    (item) => !listedIds.has(listedIdOf(item)),
+  );
   return {
     id: "attention",
     title: t("needsAttention"),
@@ -178,7 +188,8 @@ function sections(inputs: AppStatusInputs, jumper: Jumper): AppStatusSection[] {
         label: clip(meta.task.title),
         // A settled session names its project — the sidebar's "time ago"
         // would sit stale here.
-        detail: describeTaskMeta(meta) ?? deriveProjectName(meta.task.workspacePath),
+        detail:
+          describeTaskMeta(meta) ?? deriveProjectName(meta.task.workspacePath),
         mark: sessionMark(meta, attention),
         activate: () => tabs.openAgent(meta.task.taskId),
       })),
@@ -191,7 +202,11 @@ function sections(inputs: AppStatusInputs, jumper: Jumper): AppStatusSection[] {
 
 function actions({ host, t }: AppStatusInputs): AppStatusAction[] {
   const list: AppStatusAction[] = [
-    { id: "open-workspace", label: t("openProject"), activate: host.openWorkspace },
+    {
+      id: "open-workspace",
+      label: t("openProject"),
+      activate: host.openWorkspace,
+    },
   ];
   if (host.scratchpads !== null && host.tabs !== null) {
     const { scratchpads } = host;
@@ -201,7 +216,11 @@ function actions({ host, t }: AppStatusInputs): AppStatusAction[] {
       activate: () => scratchpads.createAndOpen(),
     });
   }
-  list.push({ id: "settings", label: t("settings"), activate: host.openSettings });
+  list.push({
+    id: "settings",
+    label: t("settings"),
+    activate: host.openSettings,
+  });
   return list;
 }
 
@@ -213,7 +232,11 @@ export function deriveAppStatus(inputs: AppStatusInputs): AppStatus {
   return {
     attention: overall && attentionGlyphState(overall),
     sections: host.tabs
-      ? sections(inputs, { tabs: host.tabs, promptWidgets: host.promptWidgets })
+      ? sections(inputs, {
+          tabs: host.tabs,
+          promptWidgets: host.promptWidgets,
+          promptRounds: host.promptRounds,
+        })
       : [],
     actions: actions(inputs),
   };
@@ -247,6 +270,7 @@ export function usePublishAppStatus(host: {
           scratchpads,
           tabs,
           promptWidgets: core.promptWidgets,
+          promptRounds: core.promptRounds,
           openSettings,
           openWorkspace,
         },
