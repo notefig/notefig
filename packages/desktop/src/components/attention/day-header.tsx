@@ -92,36 +92,47 @@ export function DayHeaderView({
         <span className="min-w-0 flex-1 truncate text-[0.65625rem] text-muted-foreground/80">
           {format({ month: "short", day: "numeric" })}
         </span>
-        <Waiting count={counts.waiting} />
       </div>
-      <DayStats prompts={prompts} running={counts.running} />
+      <DayStats
+        waiting={counts.waiting}
+        prompts={prompts}
+        running={counts.running}
+      />
       <DayGlance glances={glances} now={now} labelOf={labelOf} />
     </header>
   );
 }
 
-/** What waits on the user, in the warning colour; nothing when nothing. */
-function Waiting({ count }: { count: number }) {
-  const { t } = useTranslation();
-  if (count === 0) return null;
-  return (
-    <span className="flex shrink-0 items-center gap-1 text-[0.65625rem] font-medium text-warning">
-      <span className="size-1.5 rounded-full bg-current" />
-      {t("everythingWaiting", { count })}
-    </span>
-  );
-}
-
-/** What the day has added up to. */
-function DayStats({ prompts, running }: { prompts: number; running: number }) {
+/** What the day has added up to, led by what waits on the user (in the
+ *  warning colour). */
+function DayStats({
+  waiting,
+  prompts,
+  running,
+}: {
+  waiting: number;
+  prompts: number;
+  running: number;
+}) {
   const { t } = useTranslation();
   const stats = [
     prompts > 0 && t("everythingPrompts", { count: prompts }),
     running > 0 && t("everythingRunning", { count: running }),
   ].filter(Boolean);
   return (
-    <span className="mt-0.5 truncate text-[0.65625rem] text-muted-foreground">
-      {stats.length > 0 ? stats.join(" · ") : t("everythingQuietDay")}
+    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.65625rem] text-muted-foreground">
+      {waiting > 0 && (
+        <span className="flex shrink-0 items-center gap-1 font-medium text-warning">
+          <span className="size-1.5 rounded-full bg-current" />
+          {t("everythingWaiting", { count: waiting })}
+        </span>
+      )}
+      {waiting > 0 && stats.length > 0 && <span aria-hidden="true">·</span>}
+      <span className="min-w-0 truncate">
+        {stats.length > 0
+          ? stats.join(" · ")
+          : waiting === 0 && t("everythingQuietDay")}
+      </span>
     </span>
   );
 }
