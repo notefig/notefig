@@ -2,7 +2,7 @@
  * Under the day header, the width of the header: one glance at the day
  * (utils/glances.ts) — by hour, the week, the cache, the spend, or a limit
  * close to running out. Which one is the rows' to say, not the user's: one
- * that is news (a near limit, cache hits down, spend up) when there is
+ * that is news (a near limit, cache hits down) when there is
  * one, else one drawn at random each time the view mounts.
  */
 import { useState, type ReactNode } from "react";

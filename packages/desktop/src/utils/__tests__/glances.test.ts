@@ -84,9 +84,9 @@ describe("pickGlance", () => {
     expect(pickGlance(glances(quiet, [limits(0.9)]), 0.99)?.kind).toBe("limit");
   });
 
-  it("shows spend when today is well over the week's average", () => {
+  it("doesn't take spend for news, however high", () => {
     const pricey = [...quiet.slice(0, -1), day(6, 4, 20)];
-    expect(pickGlance(glances(pricey), 0)?.kind).toBe("spend");
+    expect(pickGlance(glances(pricey), 0)?.kind).toBe("day");
   });
 
   it("shows cache hits when they dropped", () => {
