@@ -1,14 +1,13 @@
 /**
- * One thing that needs the user, drawn the same way wherever it shows — the
- * Everything view's list and the notification at the foot of the sidebar.
- * An ask (approval, sign-in, question) is a card with what it is asking and
- * how to answer; a finished or failed turn is a row that says why it is
- * here, where it happened, and what it changed.
+ * One thing that needs the user, as the notification at the foot of the
+ * sidebar shows it: an ask (approval, sign-in, question) is a card with
+ * what it is asking and how to answer; a finished or failed turn is a pill
+ * that says what it was. The Everything view shows the same items on their
+ * places (place-row.tsx).
  */
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { OpenInNewTabContextMenu } from "@notefig/ui/open-in-new-tab-item";
-import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
+import type { OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
 import { deriveTouchedFiles, PermissionChips } from "@notefig/widgets";
 import type { Core } from "@notefig/core";
@@ -116,7 +115,9 @@ function turnEntries(item: AttentionItem, store: Store) {
 }
 
 /** The first line of the last thing the session said in that turn. */
-function lastSaid(entries: ReturnType<typeof turnEntries>): string | undefined {
+export function lastSaid(
+  entries: ReturnType<typeof turnEntries>,
+): string | undefined {
   const said = entries
     .filter((entry) => entry.type === "assistant" && entry.text)
     .sort((a, b) => (a.id < b.id ? -1 : 1))
@@ -134,7 +135,11 @@ function silentReason(item: AttentionItem, t: Translate): string | undefined {
 /** What it left behind, in a line: the files it changed, then the start of
  *  what it said — a round's outcome, or the session's last words in that
  *  turn — or what went wrong. */
-function itemOutcome(item: AttentionItem, store: Store, t: Translate): string {
+export function itemOutcome(
+  item: AttentionItem,
+  store: Store,
+  t: Translate,
+): string {
   const entries = turnEntries(item, store);
   const changed =
     item.touchedFiles ??
@@ -262,7 +267,9 @@ function CardHeader({
         />
       )}
       <span className="flex shrink-0 items-center gap-1 text-[0.625rem] text-muted-foreground/70">
-        {withProject && trailing === undefined && <span aria-hidden="true">·</span>}
+        {withProject && trailing === undefined && (
+          <span aria-hidden="true">·</span>
+        )}
         {trailing ?? formatTimeAgoShort(item.since)}
       </span>
     </div>
@@ -344,69 +351,5 @@ export function AttentionPill({
         </span>
       )}
     </div>
-  );
-}
-
-/**
- * A finished or failed turn, as a row: its status as an icon, what it was,
- * how many turns it stands for, its project, and what it changed or said.
- * Opens where the result is, the way every row in the sidebar opens.
- */
-export function AttentionRow({
-  item,
-  className,
-}: {
-  item: AttentionItem;
-  className?: string;
-}) {
-  const core = useCore();
-  const { t } = useTranslation();
-  const reason = attentionReason(item);
-  const outcome = itemOutcome(item, core.agentStore, t);
-  const open = (intent: OpenIntent) => jumpToItem(core, item, intent);
-  return (
-    <OpenInNewTabContextMenu
-      label={t("openInNewTab")}
-      onOpenInNewTab={() => open("new-tab")}
-    >
-      <div
-        role="button"
-        tabIndex={0}
-        data-attention-row={reason}
-        onClick={(event: MouseEvent) => open(openIntentOf(event))}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") open("replace");
-        }}
-        className={cn(
-          "flex w-full cursor-pointer items-start gap-2.5 rounded-md px-2 py-2 text-start text-[0.6875rem] transition-colors hover:bg-accent/50",
-          className,
-        )}
-      >
-        <ItemGlyph item={item} reason={reason} />
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate">
-              {itemTitle(item, t)}
-            </span>
-            {item.turns !== undefined && (
-              <span className="shrink-0 rounded-full bg-muted px-1.5 text-[0.625rem] leading-4 text-muted-foreground">
-                {item.turns}
-              </span>
-            )}
-            <span className="shrink-0 text-[0.625rem] text-muted-foreground/70">
-              {formatTimeAgoShort(item.since)}
-            </span>
-          </span>
-          <span className="flex min-w-0 items-center gap-2 text-[0.625rem] text-muted-foreground">
-            <ProjectTag workspaceKey={item.workspaceKey} />
-            {outcome && (
-              <span className="min-w-0 truncate text-muted-foreground/60">
-                {outcome}
-              </span>
-            )}
-          </span>
-        </span>
-      </div>
-    </OpenInNewTabContextMenu>
   );
 }
