@@ -224,6 +224,7 @@ function PlaceCard({
       {...trigger}
       data-place={place.kind}
       data-place-state={place.state}
+      data-flip-key={place.key}
       className={cn(
         "flex w-full flex-col gap-0.5 rounded-lg border p-1 text-start text-[0.71875rem]",
         ARRIVE_CLASS,
