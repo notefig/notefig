@@ -1,13 +1,10 @@
 /**
- * The Everything view's attention sections: their titles, the asks as
- * cards (Needs you), the finished or failed turns as rows (New), and what
- * shows when there is neither, nor anything running (All caught up).
+ * The Everything view's pieces shared by its lists: section titles, how a
+ * row arrives, and what shows when there is nothing at all (All caught up).
  */
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@notefig/ui/utils";
-import type { AttentionItem } from "@/utils/attention";
-import { AttentionCard, AttentionRow } from "./attention-item";
 
 /**
  * How a row arrives: it fades in, settling down from just above, so what
@@ -23,15 +20,9 @@ const APPEAR_CLASS =
   "animate-in fade-in-0 duration-300 motion-reduce:animate-none";
 
 export function SectionTitle({
-  count,
-  urgent = false,
   className,
   children,
 }: {
-  /** How many rows the section holds, when that is news in itself. */
-  count?: number;
-  /** The count in the warning colour: the rows are waiting on the user. */
-  urgent?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -43,53 +34,7 @@ export function SectionTitle({
       )}
     >
       <span className="truncate">{children}</span>
-      {count !== undefined && (
-        <span
-          className={cn(
-            "shrink-0 font-normal tabular-nums",
-            urgent ? "text-warning" : "text-muted-foreground/70",
-          )}
-        >
-          {count}
-        </span>
-      )}
     </h3>
-  );
-}
-
-/** Asks the agent is blocked on, as cards answered (or opened) in place. */
-export function NeedsYouSection({ items }: { items: AttentionItem[] }) {
-  const { t } = useTranslation();
-  return (
-    <section
-      className={cn("flex shrink-0 flex-col gap-2 px-0.5 pt-5", APPEAR_CLASS)}
-    >
-      <SectionTitle count={items.length} urgent className="-mx-1 pb-0">
-        {t("attentionNeedsYou")}
-      </SectionTitle>
-      {items.map((item) => (
-        <AttentionCard
-          key={`${item.target.kind}:${item.taskId}:${item.turnId}`}
-          item={item}
-        />
-      ))}
-    </section>
-  );
-}
-
-/** Turns that finished or failed since the user last looked. */
-export function NewSection({ items }: { items: AttentionItem[] }) {
-  const { t } = useTranslation();
-  return (
-    <section className={cn("flex shrink-0 flex-col pt-5", APPEAR_CLASS)}>
-      <SectionTitle count={items.length}>{t("attentionNew")}</SectionTitle>
-      {items.map((item) => (
-        <AttentionRow
-          key={`${item.target.kind}:${item.taskId}:${item.turnId}`}
-          item={item}
-        />
-      ))}
-    </section>
   );
 }
 
@@ -127,28 +72,5 @@ export function AllCaughtUp() {
         {t("attentionAllCaughtUpHint")}
       </span>
     </div>
-  );
-}
-
-/**
- * What needs the user, by kind: the asks (Needs you), then the turns that
- * finished or failed (New) — or, when there is none and nothing is
- * running (`idle`), that the list is finished.
- */
-export function AttentionSections({
-  items,
-  idle,
-}: {
-  items: AttentionItem[];
-  idle: boolean;
-}) {
-  const asks = items.filter((item) => item.ask);
-  const news = items.filter((item) => !item.ask);
-  if (items.length === 0) return idle ? <AllCaughtUp /> : null;
-  return (
-    <>
-      {asks.length > 0 && <NeedsYouSection items={asks} />}
-      {news.length > 0 && <NewSection items={news} />}
-    </>
   );
 }

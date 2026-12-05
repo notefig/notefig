@@ -3,22 +3,29 @@
  *
  * Every widget the attention model can put in front of the user, rendered
  * by the real components from realistic made-up items, at the sidebar's
- * narrowest, default and widest sizes: the Everything view's sections
- * (Running, Needs you, New) and the notification each item becomes at the
- * foot of the sidebar. For iterating on how they look; clicks do nothing
+ * narrowest, default and widest sizes: the Everything view (the day, then
+ * the places, utils/places.ts) in the states it is usually in, and the
+ * notification each item becomes at the foot of the sidebar. For iterating on how they look; clicks do nothing
  * here, so nothing navigates away.
  */
 import { useState, type ReactNode } from "react";
 import { cn } from "@notefig/ui/utils";
-import type { AgentPermissionRequestRow, AgentTaskRow } from "@/modules/agents/react";
+import type {
+  AgentPermissionRequestRow,
+  AgentTaskMeta,
+  AgentTaskRow,
+} from "@/modules/agents/react";
+import type { PromptRound } from "@/modules/prompt-rounds";
+import type { RecentDocument } from "@/modules/recent-documents";
 import type { AttentionItem } from "@/utils/attention";
+import { derivePlaces, projectsOf, type Place } from "@/utils/places";
 import {
   AllCaughtUp,
-  NeedsYouSection,
-  NewSection,
+  SectionTitle,
 } from "@/components/attention/attention-sections";
 import { AttentionNoticeView } from "@/components/attention/attention-notice";
-import { RunningSectionView, type RunningRowData } from "@/components/attention/running-section";
+import { DayHeaderView, startOfDay } from "@/components/attention/day-header";
+import { PlaceRow } from "@/components/attention/place-row";
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -28,7 +35,7 @@ const WIDTHS = [
   { label: "Default and narrowest · 15rem", rem: 15 },
   { label: "Wider · 20rem", rem: 20 },
   { label: "Widest · 26rem", rem: 26 },
-]
+];
 
 function task(
   taskId: string,
@@ -60,7 +67,11 @@ function permission(
     "reject_once",
   ],
 ): AgentPermissionRequestRow {
-  const names = { allow_once: "Allow", allow_always: "Always allow", reject_once: "Reject" };
+  const names = {
+    allow_once: "Allow",
+    allow_always: "Always allow",
+    reject_once: "Reject",
+  };
   return {
     id: `${taskId}_perm_1`,
     taskId,
@@ -115,9 +126,14 @@ const NOTEFIG = "/Users/parsa/Documents/notefig";
 const WEB = "/Users/parsa/Code/web";
 const HANDBOOK = "/Users/parsa/Documents/staff-handbook";
 
-const rename = task("t_rename", "Rename formatTimeAgoShort to formatShortAge", NOTEFIG, {
-  status: "running",
-});
+const rename = task(
+  "t_rename",
+  "Rename formatTimeAgoShort to formatShortAge",
+  NOTEFIG,
+  {
+    status: "running",
+  },
+);
 const login = task("t_login", "Fix web app login redirect loop", WEB, {
   harnessId: "devin",
   authRequired: true,
@@ -152,7 +168,10 @@ const ASKS: { label: string; item: AttentionItem }[] = [
     item: sessionItem(rename, 3, {
       kind: "error",
       ask: "permission",
-      permission: permission(rename.taskId, "Edit packages/desktop/src/utils/format.ts"),
+      permission: permission(
+        rename.taskId,
+        "Edit packages/desktop/src/utils/format.ts",
+      ),
     }),
   },
   {
@@ -164,7 +183,8 @@ const ASKS: { label: string; item: AttentionItem }[] = [
     item: roundItem(NOTEFIG, "release/next.md", 3, {
       kind: "error",
       ask: "question",
-      question: "Which branch should the desktop release notes be written against?",
+      question:
+        "Which branch should the desktop release notes be written against?",
       prompt: "Target branch for desktop release notes",
     }),
   },
@@ -172,7 +192,11 @@ const ASKS: { label: string; item: AttentionItem }[] = [
 
 const tests = task("t_tests", "Attention utils unit test run", NOTEFIG);
 const explain = task("t_explain", "What seen.ts does and why", NOTEFIG);
-const renamed = task("t_renamed", "Rename formatTimeAgoShort to formatShortAge", NOTEFIG);
+const renamed = task(
+  "t_renamed",
+  "Rename formatTimeAgoShort to formatShortAge",
+  NOTEFIG,
+);
 const failed = task("t_failed", "Fix web app login redirect loop", WEB);
 const gone = task("t_gone", "Customer interview themes summary", HANDBOOK, {
   status: "unavailable",
@@ -192,7 +216,8 @@ const NEWS: { label: string; item: AttentionItem }[] = [
   {
     label: "Finished session · reply only",
     item: sessionItem(explain, 9, {
-      preview: "seen.ts keeps a saved record of when you last looked at each \"target\".",
+      preview:
+        'seen.ts keeps a saved record of when you last looked at each "target".',
     }),
   },
   {
@@ -221,35 +246,223 @@ const NEWS: { label: string; item: AttentionItem }[] = [
   },
   {
     label: "Untitled session",
-    item: sessionItem(untitled, 41, { preview: "Hi! What would you like to work on?" }),
+    item: sessionItem(untitled, 41, {
+      preview: "Hi! What would you like to work on?",
+    }),
   },
 ];
 
-const RUNNING: RunningRowData[] = [
+function meta(row: AgentTaskRow): AgentTaskMeta {
+  return {
+    task: row,
+    queuedCount: 0,
+    isRunning: row.status === "running",
+    needsAuth: row.authRequired === true,
+    isError: row.status === "error",
+    isUnavailable: row.status === "unavailable",
+  };
+}
+
+function recent(
+  path: string,
+  workspacePath: string,
+  minutesAgo: number,
+): RecentDocument {
+  return {
+    path: `${workspacePath}/${path}`,
+    workspacePath,
+    lastOpenedAt: NOW - minutesAgo * MIN,
+    isScratchpad: path.startsWith(".notefig/scratchpads/"),
+  };
+}
+
+function round(
+  workspacePath: string,
+  document: string,
+  prompt: string,
+  minutesAgo: number,
+  status: PromptRound["status"] = "completed",
+): PromptRound {
+  return {
+    turnId: `turn_${document}_${minutesAgo}`,
+    taskId: `task_${document}`,
+    workspacePath,
+    documentPath: `${workspacePath}/${document}`,
+    prompt,
+    status,
+    startedAt: NOW - minutesAgo * MIN,
+  };
+}
+
+/** The round a widget item is about, so the item lands on its line. */
+function roundOf(item: AttentionItem, prompt: string): PromptRound {
+  return {
+    turnId: item.turnId ?? "",
+    taskId: item.taskId,
+    workspacePath: item.workspaceKey,
+    documentPath: item.target.id,
+    prompt,
+    status: "completed",
+    startedAt: item.since - MIN,
+  };
+}
+
+const at = (minutesAgo: number, extra: Partial<AgentTaskRow> = {}) => ({
+  updatedAt: NOW - minutesAgo * MIN,
+  ...extra,
+});
+
+/** The places the everyday scenes share: two documents with prompts, a
+ *  file, a scratchpad, and sessions from today and before. */
+const DOCUMENTS = [
+  recent("notes/attention.md", NOTEFIG, 20),
+  recent("release/next.md", NOTEFIG, 40),
+  recent("packages/desktop/src/utils/attention.ts", NOTEFIG, 120),
+  recent(".notefig/scratchpads/sprightly-willow.md", HANDBOOK, 60 * 26),
+];
+const ROUNDS = [
+  round(NOTEFIG, "notes/attention.md", "What seen.ts does and why", 25),
+  round(NOTEFIG, "release/next.md", "Summarize what changed since 0.0.147", 50),
+];
+const SESSIONS = [
+  { ...renamed, ...at(12) },
+  { ...tests, ...at(60) },
+  { ...gone, ...at(60 * 30) },
+];
+
+function scene({
+  documents = DOCUMENTS,
+  rounds = ROUNDS,
+  sessions = SESSIONS,
+  running = [],
+  items = [],
+}: {
+  documents?: RecentDocument[];
+  rounds?: PromptRound[];
+  sessions?: AgentTaskRow[];
+  running?: { taskId: string; turnId: string; startedAt: number }[];
+  items?: AttentionItem[];
+}) {
+  return derivePlaces({
+    documents,
+    rounds,
+    sessions: sessions.map(meta),
+    runningTurns: running,
+    items,
+    startOfToday: startOfDay(NOW),
+    limit: 16,
+  });
+}
+
+const asking = ASKS[2].item;
+const question = ASKS[4].item;
+const questionRound = roundOf(question, "Draft the desktop release notes");
+const runningRound = round(
+  NOTEFIG,
+  "notes/attention.md",
+  "Explain how seen.ts is read",
+  1,
+  "running",
+);
+
+const SCENES: { label: string; places: ReturnType<typeof scene> }[] = [
+  { label: "Nothing running, nothing new", places: scene({}) },
   {
-    key: "r1",
-    title: "Rename formatTimeAgoShort to formatShortAge",
-    workspaceKey: NOTEFIG,
-    step: "Edit packages/desktop/src/components/attention/attention-item.tsx",
-    startedAt: NOW - 252_000,
-    onOpen: () => {},
+    label: "One prompt needs approval",
+    places: scene({
+      sessions: [{ ...rename, ...at(2) }, ...SESSIONS.slice(1)],
+      items: [asking],
+    }),
   },
   {
-    key: "r2",
-    title: "Attention utils unit test run",
-    workspaceKey: NOTEFIG,
-    step: "npx vitest run src/utils/__tests__/attention.test.ts",
-    startedAt: NOW - 38_000,
-    onOpen: () => {},
+    label: "A prompt in a document asks a question",
+    places: scene({ rounds: [...ROUNDS, questionRound], items: [question] }),
   },
   {
-    key: "r3",
-    title: "Customer interview themes summary",
-    workspaceKey: HANDBOOK,
-    startedAt: NOW - 3_900_000,
-    onOpen: () => {},
+    label: "The rare busy moment",
+    places: scene({
+      rounds: [...ROUNDS, questionRound, runningRound],
+      sessions: [
+        { ...rename, ...at(2) },
+        { ...failed, ...at(6) },
+        { ...tests, ...at(1) },
+        gone,
+      ],
+      running: [
+        {
+          taskId: runningRound.taskId,
+          turnId: runningRound.turnId,
+          startedAt: runningRound.startedAt,
+        },
+      ],
+      items: [asking, question, NEWS[4].item, NEWS[0].item],
+    }),
   },
 ];
+
+/** A day's prompts, hour by hour, up to now. */
+const HOURS = [
+  0, 0, 0, 0, 0, 0, 2, 4, 9, 14, 20, 17, 6, 8, 15, 22, 18, 11, 7, 4, 0, 0, 0, 0,
+].map((turns, hour) => (hour <= new Date(NOW).getHours() ? turns : 0));
+
+/** The Everything view as the app draws it, from derived places. */
+function Everything({
+  places,
+  bare = false,
+}: {
+  places: ReturnType<typeof scene>;
+  /** The places alone, without the day over them. */
+  bare?: boolean;
+}) {
+  const list = (shown: Place[]) => (
+    <div className="flex flex-col gap-1 pt-2">
+      {shown.map((place) => (
+        <PlaceRow key={place.key} place={place} active={false} />
+      ))}
+    </div>
+  );
+  return (
+    <>
+      {!bare && (
+        <DayHeaderView
+          now={NOW}
+          turnsByHour={HOURS}
+          counts={{
+            waiting: places.waiting,
+            running: places.running,
+            fresh: places.fresh,
+            projects: projectsOf(places.today),
+          }}
+        />
+      )}
+      {list(places.today)}
+      {places.earlier.length > 0 && (
+        <div className="flex flex-col pt-4">
+          <SectionTitle>Earlier</SectionTitle>
+          {list(places.earlier)}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** One item on its own place, for the per-item rows. */
+function itemScene(item: AttentionItem): ReturnType<typeof scene> {
+  if (item.target.kind === "document") {
+    return scene({
+      documents: [],
+      rounds: [roundOf(item, item.prompt ?? "")],
+      sessions: [],
+      items: [item],
+    });
+  }
+  return scene({
+    documents: [],
+    rounds: [],
+    sessions: item.task ? [item.task] : [],
+    items: [item],
+  });
+}
 
 /** A sidebar column of the given width: rail strip, then the panel. */
 function SidebarFrame({ rem, children }: { rem: number; children: ReactNode }) {
@@ -273,7 +486,9 @@ function NoticeFrame({ rem, children }: { rem: number; children: ReactNode }) {
     >
       <div className="flex min-h-0 flex-1">
         <div className="w-8 shrink-0 border-e border-border/60" />
-        <div className="flex min-w-0 flex-1 flex-col justify-end">{children}</div>
+        <div className="flex min-w-0 flex-1 flex-col justify-end">
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -290,11 +505,20 @@ function Row({ title, children }: { title: string; children: ReactNode }) {
 
 function Notice({ items }: { items: AttentionItem[] }) {
   const [index, setIndex] = useState(0);
-  return <AttentionNoticeView items={items} index={index} onStep={setIndex} onHide={() => {}} />;
+  return (
+    <AttentionNoticeView
+      items={items}
+      index={index}
+      onStep={setIndex}
+      onHide={() => {}}
+    />
+  );
 }
 
 export function AttentionHarness() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+  const [dark, setDark] = useState(() =>
+    document.documentElement.classList.contains("dark"),
+  );
   const toggleTheme = () => {
     document.documentElement.classList.toggle("dark");
     setDark(document.documentElement.classList.contains("dark"));
@@ -308,7 +532,11 @@ export function AttentionHarness() {
       // and the theme switch opt back in.
       onClickCapture={(event) => {
         const target = event.target as HTMLElement;
-        if (target.closest("[data-harness-live]") || target.closest("[aria-label='Next']")) return;
+        if (
+          target.closest("[data-harness-live]") ||
+          target.closest("[aria-label='Next']")
+        )
+          return;
         event.stopPropagation();
         event.preventDefault();
       }}
@@ -317,8 +545,9 @@ export function AttentionHarness() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">Attention widgets</h1>
           <p className="text-sm text-muted-foreground">
-            Every item the Everything view and the notification can show, from the real
-            components, at the sidebar's three sizes. Clicks are inert here.
+            Every item the Everything view and the notification can show, from
+            the real components, at the sidebar's three sizes. Clicks are inert
+            here.
           </p>
         </div>
         <button
@@ -332,20 +561,20 @@ export function AttentionHarness() {
       </header>
 
       <div className="flex flex-col gap-12">
-        <Row title="Everything · the full view">
-          {WIDTHS.map(({ label, rem }) => (
-            <div key={rem} className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">{label}</span>
-              <SidebarFrame rem={rem}>
-                <RunningSectionView rows={RUNNING.slice(0, 2)} now={NOW} />
-                <NeedsYouSection items={ASKS.slice(0, 3).map((ask) => ask.item)} />
-                <NewSection items={NEWS.slice(0, 4).map((entry) => entry.item)} />
-              </SidebarFrame>
-            </div>
-          ))}
-        </Row>
+        {SCENES.map(({ label, places }) => (
+          <Row key={label} title={`Everything · ${label}`}>
+            {WIDTHS.map(({ label: width, rem }) => (
+              <div key={rem} className="flex flex-col gap-2">
+                <span className="text-xs text-muted-foreground">{width}</span>
+                <SidebarFrame rem={rem}>
+                  <Everything places={places} />
+                </SidebarFrame>
+              </div>
+            ))}
+          </Row>
+        ))}
 
-        <Row title="All caught up · nothing running or waiting">
+        <Row title="All caught up · no places at all (a first launch)">
           {WIDTHS.map(({ rem }) => (
             <SidebarFrame key={rem} rem={rem}>
               <AllCaughtUp />
@@ -353,35 +582,18 @@ export function AttentionHarness() {
           ))}
         </Row>
 
-        <Row title="Running">
-          {WIDTHS.map(({ rem }) => (
-            <SidebarFrame key={rem} rem={rem}>
-              <RunningSectionView rows={RUNNING} now={NOW} />
-            </SidebarFrame>
-          ))}
-        </Row>
-
-        {ASKS.map(({ label, item }) => (
-          <Row key={label} title={`Needs you · ${label}`}>
+        {[
+          ...ASKS.map((entry) => ({
+            ...entry,
+            label: `Needs you · ${entry.label}`,
+          })),
+          ...NEWS.map((entry) => ({ ...entry, label: `New · ${entry.label}` })),
+        ].map(({ label, item }) => (
+          <Row key={label} title={label}>
             {WIDTHS.map(({ rem }) => (
               <div key={rem} className="flex flex-col gap-3">
                 <SidebarFrame rem={rem}>
-                  <NeedsYouSection items={[item]} />
-                </SidebarFrame>
-                <NoticeFrame rem={rem}>
-                  <Notice items={[item]} />
-                </NoticeFrame>
-              </div>
-            ))}
-          </Row>
-        ))}
-
-        {NEWS.map(({ label, item }) => (
-          <Row key={label} title={`New · ${label}`}>
-            {WIDTHS.map(({ rem }) => (
-              <div key={rem} className="flex flex-col gap-3">
-                <SidebarFrame rem={rem}>
-                  <NewSection items={[item]} />
+                  <Everything places={itemScene(item)} bare />
                 </SidebarFrame>
                 <NoticeFrame rem={rem}>
                   <Notice items={[item]} />
