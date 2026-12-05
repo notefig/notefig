@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { jumpToRound, jumpToTask, type Jumper } from "../jump-to-task";
 
 /** A jumper over spies, with the round's widget mounted or not. */
-function jumper(widget: { boundTurnId: string } | null = null) {
+function jumper(
+  widget: { boundTurnId: string } | null = null,
+  stored: Record<string, { blobId?: string }> = {},
+) {
   const tabs = {
     open: vi.fn(() => true),
     openAgent: vi.fn(),
@@ -12,8 +15,10 @@ function jumper(widget: { boundTurnId: string } | null = null) {
     tabs,
     promptWidgets: {
       findByTask: () =>
-        widget && ({ documentPath: "/ws/doc.md", blobId: "b1", ...widget } as never),
+        widget &&
+        ({ documentPath: "/ws/doc.md", blobId: "b1", ...widget } as never),
     },
+    promptRounds: { collection: { get: (turnId) => stored[turnId] } },
   };
   return { core, tabs };
 }
@@ -36,9 +41,24 @@ describe("jumping from a sidebar row opens like a file from the tree", () => {
   it("a prompt's document opens with the gesture's intent", () => {
     const { core, tabs } = jumper();
     jumpToRound(core, round);
-    expect(tabs.open).toHaveBeenLastCalledWith("/ws/doc.md", { intent: "replace" });
+    expect(tabs.open).toHaveBeenLastCalledWith("/ws/doc.md", {
+      intent: "replace",
+    });
     jumpToRound(core, round, { intent: "new-tab" });
-    expect(tabs.open).toHaveBeenLastCalledWith("/ws/doc.md", { intent: "new-tab" });
+    expect(tabs.open).toHaveBeenLastCalledWith("/ws/doc.md", {
+      intent: "new-tab",
+    });
+  });
+
+  it("a closed document opens at the round's widget, from its stored row", () => {
+    const { core, tabs } = jumper(null, { u1: { blobId: "b9" } });
+    jumpToRound(core, round);
+    expect(tabs.open).not.toHaveBeenCalled();
+    expect(tabs.reveal).toHaveBeenCalledWith(
+      "/ws/doc.md",
+      { blockId: "b9" },
+      { intent: "replace", moveIfOpen: true },
+    );
   });
 
   it("a mounted widget is revealed with the gesture's intent", () => {

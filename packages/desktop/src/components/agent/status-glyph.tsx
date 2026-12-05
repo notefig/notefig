@@ -18,7 +18,7 @@ export type StatusGlyphState = StatusMark;
 
 type GlyphSpec =
   | { shape: "orb"; orb: OrbState; tone: string; size?: string; pace?: number }
-  | { shape: "ring" | "dot"; tone: string; asks?: true };
+  | { shape: "ring" | "dot"; tone: string; news?: true };
 
 const GLYPHS: Record<StatusGlyphState, GlyphSpec> = {
   // The thinking orb: "connecting" while the harness spawns and shakes
@@ -40,13 +40,13 @@ const GLYPHS: Record<StatusGlyphState, GlyphSpec> = {
   idle: { shape: "ring", tone: "text-muted-foreground/70" },
   done: { shape: "ring", tone: "text-muted-foreground/70" },
   cancelled: { shape: "ring", tone: "text-muted-foreground/70" },
-  // What waits on the user sends a ring out every few seconds (`asks`):
-  // it, not what runs, is what should catch the eye.
-  error: { shape: "dot", tone: "text-warning", asks: true },
-  unavailable: { shape: "dot", tone: "text-warning", asks: true },
-  auth: { shape: "dot", tone: "text-warning", asks: true },
-  "attention-bau": { shape: "dot", tone: "text-success" },
-  "attention-error": { shape: "dot", tone: "text-warning", asks: true },
+  // News — what waits on the user, and a reply not yet read — pulses
+  // once as it appears (`news`): it, not what runs, should catch the eye.
+  error: { shape: "dot", tone: "text-warning", news: true },
+  unavailable: { shape: "dot", tone: "text-warning", news: true },
+  auth: { shape: "dot", tone: "text-warning", news: true },
+  "attention-bau": { shape: "dot", tone: "text-success", news: true },
+  "attention-error": { shape: "dot", tone: "text-warning", news: true },
 };
 
 export function StatusGlyph({
@@ -87,8 +87,8 @@ export function StatusGlyph({
         className,
       )}
     >
-      {spec.asks && (
-        <span className="absolute inset-0 animate-attention-pulse rounded-full border border-current motion-reduce:hidden" />
+      {spec.news && (
+        <span className="absolute inset-0 animate-attention-pulse rounded-full bg-current motion-reduce:hidden" />
       )}
     </span>
   );
