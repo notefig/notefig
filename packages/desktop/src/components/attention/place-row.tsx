@@ -15,7 +15,7 @@ import { OpenInNewTabContextMenu } from "@notefig/ui/open-in-new-tab-item";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
 import { PermissionChips } from "@notefig/widgets";
-import { jumpToRound } from "@/components/agent/jump-to-task";
+import { jumpToRound, jumpToTask } from "@/components/agent/jump-to-task";
 import { SessionRowMenu } from "@/components/agent/sessions-panel";
 import { SessionGlyph } from "@/components/agent/session-glyph";
 import {
@@ -96,6 +96,27 @@ function openPlace(core: Core, place: Place, intent: OpenIntent) {
   core.tabs.open(place.path, { intent });
 }
 
+/** Where a thread line opens: what needs the user on it, where it is
+ *  answered or read; else its own prompt, at its widget, or its session at
+ *  that turn. */
+function openLine(
+  core: Core,
+  place: Place,
+  line: PlaceLine,
+  intent: OpenIntent,
+) {
+  if (line.item) return jumpToItem(core, line.item, intent);
+  if (!line.turn) return openPlace(core, place, intent);
+  if (place.kind === "document") {
+    return jumpToRound(
+      core,
+      { ...line.turn, documentPath: place.path },
+      { intent },
+    );
+  }
+  jumpToTask(core, line.turn.taskId, { turnId: line.turn.turnId, intent });
+}
+
 /** The folder a file sits in, from its project's root; empty at the root. */
 function folderIn(workspacePath: string, path: string): string {
   const relative = relativeTreePath(workspacePath, path);
@@ -112,7 +133,8 @@ const GLYPH_SLOT_CLASS =
  *  state in its thread's glyphs. */
 const PLACE_CLASS = {
   card: "border-border/70 bg-muted/40 hover:border-border",
-  row: "border-transparent hover:bg-accent/50",
+  // A thread line under the pointer is what opens, so it alone lights.
+  row: "border-transparent hover:bg-accent/50 [&:has([data-open-line]:hover)]:bg-transparent",
 };
 
 export function PlaceRow({
@@ -298,7 +320,13 @@ function Thread({ place }: { place: Place }) {
   return (
     <span className="flex flex-col gap-1">
       {lines.map(({ line, text, mono }) => (
-        <ThreadLine key={line.key} line={line} text={text} mono={mono} />
+        <ThreadLine
+          key={line.key}
+          place={place}
+          line={line}
+          text={text}
+          mono={mono}
+        />
       ))}
     </span>
   );
@@ -354,18 +382,39 @@ const LOUD: ReadonlySet<PlaceLine["glyph"]> = new Set([
   "sign-in",
 ]);
 
+/** A line opens its own prompt or turn, not the place's: a click or
+ *  Enter on it stops there. */
 function ThreadLine({
+  place,
   line,
   text,
   mono,
 }: {
+  place: Place;
   line: PlaceLine;
   text: string;
   mono: boolean;
 }) {
+  const core = useCore();
+  const open = (intent: OpenIntent) => openLine(core, place, line, intent);
   return (
     <span data-place-line={line.glyph} className="flex min-w-0 flex-col gap-1">
-      <span className="flex min-w-0 items-start gap-2 text-[0.6875rem] leading-4">
+      <span
+        role="button"
+        tabIndex={0}
+        data-open-line
+        onClick={(event) => {
+          event.stopPropagation();
+          open(openIntentOf(event));
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.target !== event.currentTarget)
+            return;
+          event.stopPropagation();
+          open("replace");
+        }}
+        className="-mx-1 flex min-w-0 items-start gap-2 rounded-md px-1 py-px text-[0.6875rem] leading-4 hover:bg-foreground/[0.06]"
+      >
         <span className={GLYPH_SLOT_CLASS}>
           <StatusGlyph state={LINE_GLYPHS[line.glyph]} />
         </span>

@@ -636,7 +636,7 @@ export function AttentionHarness() {
           </Row>
         ))}
 
-        <Row title="Day header · each glance (the dots page between them)">
+        <Row title="Day header · each glance (the app shows one at random, a near limit first)">
           {GLANCES.map((glance) => (
             <SidebarFrame key={glance.kind} rem={15}>
               <DayHeaderView
@@ -646,7 +646,7 @@ export function AttentionHarness() {
                   waiting: glance.kind === "limit" ? 1 : 0,
                   running: 1,
                 }}
-                glances={[glance, ...GLANCES.filter((g) => g !== glance)]}
+                glances={[glance]}
                 labelOf={labelOf}
               />
             </SidebarFrame>
