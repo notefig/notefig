@@ -454,7 +454,7 @@ i18n
           glanceCache: "Cache hits",
           glanceCacheWeek: "{{rate}} this week",
           glanceCacheRead: "{{read}} of {{input}} input tokens",
-          glanceSpend: "Spend",
+          glanceSpend: "Spent today",
           glanceSpendAverage: "{{amount}} a day this week",
           glanceLimit: "{{name}}",
           glanceLimitReached: "{{name}} \u00b7 limit reached",

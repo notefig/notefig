@@ -635,7 +635,7 @@ export function AttentionHarness() {
           </Row>
         ))}
 
-        <Row title="Day header · each glance (the app shows news first: a near limit, cache down, spend up; else one at random)">
+        <Row title="Day header · each glance (the app shows news first: a near limit or cache down; else one at random)">
           {GLANCES.map((glance) => (
             <SidebarFrame key={glance.kind} rem={15}>
               <DayHeaderView

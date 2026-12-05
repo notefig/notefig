@@ -2,7 +2,7 @@
  * Glances — the cards under the Everything view's day header: one view of
  * the day at a time, each from the usage module's rows (modules/usage), and
  * only the ones the rows have something to say for. A limit close to
- * running out, cache hits well down or spend well up is news; the view
+ * running out or cache hits well down is news; the view
  * shows news first (`pickGlance`).
  *
  * A pure function of the rows; nothing here is stored.
@@ -24,8 +24,6 @@ const LIMIT_NEAR = 0.75;
 const CACHE_LOW = 0.5;
 /** …and so is a rate this far under the week's. */
 const CACHE_DROP = 0.15;
-/** Today's spend this many times the week's daily average is news. */
-const SPEND_RISE = 1.5;
 
 export type Glance =
   | {
@@ -147,7 +145,7 @@ export function deriveGlances({
   ].filter((glance): glance is Glance => glance !== null);
 }
 
-/** Is the glance news: a near limit, cache hits down, spend up? */
+/** Is the glance news: a near limit, or cache hits down? */
 function isNews(glance: Glance): boolean {
   switch (glance.kind) {
     case "limit":
@@ -156,11 +154,6 @@ function isNews(glance: Glance): boolean {
       return (
         glance.rate < CACHE_LOW ||
         (glance.weekRate !== null && glance.rate < glance.weekRate - CACHE_DROP)
-      );
-    case "spend":
-      return (
-        glance.average !== null &&
-        glance.today.amount > glance.average.amount * SPEND_RISE
       );
     default:
       return false;

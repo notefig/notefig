@@ -54,7 +54,12 @@ export function DayHeader({ counts }: { counts: DayCounts }) {
       now={now}
       prompts={Math.round(turnsByHour.reduce((sum, turns) => sum + turns, 0))}
       counts={counts}
-      glances={deriveGlances({ limits, turnsByHour, week: week.points, now })}
+      // Picked once the week is read, so the pick isn't made on a day alone.
+      glances={
+        week.loading
+          ? []
+          : deriveGlances({ limits, turnsByHour, week: week.points, now })
+      }
       labelOf={useHarnessLabels()}
     />
   );
