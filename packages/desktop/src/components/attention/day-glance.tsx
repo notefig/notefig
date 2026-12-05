@@ -2,8 +2,12 @@
  * Under the day header, the width of the header: one glance at the day
  * (utils/glances.ts) — by hour, the week, the cache, the spend, or a limit
  * close to running out. Which one is the rows' to say, not the user's: one
- * that is news (a near limit, cache hits down) when there is
- * one, else one drawn at random each time the view mounts.
+ * that is news (a near limit, cache hits down) when there is one, else one
+ * drawn at random each time the view mounts.
+ *
+ * Every glance is the same shape — a title with its figure, then a body
+ * of one height — so the skeleton shown while the usage rows load takes
+ * exactly the room the glance will.
  */
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +19,7 @@ import {
   utilizationColor,
 } from "@/components/agent/usage-settings";
 import { pickGlance, type Glance, type GlanceKind } from "@/utils/glances";
-import { formatCost, formatTokens } from "@/utils/usage-format";
+import { formatCost } from "@/utils/usage-format";
 
 const GLANCE_KEYS: Record<GlanceKind, string> = {
   limit: "glanceLimit",
@@ -25,29 +29,56 @@ const GLANCE_KEYS: Record<GlanceKind, string> = {
   spend: "glanceSpend",
 };
 
+/** The body's height, whatever the glance: bars and their axis. */
+const BODY_CLASS = "flex h-[2.375rem] flex-col justify-end gap-1";
+const FRAME_CLASS = "mt-3 flex flex-col gap-1.5";
+const TITLE_CLASS = "flex h-[0.9375rem] min-w-0 items-center gap-2";
+
 export function DayGlance({
   glances,
   now,
   labelOf,
 }: {
-  glances: Glance[];
+  /** Null while the usage rows load. */
+  glances: Glance[] | null;
   now: number;
   /** A harness's name. */
   labelOf: (harnessId: string) => string;
 }) {
-  // Drawn once per mount; the glances it lands on can grow as the usage
-  // rows load.
+  // Drawn once per mount.
   const [draw] = useState(Math.random);
+  if (glances === null) return <GlanceSkeleton />;
   const glance = pickGlance(glances, draw);
   if (!glance) return null;
   return (
-    <div data-glance={glance.kind} className="mt-3 flex flex-col gap-1.5">
+    <div data-glance={glance.kind} className={FRAME_CLASS}>
       <GlanceTitle glance={glance} labelOf={labelOf} />
-      <GlanceBody glance={glance} now={now} />
+      <div className={BODY_CLASS}>
+        <GlanceBody glance={glance} now={now} />
+      </div>
     </div>
   );
 }
 
+function GlanceSkeleton() {
+  return (
+    <div aria-hidden="true" data-glance-loading className={FRAME_CLASS}>
+      <span className={TITLE_CLASS}>
+        <span className="h-2 w-16 animate-pulse rounded-sm bg-foreground/[0.07]" />
+      </span>
+      <span
+        className={cn(
+          BODY_CLASS,
+          "animate-pulse rounded-md bg-foreground/[0.05]",
+        )}
+      />
+    </div>
+  );
+}
+
+const percent = (rate: number) => `${Math.round(rate * 100)}%`;
+
+/** What the glance is, and its figure on the right. */
 function GlanceTitle({
   glance,
   labelOf,
@@ -65,11 +96,49 @@ function GlanceTitle({
   return (
     <span
       className={cn(
-        "min-w-0 flex-1 truncate text-[0.625rem] font-medium",
+        TITLE_CLASS,
+        "text-[0.625rem]",
         limit ? "text-warning" : "text-muted-foreground",
       )}
     >
-      {title}
+      <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+      <GlanceFigure glance={glance} />
+    </span>
+  );
+}
+
+function GlanceFigure({ glance }: { glance: Glance }) {
+  const { t } = useTranslation();
+  switch (glance.kind) {
+    case "limit":
+      return glance.window ? (
+        <Figure>{percent(glance.window.utilization)}</Figure>
+      ) : null;
+    case "cache":
+      return (
+        <Figure
+          note={
+            glance.weekRate !== null &&
+            t("glanceCacheWeek", { rate: percent(glance.weekRate) })
+          }
+        >
+          {percent(glance.rate)}
+        </Figure>
+      );
+    case "spend":
+      return <Figure>{formatCost(glance.today)}</Figure>;
+    default:
+      return null;
+  }
+}
+
+function Figure({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  return (
+    <span className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
+      {note && <span className="text-muted-foreground/70">{note}</span>}
+      <span className="text-[0.75rem] font-semibold text-foreground">
+        {children}
+      </span>
     </span>
   );
 }
@@ -81,30 +150,40 @@ function GlanceBody({ glance, now }: { glance: Glance; now: number }) {
     case "day":
       return <HourBars now={now} turnsByHour={glance.turnsByHour} />;
     case "week":
-      return <WeekBars days={glance.days} />;
+      return (
+        <DayBars
+          days={glance.days.map(({ start, turns }) => ({
+            start,
+            value: turns,
+          }))}
+          format={(turns, t) => t("everythingPrompts", { count: turns })}
+        />
+      );
     case "cache":
-      return <CacheBody glance={glance} />;
+      return (
+        <DayBars
+          days={glance.days.map(({ start, rate }) => ({
+            start,
+            value: rate ?? 0,
+          }))}
+          peak={1}
+          format={percent}
+        />
+      );
     case "spend":
-      return <SpendBody glance={glance} />;
+      return (
+        <DayBars
+          days={glance.days.map(({ start, amount }) => ({
+            start,
+            value: amount,
+          }))}
+          format={(amount) => formatCost({ ...glance.today, amount })}
+        />
+      );
   }
 }
 
-/** A large figure and what it is out of. */
-function Figure({ value, note }: { value: string; note?: ReactNode }) {
-  return (
-    <span className="flex min-w-0 items-baseline gap-2">
-      <span className="text-[1.125rem] font-semibold leading-none tabular-nums">
-        {value}
-      </span>
-      {note && (
-        <span className="min-w-0 truncate text-[0.625rem] text-muted-foreground">
-          {note}
-        </span>
-      )}
-    </span>
-  );
-}
-
+/** The fullest window's meter, its length and when it resets. */
 function LimitBody({
   glance,
   now,
@@ -137,7 +216,6 @@ function LimitBody({
     .join(" · ");
   return (
     <>
-      <Figure value={`${Math.round(window.utilization * 100)}%`} />
       <Meter
         fraction={window.utilization}
         color={utilizationColor(window.utilization)}
@@ -149,66 +227,30 @@ function LimitBody({
   );
 }
 
-function CacheBody({ glance }: { glance: Extract<Glance, { kind: "cache" }> }) {
-  const { t } = useTranslation();
-  const percent = (rate: number) => `${Math.round(rate * 100)}%`;
-  return (
-    <>
-      <Figure
-        value={percent(glance.rate)}
-        note={
-          glance.weekRate !== null &&
-          t("glanceCacheWeek", { rate: percent(glance.weekRate) })
-        }
-      />
-      <Meter fraction={glance.rate} color="var(--success)" />
-      <span className="text-[0.625rem] text-muted-foreground">
-        {t("glanceCacheRead", {
-          read: formatTokens(glance.read),
-          input: formatTokens(glance.input),
-        })}
-      </span>
-    </>
-  );
+/** A bar's share of the row's height; an empty one keeps a sliver, a
+ *  small one a little more. */
+function barHeight(value: number, peak: number): string {
+  return value > 0 ? `max(3px, ${(value / peak) * 100}%)` : "2px";
 }
 
-function SpendBody({ glance }: { glance: Extract<Glance, { kind: "spend" }> }) {
-  const { t } = useTranslation();
-  return (
-    <Figure
-      value={formatCost(glance.today)}
-      note={
-        glance.average &&
-        t("glanceSpendAverage", { amount: formatCost(glance.average) })
-      }
-    />
-  );
-}
-
-/** The bars' tallest, in px; an empty one keeps a sliver. */
-const BAR_PX = 22;
-const EMPTY_PX = 2;
-
-function barHeight(value: number, peak: number): number {
-  return value > 0 ? Math.max(EMPTY_PX + 1, (value / peak) * BAR_PX) : EMPTY_PX;
-}
-
-/** Bars scaled to the tallest; the current one dark, later ones faint. */
+/** Bars scaled to `peak` (else the tallest); the current one dark, later
+ *  ones faint. */
 function Bars({
   values,
   current,
+  peak,
   titleOf,
 }: {
   values: number[];
   current: number;
+  peak?: number;
   titleOf: (index: number) => string;
 }) {
-  const peak = Math.max(1, ...values);
+  const top = peak ?? Math.max(1e-9, ...values);
   return (
     <div
       aria-hidden="true"
-      className="flex items-end gap-[2px]"
-      style={{ height: BAR_PX }}
+      className="flex h-[1.375rem] shrink-0 items-end gap-[2px]"
     >
       {values.map((value, index) => (
         <span
@@ -222,7 +264,7 @@ function Bars({
                 ? "bg-border/50"
                 : "bg-border",
           )}
-          style={{ height: barHeight(value, peak) }}
+          style={{ height: barHeight(value, top) }}
         />
       ))}
     </div>
@@ -236,7 +278,7 @@ function Axis({
   labels: { at: number; of: number; text: string }[];
 }) {
   return (
-    <div className="relative -mt-1 h-3 text-[0.59375rem] text-muted-foreground/60">
+    <div className="relative h-3 shrink-0 text-[0.59375rem] leading-3 text-muted-foreground/60">
       {labels.map(({ at, of, text }) => (
         <span
           key={at}
@@ -283,18 +325,29 @@ function HourBars({
   );
 }
 
-/** The last seven days, today last. */
-function WeekBars({ days }: { days: { start: number; turns: number }[] }) {
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/** The last seven days, today last, one value each. */
+function DayBars({
+  days,
+  peak,
+  format,
+}: {
+  days: { start: number; value: number }[];
+  peak?: number;
+  format: (value: number, t: Translate) => string;
+}) {
   const { t, i18n } = useTranslation();
   const weekday = (start: number, style: "narrow" | "long") =>
     new Intl.DateTimeFormat(i18n.language, { weekday: style }).format(start);
   return (
     <>
       <Bars
-        values={days.map((day) => day.turns)}
+        values={days.map((day) => day.value)}
         current={days.length - 1}
+        peak={peak}
         titleOf={(index) =>
-          `${weekday(days[index]!.start, "long")} · ${t("everythingPrompts", { count: days[index]!.turns })}`
+          `${weekday(days[index]!.start, "long")} · ${format(days[index]!.value, t)}`
         }
       />
       <Axis

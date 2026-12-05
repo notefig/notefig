@@ -38,12 +38,17 @@ export type Glance =
   | {
       kind: "cache";
       rate: number;
-      read: number;
-      input: number;
       /** The week's rate, today's included. */
       weekRate: number | null;
+      /** Each day's rate, today last; null on a day with no input. */
+      days: { start: number; rate: number | null }[];
     }
-  | { kind: "spend"; today: Cost; average: Cost | null };
+  | {
+      kind: "spend";
+      today: Cost;
+      /** Each day's spend in today's currency, today last. */
+      days: { start: number; amount: number }[];
+    };
 
 export type GlanceKind = Glance["kind"];
 
@@ -90,30 +95,27 @@ function cacheGlance(week: UsagePoint[]): Glance | null {
   return {
     kind: "cache",
     rate,
-    read: today.cacheRead,
-    input: today.input + today.cacheRead + today.cacheWrite,
     weekRate: cacheHitRate(all),
+    days: week.map((point) => ({
+      start: point.start,
+      rate: cacheHitRate(point.total.tokens),
+    })),
   };
 }
 
-/** Today's spend in money, beside the week's other days on average. */
+/** Today's spend in money, and the week's day by day. */
 function spendGlance(week: UsagePoint[]): Glance | null {
   const today = week.at(-1)?.total.cost;
   if (!today || costType(today) !== "currency" || today.amount <= 0)
     return null;
-  const before = week
-    .slice(0, -1)
-    .map((point) => point.total.cost)
-    .filter((cost): cost is Cost => cost?.currency === today.currency);
-  const average =
-    before.length > 0
-      ? {
-          ...today,
-          amount:
-            before.reduce((sum, cost) => sum + cost.amount, 0) / before.length,
-        }
-      : null;
-  return { kind: "spend", today, average };
+  const days = week.map((point) => ({
+    start: point.start,
+    amount:
+      point.total.cost?.currency === today.currency
+        ? point.total.cost.amount
+        : 0,
+  }));
+  return { kind: "spend", today, days };
 }
 
 export function deriveGlances({

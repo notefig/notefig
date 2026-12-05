@@ -58,9 +58,11 @@ describe("deriveGlances", () => {
       now: NOW,
     });
     expect(kinds(glances)).toEqual(["limit", "day", "week", "cache", "spend"]);
-    expect(glances[3]).toMatchObject({ kind: "cache", rate: 0.8, read: 320 });
-    // The days before today that spent anything, on average.
-    expect(glances[4]).toMatchObject({ average: { amount: 10 / 3 } });
+    expect(glances[3]).toMatchObject({ kind: "cache", rate: 0.8 });
+    expect(glances[4]).toMatchObject({ today: { amount: 4 } });
+    expect(
+      glances[4]!.kind === "spend" && glances[4]!.days.map((d) => d.amount),
+    ).toEqual([3, 0, 5, 0, 0, 2, 4]);
   });
 
   it("leaves out a limit that is far off, or one whose window has reset", () => {
