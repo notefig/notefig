@@ -135,11 +135,13 @@ function silentReason(item: AttentionItem, t: Translate): string {
 
 /** What it left behind, in a line: the files it changed, then the start of
  *  what it said — a round's outcome, or the session's last words in that
- *  turn — or what went wrong. */
+ *  turn — or, unless `silent` is false, what came of it when it said
+ *  nothing. */
 export function itemOutcome(
   item: AttentionItem,
   store: Store,
   t: Translate,
+  silent = true,
 ): string {
   const entries = turnEntries(item, store);
   const changed =
@@ -147,7 +149,10 @@ export function itemOutcome(
     (item.task
       ? deriveTouchedFiles(entries, item.task.workspacePath).length
       : 0);
-  const said = item.preview ?? lastSaid(entries) ?? silentReason(item, t);
+  const said =
+    item.preview ??
+    lastSaid(entries) ??
+    (silent ? silentReason(item, t) : undefined);
   return [
     changed > 0 ? t("attentionFilesChanged", { count: changed }) : undefined,
     said,
@@ -199,6 +204,10 @@ export function AttentionCard({
 }) {
   const core = useCore();
   const open = () => jumpToItem(core, item);
+  // What the agent said last before asking: what the approval is for.
+  const said = item.permission
+    ? lastSaid(turnEntries(item, core.agentStore))
+    : undefined;
   // The project has a line of its own beside a file name; alone, it sits by
   // the time (or the notification's pager) in the header.
   const fileName =
@@ -225,6 +234,15 @@ export function AttentionCard({
           <span className="min-w-0 truncate text-muted-foreground/70">
             · {fileName}
           </span>
+        </span>
+      )}
+      {said && (
+        <span
+          title={said}
+          data-attention-said
+          className="truncate text-muted-foreground"
+        >
+          {said}
         </span>
       )}
       {item.permission && (
@@ -310,9 +328,9 @@ function Approval({
 }
 
 /**
- * A finished or failed turn in one line — the notification's pill: its
- * mark and status dot, what it was, what it changed. Opens where the
- * result is.
+ * A finished or failed turn — the notification's pill: its mark and status
+ * dot and what it was, then how it ended, what it changed and the start of
+ * what it said. Opens where the result is.
  */
 export function AttentionPill({
   item,
@@ -326,13 +344,18 @@ export function AttentionPill({
   const core = useCore();
   const { t } = useTranslation();
   const reason = attentionReason(item);
-  const outcome = itemOutcome(item, core.agentStore, t);
+  const outcome = [
+    t(REASON_KEYS[reason]),
+    itemOutcome(item, core.agentStore, t, false),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div
       role="button"
       tabIndex={0}
       data-attention-pill={reason}
-      title={outcome || undefined}
+      title={outcome}
       onClick={() => jumpToItem(core, item)}
       onKeyDown={(event) => {
         // Enter on the × inside is its own, not the pill's.
@@ -340,12 +363,17 @@ export function AttentionPill({
           jumpToItem(core, item);
       }}
       className={cn(
-        "flex h-[30px] min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border/70 bg-muted/40 pe-1.5 ps-2.5 text-[0.625rem] hover:bg-accent/60",
+        "flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-border/70 bg-muted/40 py-1.5 pe-1.5 ps-2.5 text-[0.625rem] hover:bg-accent/60",
         className,
       )}
     >
       <ItemGlyph item={item} reason={reason} />
-      <span className="min-w-0 flex-1 truncate">{itemTitle(item, t)}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate">{itemTitle(item, t)}</span>
+        <span data-attention-outcome className="truncate text-muted-foreground">
+          {outcome}
+        </span>
+      </span>
       {trailing ?? (
         <span className="shrink-0 text-muted-foreground/70">
           {formatTimeAgoShort(item.since)}

@@ -38,12 +38,16 @@ test.describe("notifications", () => {
     await askFromBehind(page, "notify-answer");
     const card = toasts(page).locator("[data-attention-card]");
     await expect(card).toContainText("npm test", { timeout: 15_000 });
+    // What the agent said before asking says what it's for.
+    await expect(card.locator("[data-attention-said]")).toHaveText("Let me take a look.");
     await card.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(card).toHaveCount(0);
     // The turn runs on and finishes: news of its own, for ten seconds (a
     // hovered toast holds).
     const finished = toasts(page).locator('[data-attention-pill="finished"]');
-    await expect(finished).toBeVisible();
+    await expect(finished.locator("[data-attention-outcome]")).toHaveText(
+      "Finished · Done: npm test.",
+    );
     await page.mouse.move(0, 0);
     await expect(finished).toHaveCount(0, { timeout: 15_000 });
 
