@@ -98,7 +98,8 @@ function accumulate(into: Accumulator, usage: Usage, turns: number): void {
   const cost = usage.cost;
   if (!cost) return;
   if (!into.cost) into.cost = { ...cost };
-  else if (into.cost.currency === cost.currency) into.cost.amount += cost.amount;
+  else if (into.cost.currency === cost.currency)
+    into.cost.amount += cost.amount;
   else {
     // Same rule as `addUsage`: one harness reports in one currency.
     console.warn(
@@ -129,7 +130,8 @@ function addBucket(
   if (groupBy === "harness") {
     accumulate(groupOf(bucket.harnessId), bucket.total, bucket.turns);
   } else {
-    for (const row of bucket.byModel) accumulate(groupOf(row.model), row.usage, 0);
+    for (const row of bucket.byModel)
+      accumulate(groupOf(row.model), row.usage, 0);
   }
 }
 
@@ -183,9 +185,14 @@ export function periodStart(at: number, grain: UsageGrain): number {
   }
   if (grain === "week") {
     const sinceMonday = (d.getDay() + 6) % 7;
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - sinceMonday).getTime();
+    return new Date(
+      d.getFullYear(),
+      d.getMonth(),
+      d.getDate() - sinceMonday,
+    ).getTime();
   }
-  const month = grain === "month" ? d.getMonth() : d.getMonth() - (d.getMonth() % 3);
+  const month =
+    grain === "month" ? d.getMonth() : d.getMonth() - (d.getMonth() % 3);
   return new Date(d.getFullYear(), month, 1).getTime();
 }
 
@@ -194,16 +201,28 @@ function nextPeriod(start: number, grain: UsageGrain): number {
   const d = new Date(start);
   if (grain === "day" || grain === "week") {
     const days = grain === "day" ? 1 : 7;
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+    return new Date(
+      d.getFullYear(),
+      d.getMonth(),
+      d.getDate() + days,
+    ).getTime();
   }
-  return new Date(d.getFullYear(), d.getMonth() + (grain === "month" ? 1 : 3), 1).getTime();
+  return new Date(
+    d.getFullYear(),
+    d.getMonth() + (grain === "month" ? 1 : 3),
+    1,
+  ).getTime();
 }
 
 /** Which buckets a view reads: those in [from, to), and of one harness
  *  when `harnessId` is given. */
 export type UsageScope = { from: number; to: number; harnessId?: string };
 
-function inScope(bucket: UsageBucket, firstHour: number, scope: UsageScope): boolean {
+function inScope(
+  bucket: UsageBucket,
+  firstHour: number,
+  scope: UsageScope,
+): boolean {
   return (
     bucket.hour >= firstHour &&
     bucket.hour < scope.to &&
@@ -220,7 +239,11 @@ export function usageSeries(
   const starts: number[] = [];
   const slices: SliceAccumulator[] = [];
   const slotOf = new Map<number, SliceAccumulator>();
-  for (let start = periodStart(from, grain); start < to; start = nextPeriod(start, grain)) {
+  for (
+    let start = periodStart(from, grain);
+    start < to;
+    start = nextPeriod(start, grain)
+  ) {
     const slice = emptySlice();
     starts.push(start);
     slices.push(slice);
@@ -239,13 +262,17 @@ export function usageSeries(
     }
     // In a half-hour zone the range's first UTC hour starts before its
     // first local period; it overlaps that period, so it counts there.
-    const slice = slotOf.get(start) ?? (start < starts[0] ? slices[0] : undefined);
+    const slice =
+      slotOf.get(start) ?? (start < starts[0] ? slices[0] : undefined);
     if (slice) addBucket(slice, bucket, groupBy);
   }
 
   const keys = rankKeys(slices);
   return {
-    points: slices.map((slice, index) => ({ start: starts[index], ...toSlice(slice, keys) })),
+    points: slices.map((slice, index) => ({
+      start: starts[index],
+      ...toSlice(slice, keys),
+    })),
     keys,
   };
 }
@@ -271,10 +298,14 @@ export function usagePattern(
     addBucket(slices[hour], bucket, groupBy);
   }
 
-  const days = Math.max(1, (to - from) / DAY_MS);
+  // Whole days: a local day across a clock change is 23 or 25 hours.
+  const days = Math.max(1, Math.round((to - from) / DAY_MS));
   const keys = rankKeys(slices);
   return {
-    hours: slices.map((slice, hour) => ({ hour, ...toSlice(slice, keys, days) })),
+    hours: slices.map((slice, hour) => ({
+      hour,
+      ...toSlice(slice, keys, days),
+    })),
     keys,
   };
 }

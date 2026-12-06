@@ -134,6 +134,7 @@ export {
 export { SessionMarkIcon } from "./prompt/session-mark";
 export {
   deriveRoundOutcome,
+  deriveTouchedFiles,
   isMutatingToolCall,
   type RoundOutcome,
 } from "./prompt/state";

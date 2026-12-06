@@ -1,40 +1,26 @@
 /**
- * Attention — what the app should point the user at, derived.
- *
- * Nothing announces "needs attention". Every participating entity keeps
- * the durable fact it already owns — a task row's `lastSettled`, a prompt
- * round's `settledAt`, a pending permission, the auth flag — and this
- * module joins those against `seen` (when the user last looked at where
- * the thing lives). A new participant adds a row field and a case here;
- * it never registers, emits, or stores a mark of its own.
+ * Attention — the notifications about agent work (modules/notifications:
+ * a session's `agent:permission` and `agent:session`, a widget's
+ * `prompt-round`), read as what Everything, the status menu and the
+ * session rows point the user at. The kinds decide what needs the user and
+ * when it stops; this only joins each with the rows it names and sorts.
  *
  * Two kinds, in two colours:
  *  - **bau** — a turn finished; the blue dot. Clears when looked at.
- *  - **error** — the amber the prompt widget uses for issues. A failed
- *    turn, a harness that never came up, a session that has gone: each
- *    clears when looked at, and a later failure marks it again. Only a
- *    session that is *asking* (permission, sign-in) clears when answered.
- *    A widget round that ended on a question asks too, from its document,
- *    and clears as a round does — looked at, which answering it is.
- *
- * A widget round lands on its document, never on its session: the widget
- * is where the user is pointed, so the session stays quiet.
+ *  - **error** — the amber the prompt widget uses for issues: a failure, or
+ *    an ask (a permission, a sign-in, a question back).
  */
-import type {
-  AgentPermissionRequestRow,
-  AgentTaskRow,
-  AgentTurn,
-} from "@/modules/agents/react";
-import type { PromptRoundRow } from "@/modules/prompt-rounds";
-import { lastSeenAt, type SeenTarget } from "@/modules/seen";
-import { workspaceKey } from "@/utils/path";
-import { awaitsReply } from "@notefig/shared/agent";
+import type { AgentPermissionRequestRow, AgentTaskRow } from "@notefig/shared/agent";
+import type { NotificationRow } from "@/modules/notifications";
+import type { SeenTarget } from "@/modules/seen";
 
 export type AttentionKind = "bau" | "error";
 /** A question the agent is blocked on; answered where the item jumps to. */
 export type AttentionAsk = "permission" | "auth" | "question";
 
 export interface AttentionItem {
+  /** The notification's id. */
+  id: string;
   target: SeenTarget;
   kind: AttentionKind;
   taskId: string;
@@ -42,30 +28,46 @@ export interface AttentionItem {
   since: number;
   workspaceKey: string;
   ask?: AttentionAsk;
-  /** The head of the task's pending permission queue (ask "permission"). */
+  /** The pending request it asks about (ask "permission"). */
   permission?: AgentPermissionRequestRow;
   /** The task row, for what an ask says about itself. */
   task?: AgentTaskRow;
   /** The question a widget round asks (ask "question"). */
   question?: string;
+  /** How many documents a widget round changed. */
+  touchedFiles?: number;
+  /** A widget round's prompt, first line. */
+  prompt?: string;
+  /** Its document (target "document") is a scratchpad. */
+  isScratchpad?: true;
+  /** What a widget round came back with, first line: its error, its answer
+   *  or its summary. Absent on a question (the question is the label). */
+  preview?: string;
+  /** A session's turns that settled since it was last looked at, when
+   *  there is more than one: the row stands for all of them. */
+  turns?: number;
+}
+
+/** Why an item needs the user, in a word — what its row says first. */
+export type AttentionReason =
+  "approval" | "sign-in" | "question" | "failed" | "unavailable" | "finished";
+
+export function attentionReason(item: AttentionItem): AttentionReason {
+  if (item.ask === "permission") return "approval";
+  if (item.ask === "auth") return "sign-in";
+  if (item.ask === "question") return "question";
+  if (item.task?.status === "unavailable") return "unavailable";
+  return item.kind === "error" ? "failed" : "finished";
 }
 
 export interface Attention {
+  /** Asks first (the agent is blocked on them), then newest first. */
   items: AttentionItem[];
-  /** The questions, for the one card that lists them. */
-  asks: AttentionItem[];
   byTask: ReadonlyMap<string, AttentionKind>;
   byRound: ReadonlyMap<string, AttentionKind>;
-  /** The most pressing kind over everything — the sidebar's one dot. A
-   *  list that shows only some rows marks its title from those rows
-   *  (`mostPressing` over what it renders), never from here. */
+  /** The most pressing kind over everything — the one dot, on the rail's
+   *  Everything button (where the list is). */
   overall: AttentionKind | null;
-  /** Per workspaceKey: items of kind "error" — the rail's badge. */
-  byWorkspace: ReadonlyMap<string, number>;
-}
-
-function isWorking(task: AgentTaskRow): boolean {
-  return task.status === "running" || task.status === "starting";
 }
 
 /** error outranks bau. */
@@ -77,175 +79,68 @@ export function mostPressing(
   return a ?? b;
 }
 
-/** Pending permission requests per task, oldest first (ids sort chronological). */
-function headPermissionByTask(
-  pending: AgentPermissionRequestRow[],
-): Map<string, AgentPermissionRequestRow> {
-  const heads = new Map<string, AgentPermissionRequestRow>();
-  const sorted = pending
-    .filter((request) => request.status === "pending")
-    .sort((a, b) => (a.id < b.id ? -1 : 1));
-  for (const request of sorted) {
-    if (!heads.has(request.taskId)) heads.set(request.taskId, request);
-  }
-  return heads;
-}
-
-/** What a task is blocked on, if anything: answered where the item jumps to. */
-function askOf(
-  task: AgentTaskRow,
-  permission: AgentPermissionRequestRow | undefined,
-): Pick<AttentionItem, "ask" | "permission"> | null {
-  if (permission) return { ask: "permission", permission };
-  if (task.authRequired) return { ask: "auth" };
-  return null;
-}
-
-/**
- * An error or absence no turn produced — a harness that never came up, a
- * load failure, a process that died while idle. A turn's own failure is
- * the settle instead: its status is "error" too.
- */
-function isErrorNoTurnProduced(task: AgentTaskRow): boolean {
-  return (
-    task.status === "unavailable" ||
-    (task.status === "error" && task.lastSettled?.status !== "error")
-  );
-}
-
-/** The last settle, when it is news for this session. */
-function settledTurnAttention(
-  task: AgentTaskRow,
-  settled: NonNullable<AgentTaskRow["lastSettled"]>,
-  isWidgetRound: (turnId: string) => boolean,
-  lastLooked: number,
-): Pick<AttentionItem, "kind" | "turnId" | "since"> | null {
-  // A widget round's result is in its document; the session stays quiet.
-  if (isWidgetRound(settled.turnId)) return null;
-  if (settled.at <= lastLooked) return null;
-  // A finished turn on a session that has since started another is not
-  // news: the session has moved on, and the new turn re-marks it when it
-  // settles. (A failure still stands — it is what the new turn follows.)
-  if (settled.status === "completed" && isWorking(task)) return null;
-  return {
-    kind: settled.status === "error" ? "error" : "bau",
-    turnId: settled.turnId,
-    since: settled.at,
-  };
-}
-
-function taskAttention(
-  task: AgentTaskRow,
-  permission: AgentPermissionRequestRow | undefined,
-  runningTurnId: string | null,
-  isWidgetRound: (turnId: string) => boolean,
-  seen: ReadonlyMap<string, number>,
+/** A notification about agent work as an item; null for another kind's, or
+ *  a request that has just been answered. */
+function itemOf(
+  row: NotificationRow,
+  tasks: ReadonlyMap<string, AgentTaskRow>,
+  permissions: ReadonlyMap<string, AgentPermissionRequestRow>,
 ): AttentionItem | null {
-  const target: SeenTarget = { kind: "task", id: task.taskId };
   const base = {
-    target,
-    taskId: task.taskId,
-    // The turn in flight when the item was raised — what a jump prefers
-    // when the task has several widgets bound to it.
-    turnId: runningTurnId,
-    since: task.updatedAt,
-    workspaceKey: workspaceKey(task.workspacePath),
-    task,
+    id: row.id,
+    kind: row.urgency === "news" ? ("bau" as const) : ("error" as const),
+    since: row.at,
   };
-  // A restored session is live-but-unspawned: nothing new has happened to
-  // it since it was last closed, so its old turns must not claim attention
-  // again before the user revives it and it actually starts running.
-  if (task.status === "restored") return null;
-  // Asks clear when answered, not when looked at: the run is blocked on it.
-  const ask = askOf(task, permission);
-  if (ask) return { ...base, kind: "error", ...ask };
-
-  const lastLooked = lastSeenAt(seen, target);
-  // Its moment is the row's last transition (`updatedAt`, bumped on the way
-  // into the status), and the comparison is the same as a turn's: newer
-  // than the last look it is marked; looked at, it clears; failing again
-  // re-marks it.
-  if (isErrorNoTurnProduced(task)) {
-    return task.updatedAt > lastLooked ? { ...base, kind: "error" } : null;
+  switch (row.kind) {
+    case "agent:permission": {
+      const { requestId, documentPath, ...detail } = row.detail;
+      const permission = permissions.get(requestId);
+      if (!permission) return null;
+      const task = tasks.get(detail.taskId);
+      // Asked in a widget's round: about its document, where it's answered.
+      const target = documentPath
+        ? { kind: "document" as const, id: documentPath }
+        : { kind: "task" as const, id: detail.taskId };
+      return { ...base, ...detail, target, ask: "permission", permission, task };
+    }
+    case "agent:session": {
+      const { signIn, ...detail } = row.detail;
+      const target = { kind: "task" as const, id: detail.taskId };
+      const ask = signIn ? { ask: "auth" as const } : {};
+      return { ...base, ...detail, ...ask, target, task: tasks.get(detail.taskId) };
+    }
+    case "prompt-round": {
+      const { documentPath, ...detail } = row.detail;
+      const target = { kind: "document" as const, id: documentPath };
+      const ask = detail.question ? { ask: "question" as const } : {};
+      return { ...base, ...detail, ...ask, target };
+    }
   }
-  if (!task.lastSettled) return null;
-  const settled = settledTurnAttention(task, task.lastSettled, isWidgetRound, lastLooked);
-  return settled ? { ...base, ...settled } : null;
 }
 
-function roundAttention(
-  round: PromptRoundRow,
-  seen: ReadonlyMap<string, number>,
-): AttentionItem | null {
-  if (round.status !== "completed" && round.status !== "error") return null;
-  if (round.settledAt === undefined) return null;
-  const target: SeenTarget = { kind: "document", id: round.documentPath };
-  if (round.settledAt <= lastSeenAt(seen, target)) return null;
-  const response = round.outcome?.response ?? null;
-  const asks = round.status === "completed" && awaitsReply(response);
-  return {
-    target,
-    kind: round.status === "error" || asks ? "error" : "bau",
-    ...(asks && response ? { ask: "question" as const, question: response.markdown } : {}),
-    taskId: round.taskId,
-    turnId: round.turnId,
-    since: round.settledAt,
-    workspaceKey: round.workspaceKey,
-  };
-}
-
-/** The attention model as a pure function of the rows — exported for tests. */
-export function deriveAttention(rows: {
-  tasks: AgentTaskRow[];
-  rounds: PromptRoundRow[];
-  runningTurns: Pick<AgentTurn, "taskId" | "turnId">[];
-  openWorkspaceKeys: ReadonlySet<string>;
-  pendingPermissions: AgentPermissionRequestRow[];
-  seen: ReadonlyMap<string, number>;
+/** The notifications about agent work, joined and sorted — pure, for tests. */
+export function attentionOf(rows: {
+  notifications: readonly NotificationRow[];
+  tasks: ReadonlyMap<string, AgentTaskRow>;
+  permissions: ReadonlyMap<string, AgentPermissionRequestRow>;
 }): Attention {
-  const heads = headPermissionByTask(rows.pendingPermissions);
-  const runningByTask = new Map(rows.runningTurns.map((t) => [t.taskId, t.turnId]));
-  const roundTurnIds = new Set(rows.rounds.map((round) => round.turnId));
-  const isWidgetRound = (turnId: string) => roundTurnIds.has(turnId);
-
-  const items: AttentionItem[] = [];
+  const items = rows.notifications
+    .flatMap((row) => itemOf(row, rows.tasks, rows.permissions) ?? [])
+    .sort(
+      (a, b) =>
+        Number(b.ask !== undefined) - Number(a.ask !== undefined) ||
+        b.since - a.since,
+    );
   const byTask = new Map<string, AttentionKind>();
   const byRound = new Map<string, AttentionKind>();
-  const byWorkspace = new Map<string, number>();
   let overall: AttentionKind | null = null;
-
-  for (const task of rows.tasks) {
-    const item = taskAttention(
-      task,
-      heads.get(task.taskId),
-      runningByTask.get(task.taskId) ?? null,
-      isWidgetRound,
-      rows.seen,
-    );
-    if (!item) continue;
-    items.push(item);
-    byTask.set(task.taskId, item.kind);
-  }
-  for (const round of rows.rounds) {
-    if (!rows.openWorkspaceKeys.has(round.workspaceKey)) continue;
-    const item = roundAttention(round, rows.seen);
-    if (!item) continue;
-    items.push(item);
-    byRound.set(round.turnId, item.kind);
-  }
   for (const item of items) {
+    // A widget's ask blocks its session too: the session shows it.
+    if (item.target.kind === "task" || item.ask) {
+      byTask.set(item.taskId, mostPressing(byTask.get(item.taskId) ?? null, item.kind)!);
+    }
+    if (item.target.kind !== "task" && item.turnId) byRound.set(item.turnId, item.kind);
     overall = mostPressing(overall, item.kind);
-    if (item.kind !== "error") continue;
-    byWorkspace.set(item.workspaceKey, (byWorkspace.get(item.workspaceKey) ?? 0) + 1);
   }
-  items.sort((a, b) => b.since - a.since);
-
-  return {
-    items,
-    asks: items.filter((item) => item.ask !== undefined),
-    byTask,
-    byRound,
-    overall,
-    byWorkspace,
-  };
+  return { items, byTask, byRound, overall };
 }

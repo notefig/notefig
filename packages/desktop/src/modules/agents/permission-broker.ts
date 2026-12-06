@@ -42,6 +42,7 @@ export class PermissionBroker implements PermissionRequester {
         title: request.toolCall.title ?? "The agent is requesting permission",
         options: request.options,
         status: "pending",
+        requestedAt: Date.now(),
       });
     });
   }

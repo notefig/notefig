@@ -11,12 +11,21 @@
  * Every bucket is a `UsageSummary`, kept by the same `addTurn` as the task
  * row's session total, so the levels add up the same way.
  *
- * History only grows, so the collection syncs on demand: nothing is loaded
- * at boot, and each view's hour range is read out of SQLite (indexed on
- * `hour`) when it is queried. Views group and add up what they loaded with
+ * History only grows, so the collection syncs on demand: each view's hour
+ * range is read out of SQLite (indexed on `hour`) when it is queried. The
+ * last week is the exception: `recent` holds it in memory from boot, with
+ * every hour after, so a view inside it (the Everything header) has its
+ * numbers on its first render rather than after a read. Views group and add up what they loaded with
  * the pure functions in `series.ts`.
  */
-import { BasicIndex, createCollection, eq, queryOnce } from "@tanstack/react-db";
+import {
+  BasicIndex,
+  createCollection,
+  createLiveQueryCollection,
+  eq,
+  gte,
+  queryOnce,
+} from "@tanstack/react-db";
 import {
   persistedCollectionOptions,
   type PersistedCollectionPersistence,
@@ -37,6 +46,8 @@ export const USAGE_BUCKETS_COLLECTION_ID = "usage-buckets";
 export const USAGE_LIMITS_COLLECTION_ID = "usage-limits";
 
 const HOUR_MS = 3_600_000;
+/** Days `recent` holds before the day the app started, besides that day. */
+const RECENT_DAYS = 7;
 
 export type UsageBucket = UsageSummary & {
   /** usg_ — an entity id; buckets are found by `hour`, never by id. */
@@ -74,10 +85,16 @@ export function mergeLimits(
 ): UsageLimits {
   const reported = new Map(next.windows.map((window) => [window.id, window]));
   const windows = previous.windows
-    .filter((window) => reported.has(window.id) || window.resetsAt === null || window.resetsAt > at)
+    .filter(
+      (window) =>
+        reported.has(window.id) ||
+        window.resetsAt === null ||
+        window.resetsAt > at,
+    )
     .map((window) => reported.get(window.id) ?? window);
   for (const window of next.windows) {
-    if (!previous.windows.some((kept) => kept.id === window.id)) windows.push(window);
+    if (!previous.windows.some((kept) => kept.id === window.id))
+      windows.push(window);
   }
   return { ...next, windows };
 }
@@ -95,6 +112,20 @@ function createBucketsCollection(persistence: PersistedCollectionPersistence) {
 
 export type UsageBucketsCollection = ReturnType<typeof createBucketsCollection>;
 
+/** The buckets from `fromHour` on, as a live collection over `buckets`. */
+function createRecentCollection(
+  buckets: UsageBucketsCollection,
+  fromHour: number,
+) {
+  return createLiveQueryCollection((q) =>
+    q
+      .from({ bucket: buckets })
+      .where(({ bucket }) => gte(bucket.hour, fromHour)),
+  );
+}
+
+export type RecentBucketsCollection = ReturnType<typeof createRecentCollection>;
+
 function createLimitsCollection(persistence: PersistedCollectionPersistence) {
   return createCollection(
     persistedCollectionOptions<HarnessLimits, string>({
@@ -111,6 +142,10 @@ export type HarnessLimitsCollection = ReturnType<typeof createLimitsCollection>;
  *  hooks alone. */
 export interface UsageApi {
   readonly buckets: UsageBucketsCollection;
+  /** The buckets from `recentFrom` on, kept in memory from boot. */
+  readonly recent: RecentBucketsCollection;
+  /** Local midnight a week before the day the app started. */
+  readonly recentFrom: number;
   /** One row per harness that has reported limits. Small, so loaded whole. */
   readonly limits: HarnessLimitsCollection;
   /** Resolves once every usage heard so far is durable. */
@@ -134,6 +169,16 @@ export function createUsage({
   // is what keeps an on-demand range load from scanning the whole history.
   buckets.createIndex((bucket) => bucket.hour, { indexType: BasicIndex });
 
+  const start = new Date();
+  const recentFrom = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate() - RECENT_DAYS,
+  ).getTime();
+  // Not started here: `track` (boot) starts it, so a factory built for a
+  // test reads nothing it isn't asked for.
+  const recent = createRecentCollection(buckets, startOfHour(recentFrom));
+
   /** The hour's bucket for this harness and workspace, loaded from SQLite
    *  if no view has it in memory. */
   const bucketFor = async (
@@ -146,7 +191,8 @@ export function createUsage({
     );
     const found = inHour.find(
       (bucket) =>
-        bucket.harnessId === harnessId && bucket.workspacePath === workspacePath,
+        bucket.harnessId === harnessId &&
+        bucket.workspacePath === workspacePath,
     );
     return found && buckets.get(found.bucketId);
   };
@@ -158,7 +204,11 @@ export function createUsage({
 
   const write = async (detail: CoreHookMap["agent:usage"]): Promise<void> => {
     const hour = startOfHour(detail.at);
-    const existing = await bucketFor(hour, detail.harnessId, detail.workspacePath);
+    const existing = await bucketFor(
+      hour,
+      detail.harnessId,
+      detail.workspacePath,
+    );
     const transaction = existing
       ? buckets.update(existing.bucketId, (draft) => {
           // From the stored row, not the draft: draft proxies must not end
@@ -187,7 +237,9 @@ export function createUsage({
     detail: CoreHookMap["agent:usage-limits"],
   ): Promise<void> => {
     await limits.preload();
-    const existing = limits.toArray.find((row) => row.harnessId === detail.harnessId);
+    const existing = limits.toArray.find(
+      (row) => row.harnessId === detail.harnessId,
+    );
     // Reports can arrive out of order across sessions; keep the newest.
     if (existing && existing.at > detail.at) return;
     const transaction = existing
@@ -213,13 +265,21 @@ export function createUsage({
         .catch((error) => console.error(failure, error));
     };
   const recordTurn = serialized(write, "Failed to record a turn's usage:");
-  const recordLimits = serialized(writeLimits, "Failed to record a harness's limits:");
+  const recordLimits = serialized(
+    writeLimits,
+    "Failed to record a harness's limits:",
+  );
 
   return {
     buckets,
+    recent,
+    recentFrom,
     limits,
     settled: () => writes,
     track() {
+      // Read the week and the limits now, off the first render's path.
+      void recent.preload();
+      void limits.preload();
       const offUsage = hooks.on("agent:usage", recordTurn);
       const offLimits = hooks.on("agent:usage-limits", recordLimits);
       return () => {
@@ -242,6 +302,9 @@ export const usageModule = defineModule({
   // Harness adapters: the views read what each harness reports.
   needs: [platformModule, harnessAdaptersModule],
   register: (ctx) =>
-    createUsage({ persistence: ctx.use("platform").db.get(), hooks: ctx.hooks }),
+    createUsage({
+      persistence: ctx.use("platform").db.get(),
+      hooks: ctx.hooks,
+    }),
   boot: (usage) => usage.track(),
 });

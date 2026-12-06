@@ -1021,9 +1021,11 @@ export class AgentTask {
     turnId: string,
     outcome: Extract<TurnOutcome, { status: "cancelled" | "error" }>,
   ): void {
+    const at = Date.now();
     if (this.store.turns.get(turnId)) {
       this.store.turns.update(turnId, (draft) => {
         draft.status = outcome.status;
+        draft.settledAt = at;
         if (outcome.status === "error") draft.error = outcome.error;
       });
     }
@@ -1032,7 +1034,7 @@ export class AgentTask {
       taskId: this.taskId,
       turnId,
       status: outcome.status,
-      at: Date.now(),
+      at,
     });
   }
 
@@ -1582,9 +1584,14 @@ export class AgentTask {
     // never received a terminal update so nothing spins forever.
     this.resolveLingeringToolCalls(turn.entries, turn.turnId, turnStatus);
 
+    // One settle time for every record of this turn: the row here, the
+    // task's last settle, the prompt round's, and the "seen as it landed"
+    // mark downstream.
+    const at = Date.now();
     this.store.turns.update(turn.turnId, (draft) => {
       draft.status = turnStatus;
       draft.stopReason = stopReason;
+      draft.settledAt = at;
       if (error) draft.error = error;
     });
     if (turnStatus === "error" && turn.prompt) {
@@ -1592,9 +1599,6 @@ export class AgentTask {
     }
     // What the user should hear about outlives the turn row on the task
     // row. A cancel was the user's own doing and says nothing.
-    // One settle time for every record of this turn: the row here, the
-    // prompt round's, and the "seen as it landed" mark downstream.
-    const at = Date.now();
     if (
       (turnStatus === "completed" || turnStatus === "error") &&
       this.store.tasks.get(this.taskId)
@@ -2691,9 +2695,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     prompt: HeldPrompt,
     outcome: Extract<TurnOutcome, { status: "cancelled" | "error" }>,
   ) => {
+    const at = Date.now();
     if (store.turns.get(prompt.turnId)) {
       store.turns.update(prompt.turnId, (draft) => {
         draft.status = outcome.status;
+        draft.settledAt = at;
         if (outcome.status === "error") draft.error = outcome.error;
       });
     }
@@ -2702,7 +2708,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       taskId,
       turnId: prompt.turnId,
       status: outcome.status,
-      at: Date.now(),
+      at,
     });
   };
 

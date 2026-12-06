@@ -67,6 +67,22 @@
       "title": "Open a file from the palette"
     },
     {
+      "id": "file-open-files-view",
+      "title": "Open a file from the palette (sidebar on the file tree)"
+    },
+    {
+      "id": "sidebar-open",
+      "title": "Open the sidebar: input → first frame it widens"
+    },
+    {
+      "id": "sidebar-open-done",
+      "title": "Open the sidebar: input → fully open (incl. 200 ms tween)"
+    },
+    {
+      "id": "sidebar-close",
+      "title": "Close the sidebar: input → first frame it narrows"
+    },
+    {
       "id": "new-scratchpad",
       "title": "New scratchpad"
     },

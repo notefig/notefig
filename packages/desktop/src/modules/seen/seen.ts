@@ -1,13 +1,13 @@
 /**
  * Seen — when the user last had each target in front of them.
  *
- * Attention (`utils/attention.ts`) is a comparison, not a ledger: a
- * thing needs attention when it settled after the user last looked at where
- * it lives. That leaves this module one fact to keep — "last looked", one
- * persisted timestamp per target — and one global listener to keep it: a
- * tab coming to the front (of a focused window) marks its target seen, and a
- * turn that settles on the target already in front is seen the moment it
- * lands. Nothing is stored per item, so nothing per item can be missed.
+ * What a session or a widget round has to tell (their notification kinds,
+ * modules/notifications) is a comparison against it: a turn is news when
+ * it settled after the user last looked at where it lives. That leaves this
+ * module one fact to keep — "last looked", one persisted timestamp per
+ * target — and one global listener to keep it: a tab coming to the front
+ * (of a focused window) marks its target seen, and a turn that settles on
+ * the target already in front is seen the moment it lands.
  *
  * A target is where a turn's result shows up: the chat tab for a session's
  * own turns, the document for a prompt widget's rounds.
@@ -111,7 +111,9 @@ export function createSeen({
         : { kind: "task", id: detail.taskId };
     },
     async markSeen(target, at = Date.now()) {
-      await seen.preload();
+      // Loaded, it writes now: a turn that settles in front is seen in the
+      // same tick its row changes, before anything reads it as news.
+      if (!seen.isReady()) await seen.preload();
       const id = seenKey(target);
       const write = seen.get(id)
         ? seen.update(id, (draft) => {

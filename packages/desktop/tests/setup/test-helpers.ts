@@ -731,3 +731,13 @@ export async function redo(page: Page) {
   const isMac = await page.evaluate(() => navigator.platform.includes("Mac"));
   await page.keyboard.press(isMac ? "Meta+Shift+z" : "Control+Shift+z");
 }
+
+/** A new, empty scratchpad, made the way it can be from anywhere in a
+ *  workspace: Mod+N. The page reports Windows, so Mod is Control there.
+ *  The workspace's shortcuts mount with its shell (the rail's Everything
+ *  button), so a press right after a reload waits for it. */
+export async function newScratchpad(page: Page) {
+  await page.getByRole("button", { name: /^Everything/ }).waitFor();
+  const isMac = await page.evaluate(() => navigator.platform.includes("Mac"));
+  await page.keyboard.press(isMac ? "Meta+n" : "Control+n");
+}

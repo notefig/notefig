@@ -195,9 +195,8 @@ export function useStartSession(workspacePath: string): {
 /** A task from a session list, rendered as its row: the derived meta label,
  *  active when its chat tab is the active one, opening that tab on click —
  *  in place of the tab in front, or a new tab on Mod+click, as a file
- *  opens from the tree. Shared by the workspace's sessions panel and the
- *  Everything view. */
-export function SessionListRow({
+ *  opens from the tree. */
+function SessionListRow({
   meta,
   activeTabId,
   className,
@@ -312,7 +311,20 @@ export function SessionRow({
  * gesture is deliberate enough that delete needs no extra confirm step (it
  * replaced the MET-91 two-step inline trash button).
  */
-export function SessionRowMenu({
+export function SessionRowMenu(props: {
+  task: AgentTaskRow;
+  onOpenInNewTab: () => void;
+}) {
+  // The content mounts only while the menu is open, so a list of rows
+  // doesn't each read the harnesses (`useSessionActions`) until one opens.
+  return (
+    <ContextMenuContent>
+      <SessionRowMenuItems {...props} />
+    </ContextMenuContent>
+  );
+}
+
+function SessionRowMenuItems({
   task,
   onOpenInNewTab,
 }: {
@@ -323,7 +335,7 @@ export function SessionRowMenu({
   const { agents } = useCore();
   const actions = useSessionActions(task);
   return (
-    <ContextMenuContent>
+    <>
       <OpenInNewTabMenuItem
         label={t("openInNewTab")}
         onSelect={onOpenInNewTab}
@@ -362,7 +374,7 @@ export function SessionRowMenu({
         <Trash2 />
         {t("agentDeleteSession")}
       </ContextMenuItem>
-    </ContextMenuContent>
+    </>
   );
 }
 

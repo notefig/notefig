@@ -233,6 +233,18 @@ async function restoreReadme(page: Page, readme: string): Promise<void> {
   await page.waitForTimeout(500);
 }
 
+/** Put the sidebar on the Everything view. */
+async function showEverything(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const { url } = (window as unknown as { __notefigCore: CoreHandle })
+      .__notefigCore;
+    const params = new URLSearchParams(url.search());
+    params.delete("sidebarView");
+    url.setSearch(`?${params}`, { replace: true });
+  });
+  await page.waitForTimeout(500);
+}
+
 /** Put the sidebar back on the file tree. */
 async function showFiles(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -249,6 +261,72 @@ const editorShowing = (text: string) => ({
   selector: ".ProseMirror",
   text,
 });
+
+/** Open a file that isn't open from the palette, ROUNDS + 1 times, from
+ *  README.md, which each opened file replaces (a preview open). */
+async function openFromPalette(
+  page: Page,
+  label: string,
+  readme: string,
+): Promise<void> {
+  await focusTab(page, readme);
+  for (let i = 0; i <= ROUNDS; i++) {
+    await press(page, "Control+p");
+    await page.keyboard.type(`topic-${i}/note-${i + 10}`);
+    await page.waitForTimeout(300);
+    const value = await page
+      .locator("[cmdk-item][data-selected=true]")
+      .getAttribute("data-value");
+    const match = value?.match(/area-(\d+)\/topic-(\d+)\/note-(\d+)\.md$/);
+    expect(match, `palette picked ${value}`).toBeTruthy();
+    const [, a, t, n] = match!;
+    await action(
+      page,
+      labelFor(label, i),
+      editorShowing(`Note ${a}.${t}.${n}`),
+      () => page.keyboard.press("Enter"),
+    );
+    await restoreReadme(page, readme);
+  }
+}
+
+/** The sidebar column's width now (0 when it isn't drawn). */
+function sidebarWidth(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const column = document.querySelector<HTMLElement>("[data-sidebar]");
+    return column?.checkVisibility()
+      ? Math.round(column.getBoundingClientRect().width)
+      : 0;
+  });
+}
+
+/** In the page: a second sample on the next input, to the first painted
+ *  frame where the sidebar is `width` wide — open, its tween played. */
+function armSidebarOpen(args: { label: string; width: number }): Promise<void> {
+  return new Promise((resolve) => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Control") return;
+      window.removeEventListener("keydown", onKey, true);
+      const start = event.timeStamp;
+      const check = () =>
+        requestAnimationFrame(() => {
+          const column = document.querySelector("[data-sidebar]");
+          const width = column?.getBoundingClientRect().width ?? 0;
+          if (Math.round(width) < args.width) return check();
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => {
+            (window.__perf.latency[args.label] ??= []).push(
+              performance.now() - start,
+            );
+            resolve();
+          };
+          channel.port2.postMessage(null);
+        });
+      check();
+    };
+    window.addEventListener("keydown", onKey, true);
+  });
+}
 
 test("second-class actions in an open workspace", async ({ page }) => {
   const workspace = await perfWorkspace();
@@ -309,24 +387,41 @@ test("second-class actions in an open workspace", async ({ page }) => {
     }
 
     // From README.md, which the opened file replaces (a preview open).
+    await openFromPalette(page, "file-open", readme);
+
+    // The same, with the sidebar on the file tree rather than the
+    // Everything view it opens on: what the view costs a file open.
+    await showFiles(page);
+    await openFromPalette(page, "file-open-files-view", readme);
+    await showEverything(page);
+
+    // The sidebar, on the Everything view: the first frame it moves, and
+    // the frame it is fully open (its 200 ms tween in), then shut again.
     await focusTab(page, readme);
+    const open = await sidebarWidth(page);
+    expect(open, "the sidebar starts open").toBeGreaterThan(100);
     for (let i = 0; i <= ROUNDS; i++) {
-      await press(page, "Control+p");
-      await page.keyboard.type(`topic-${i}/note-${i + 10}`);
-      await page.waitForTimeout(300);
-      const value = await page
-        .locator("[cmdk-item][data-selected=true]")
-        .getAttribute("data-value");
-      const match = value?.match(/area-(\d+)\/topic-(\d+)\/note-(\d+)\.md$/);
-      expect(match, `palette picked ${value}`).toBeTruthy();
-      const [, a, t, n] = match!;
       await action(
         page,
-        labelFor("file-open", i),
-        editorShowing(`Note ${a}.${t}.${n}`),
-        () => page.keyboard.press("Enter"),
+        labelFor("sidebar-close", i),
+        { selector: "[data-sidebar]", narrowerThan: open - 0.5 },
+        () => page.keyboard.press("Control+\\"),
       );
-      await restoreReadme(page, readme);
+      await expect.poll(() => sidebarWidth(page)).toBe(0);
+      await page.waitForTimeout(300);
+      const done = page.evaluate(armSidebarOpen, {
+        label: labelFor("sidebar-open-done", i),
+        width: open,
+      });
+      await action(
+        page,
+        labelFor("sidebar-open", i),
+        { selector: "[data-sidebar]", widerThan: 0.5 },
+        () => page.keyboard.press("Control+\\"),
+      );
+      await done;
+      await expect.poll(() => sidebarWidth(page)).toBe(open);
+      await page.waitForTimeout(300);
     }
 
     for (let i = 0; i <= ROUNDS; i++) {

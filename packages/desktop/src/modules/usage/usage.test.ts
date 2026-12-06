@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { createLiveQueryCollection } from "@tanstack/react-db";
 import { createHooks, type CoreHookMap, type Hooks } from "@notefig/core";
 import type { TurnUsage } from "@notefig/shared/agent";
 import { createNodeTestDb, type NodeTestDb } from "@/testing/node-db";
@@ -15,7 +16,10 @@ const T0 = Date.UTC(2026, 9, 6, 14, 5);
 function turnUsage(input: number, cost: number | null, model = "m"): TurnUsage {
   const total = {
     tokens: { input, cacheRead: 0, cacheWrite: 0, output: 1, thought: 0 },
-    cost: cost === null ? null : { amount: cost, currency: "USD", type: "currency" as const },
+    cost:
+      cost === null
+        ? null
+        : { amount: cost, currency: "USD", type: "currency" as const },
   };
   return { total, byModel: [{ model, usage: total }] };
 }
@@ -60,7 +64,10 @@ describe("usage", () => {
 
   it("folds agent:usage into the turn's hour bucket", async () => {
     hooks.emit("agent:usage", event());
-    hooks.emit("agent:usage", event({ turnId: "trn_2", at: T0 + 60_000, usage: turnUsage(5, 0.2) }));
+    hooks.emit(
+      "agent:usage",
+      event({ turnId: "trn_2", at: T0 + 60_000, usage: turnUsage(5, 0.2) }),
+    );
     hooks.emit("agent:usage", event({ turnId: "trn_3", at: T0 + HOUR }));
     await usage.settled();
 
@@ -76,20 +83,43 @@ describe("usage", () => {
 
   it("keeps harnesses and workspaces in separate buckets", async () => {
     hooks.emit("agent:usage", event());
-    hooks.emit("agent:usage", event({ harnessId: "devin", usage: turnUsage(3, null) }));
+    hooks.emit(
+      "agent:usage",
+      event({ harnessId: "devin", usage: turnUsage(3, null) }),
+    );
     hooks.emit("agent:usage", event({ workspacePath: "/other" }));
     await usage.settled();
     expect(usage.buckets.toArray).toHaveLength(3);
   });
 
-  it("loads nothing at boot, and still adds to a stored hour after a relaunch", async () => {
+  it("holds the last week in memory from boot, ready for a view on its first read", async () => {
+    const now = Date.now();
+    hooks.emit("agent:usage", event({ at: now }));
+    await usage.settled();
+
+    const after = boot();
+    await after.usage.recent.toArrayWhenReady();
+    expect(after.usage.recent.toArray).toHaveLength(1);
+    // A view over it has its rows as soon as it starts, without a read.
+    const view = createLiveQueryCollection({
+      query: (q) => q.from({ bucket: after.usage.recent }),
+      startSync: true,
+    });
+    expect(view.status).toBe("ready");
+    expect(view.toArray).toHaveLength(1);
+  });
+
+  it("loads nothing older than the week at boot, and still adds to a stored hour after a relaunch", async () => {
     hooks.emit("agent:usage", event());
     await usage.settled();
 
     const after = boot();
     expect(after.usage.buckets.toArray).toEqual([]);
 
-    after.hooks.emit("agent:usage", event({ turnId: "trn_2", usage: turnUsage(5, 0.2) }));
+    after.hooks.emit(
+      "agent:usage",
+      event({ turnId: "trn_2", usage: turnUsage(5, 0.2) }),
+    );
     await after.usage.settled();
     const stored = db.storedRows(USAGE_BUCKETS_COLLECTION_ID);
     expect(stored).toHaveLength(1);
@@ -97,8 +127,18 @@ describe("usage", () => {
   });
 
   it("keeps each harness's newest limits, one row per harness", async () => {
-    const report = (taskId: string, harnessId: string, at: number, utilization: number) =>
-      hooks.emit("agent:usage-limits", { taskId, harnessId, at, limits: limits(utilization) });
+    const report = (
+      taskId: string,
+      harnessId: string,
+      at: number,
+      utilization: number,
+    ) =>
+      hooks.emit("agent:usage-limits", {
+        taskId,
+        harnessId,
+        at,
+        limits: limits(utilization),
+      });
     report("task_1", "claude-code", 2, 0.2);
     report("task_2", "claude-code", 3, 0.5);
     // An older report arriving late doesn't win.
@@ -115,7 +155,11 @@ describe("usage", () => {
   });
 
   it("merges one-window reports, drops windows once reset, and keeps them across a relaunch", async () => {
-    const window = (id: string, utilization: number, resetsAt: number | null) => ({
+    const window = (
+      id: string,
+      utilization: number,
+      resetsAt: number | null,
+    ) => ({
       id,
       utilization,
       resetsAt,
@@ -133,7 +177,13 @@ describe("usage", () => {
         at,
         limits: { status, windows, usingOverage: false },
       });
-    report(hooks, 10, "ok", window("five_hour", 0.4, 100), window("seven_day", 0.1, 1000));
+    report(
+      hooks,
+      10,
+      "ok",
+      window("five_hour", 0.4, 100),
+      window("seven_day", 0.1, 1000),
+    );
     report(hooks, 20, "warning", window("seven_day", 0.8, 1000));
     await usage.settled();
 
@@ -148,6 +198,8 @@ describe("usage", () => {
     // Past five_hour's reset, a report that leaves it out drops it.
     report(after.hooks, 200, "ok", window("seven_day", 0.85, 1000));
     await after.usage.settled();
-    expect(after.usage.limits.toArray[0].limits.windows).toEqual([window("seven_day", 0.85, 1000)]);
+    expect(after.usage.limits.toArray[0].limits.windows).toEqual([
+      window("seven_day", 0.85, 1000),
+    ]);
   });
 });

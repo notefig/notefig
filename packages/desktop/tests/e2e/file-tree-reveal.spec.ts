@@ -1,7 +1,7 @@
 /**
  * MET-291: a file's context menu shows it in the system's file manager,
- * where the platform has one: in the file tree, and among the Everything
- * view's recent documents. The e2e page claims Windows, so the item reads
+ * where the platform has one: in the file tree, and on its place in the
+ * Everything view. The e2e page claims Windows, so the item reads
  * "Show in File Explorer".
  */
 import { test, expect } from "@playwright/test";
@@ -38,11 +38,10 @@ test("a file's context menus reveal it in the file manager, only where there is 
   await reveal.click();
   await expect.poll(revealed).toEqual([`${WS}/notes.md`]);
 
-  // Opened, it's a recent document in the Everything view, whose row offers
-  // the same.
+  // Opened, it's a place in the Everything view, whose menu offers the same.
   await notes.click();
   await page.getByRole("button", { name: "Everything", exact: true }).click();
-  await page.locator(`button[title^="${WS}/notes.md"]`).click({ button: "right" });
+  await page.locator('[data-place="document"]', { hasText: "notes.md" }).click({ button: "right" });
   await reveal.click();
   await expect.poll(revealed).toEqual([`${WS}/notes.md`, `${WS}/notes.md`]);
 });

@@ -13,6 +13,7 @@ import { platformAdapter } from "@/adapters";
 import { agentStoreModule } from "@/modules/agents/agent-collections";
 import { appDirExcludeModule } from "@/modules/app-dir-exclude";
 import { agentDirectivesModule } from "@/modules/agents/agent-directives";
+import { agentNotificationsModule } from "@/modules/agents/agent-notifications";
 import { harnessProbeModule } from "@/modules/agents/harness-probe";
 import { mockAgentModule } from "@/modules/agents/mock-harness";
 import { tunnelModule } from "@/modules/agents/tunnel/tunnel-module";
@@ -31,6 +32,7 @@ import { filesModule } from "@/modules/files";
 import { layoutModule, type UrlState } from "@/modules/layout";
 import { tabsModule } from "@/modules/tabs";
 import { promptRoundsModule } from "@/modules/prompt-rounds";
+import { roundNotificationsModule } from "@/modules/prompt-rounds/round-notifications";
 import { promptWidgetsModule } from "@/modules/prompt-widgets";
 import { recentDocumentsModule } from "@/modules/recent-documents";
 import { scratchpadLandingModule } from "@/modules/scratchpads";
@@ -97,6 +99,10 @@ export function runtimeModules(): AnyModule[] {
     treeExpansionModule,
     treeModelModule,
     lastToolModule,
+    // What sessions and widget rounds have to tell the user, kept by
+    // `core.notifications` (Everything's Needs you, the notification).
+    agentNotificationsModule,
+    roundNotificationsModule,
     // "Send Feedback": `available` only in builds given a support URL.
     feedbackModule,
   ];

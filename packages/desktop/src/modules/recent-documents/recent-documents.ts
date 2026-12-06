@@ -18,9 +18,9 @@ import {
   type PersistedCollectionPersistence,
 } from "@tanstack/db-sqlite-persistence-core";
 import { defineModule } from "@notefig/core";
-import { isScratchpadFileRow } from "@/modules/scratchpads";
+import { isScratchpadPath } from "@/modules/scratchpads";
 import { type OpenWorkspaceRow } from "@/modules/workspaces";
-import { relativeTreePath, workspaceKey } from "@/utils/path";
+import { workspaceKey } from "@/utils/path";
 import { workspacesModule } from "@/modules/workspaces";
 import { platformModule } from "@/core/services";
 
@@ -128,11 +128,6 @@ export const recentDocumentsModule = defineModule({
   },
 });
 
-function isScratchpad(workspacePath: string, path: string): boolean {
-  const relativePath = relativeTreePath(workspacePath, path);
-  return isScratchpadFileRow({ relativePath, type: "file" });
-}
-
 /**
  * The stored rows joined to the open set, newest first, capped at `limit`
  * — pure, so the ordering and the "open workspace, existing file" rule are
@@ -154,7 +149,7 @@ export function deriveRecentDocuments(
       path: row.path,
       workspacePath,
       lastOpenedAt: row.lastOpenedAt,
-      isScratchpad: isScratchpad(workspacePath, row.path),
+      isScratchpad: isScratchpadPath(workspacePath, row.path),
     });
     if (documents.length === limit) break;
   }

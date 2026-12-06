@@ -22,6 +22,7 @@ const LABELS: Partial<Record<PermissionOption["kind"], string>> = {
   allow_once: "permissionAllow",
   allow_always: "permissionAllowAlways",
   reject_once: "permissionDeny",
+  reject_always: "permissionDenyAlways",
 };
 
 /** The option a user most often wants, marked like a picked choice. */
@@ -53,6 +54,8 @@ export function PermissionChips({
           type="button"
           {...control}
           data-permission-option={option.kind}
+          // The harness's own wording, which the label shortens.
+          title={option.name}
           className={cn(
             choiceChipClass,
             option.kind === "allow_once" && PROPOSED,

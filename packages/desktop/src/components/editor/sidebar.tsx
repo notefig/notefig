@@ -1,4 +1,5 @@
 import {
+  Activity,
   useState,
   useEffect,
   useCallback,
@@ -36,11 +37,6 @@ import { SidebarSeparator } from "@/components/editor/tool-bar";
 import { SessionsPanel } from "@/components/agent/sessions-panel";
 import { RemotePanel } from "@/components/sync/remote-panel";
 import { useCore, useWorkspaceModule } from "@notefig/core/react";
-import { useAttention } from "@/hooks/use-attention";
-import {
-  StatusGlyph,
-  attentionGlyphState,
-} from "@/components/agent/status-glyph";
 import {
   ensureNewFileNameHasDefaultMarkdownExtension,
   getDirectoryPath,
@@ -129,10 +125,12 @@ export function Sidebar({
   });
 
   const { rendered, expanded } = tween;
-  // Collapsed and done tweening, the sidebar has no column at all: the
-  // shell lays its header into the dock's tab bar (`CollapsedSidebarHeader`).
-  if (!rendered) return null;
-
+  // Collapsed, the column stays on the page at 0 wide, so opening tweens
+  // from there in the frame it's asked for; the shell lays the header into
+  // the dock's tab bar (`CollapsedSidebarHeader`). Once the close tween has
+  // played, what's inside is hidden (Activity): its effects pause and React
+  // keeps it current in the background at idle priority, so opening
+  // reveals a tree already built instead of mounting one under the tween.
   return (
     <div
       ref={containerRef}
@@ -144,39 +142,41 @@ export function Sidebar({
         marginInlineEnd: expanded ? 0 : "calc(var(--shell-gap) * -1)",
       }}
     >
-      <div
-        className={cn(
-          SHELL_CARD_CLASS,
-          "texture-surface",
-          "flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
-          expanded ? "opacity-100" : "opacity-0",
-        )}
-        // Fixed to the open width so nothing inside reflows mid-tween.
-        style={{ width: sidebarWidth }}
-      >
-        <SidebarHeaderRow
-          workspacePath={workspacePath}
-          lightsInset={lightsInset}
-          onToggleCollapse={onToggleCollapse}
-        />
-        <SidebarBody
-          workspacePath={workspacePath}
-          searchWorkspacePath={searchWorkspacePath}
-          sidebarView={sidebarView}
-          activeTabId={activeTabId}
-          openTabs={openTabs}
-          onFileSelect={onFileSelect}
-          closeTab={closeTab}
-          onRenameOpenFile={onRenameOpenFile}
-          mode={mode}
-          onModeChange={onModeChange}
-          searchPanelRef={searchPanelRef}
-          onShowEverything={onShowEverything}
-          onShowTool={onShowTool}
-          onShowWorkspaceTools={onShowWorkspaceTools}
-          onOpenSettings={onOpenSettings}
-        />
-      </div>
+      <Activity mode={rendered ? "visible" : "hidden"}>
+        <div
+          className={cn(
+            SHELL_CARD_CLASS,
+            "texture-surface",
+            "flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
+            expanded ? "opacity-100" : "opacity-0",
+          )}
+          // Fixed to the open width so nothing inside reflows mid-tween.
+          style={{ width: sidebarWidth }}
+        >
+          <SidebarHeaderRow
+            workspacePath={workspacePath}
+            lightsInset={lightsInset}
+            onToggleCollapse={onToggleCollapse}
+          />
+          <SidebarBody
+            workspacePath={workspacePath}
+            searchWorkspacePath={searchWorkspacePath}
+            sidebarView={sidebarView}
+            activeTabId={activeTabId}
+            openTabs={openTabs}
+            onFileSelect={onFileSelect}
+            closeTab={closeTab}
+            onRenameOpenFile={onRenameOpenFile}
+            mode={mode}
+            onModeChange={onModeChange}
+            searchPanelRef={searchPanelRef}
+            onShowEverything={onShowEverything}
+            onShowTool={onShowTool}
+            onShowWorkspaceTools={onShowWorkspaceTools}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
+      </Activity>
       {expanded && (
         <div
           data-resize-handle
@@ -249,10 +249,7 @@ function SidebarBody({
       <SidebarSeparator vertical />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {isEverything ? (
-          <EverythingPanel
-            workspacePath={workspacePath}
-            activeTabId={activeTabId}
-          />
+          <EverythingPanel activeTabId={activeTabId} />
         ) : (
           <WorkspacePanel tool={sidebarView} onShowTool={onShowTool}>
             <ToolContent
@@ -385,9 +382,8 @@ export function CollapsedSidebarHeader({
 
 /**
  * The header row: room for the macOS lights (a window drag region), then
- * one tab-like button — the focused workspace's name, one dot when
- * anything anywhere needs attention (terracotta if any of it is an error,
- * else sage — never both), and the open/close glyph — that toggles
+ * one tab-like button — the focused workspace's name and the open/close
+ * glyph — that toggles
  * the sidebar wherever it is clicked. Closed, this row is all that is left
  * of the sidebar (pinned at the start of the dock's tab bar).
  */
@@ -403,7 +399,6 @@ function SidebarHeader({
   onToggleCollapse: () => void;
 }) {
   const { t } = useTranslation();
-  const { overall } = useAttention();
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-stretch">
@@ -426,12 +421,6 @@ function SidebarHeader({
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
           {deriveProjectName(workspacePath)}
         </span>
-        {overall && (
-          <StatusGlyph
-            state={attentionGlyphState(overall)}
-            className="animate-in zoom-in-50 duration-200 motion-reduce:animate-none"
-          />
-        )}
         <span
           aria-hidden="true"
           className={cn(
