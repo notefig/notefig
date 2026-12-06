@@ -117,7 +117,7 @@ function GlanceFigure({ glance }: { glance: Glance }) {
     case "cache":
       return <Figure note={t("glanceToday")}>{percent(glance.rate)}</Figure>;
     case "spend":
-      return <Figure>{formatCost(glance.today)}</Figure>;
+      return <Figure note={t("glanceToday")}>{formatCost(glance.today)}</Figure>;
     default:
       return null;
   }
