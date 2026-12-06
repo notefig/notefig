@@ -5,8 +5,8 @@
  * by the real components from realistic made-up items, at the sidebar's
  * narrowest, default and widest sizes: the Everything view (the day, then
  * the places, utils/places.ts) in the states it is usually in, and the
- * notification each item becomes at the foot of the sidebar. For iterating on how they look; clicks do nothing
- * here, so nothing navigates away.
+ * toast each item becomes. For iterating on how they look; clicks do
+ * nothing here, so nothing navigates away.
  */
 import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
@@ -127,9 +127,9 @@ function roundItem(
 // it asked to run, the question it asked, and its replies. Only the
 // failures and the gone session are the app's own words. Previews are
 // plain text, as previewLine leaves a reply's markdown.
-const NOTEFIG = "/Users/parsa/Documents/notefig";
-const WEB = "/Users/parsa/Code/web";
-const HANDBOOK = "/Users/parsa/Documents/staff-handbook";
+const NOTEFIG = "/Users/me/Documents/notefig";
+const WEB = "/Users/me/Code/web";
+const HANDBOOK = "/Users/me/Documents/staff-handbook";
 
 const rename = task(
   "t_rename",

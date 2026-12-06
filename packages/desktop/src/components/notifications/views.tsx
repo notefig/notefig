@@ -20,8 +20,6 @@ const VIEWS: Record<NotificationKindId, ComponentType<NotificationViewProps>> = 
 };
 
 export function NotificationView(props: NotificationViewProps) {
-  // Rows outlive a version: one of a kind this build no longer has shows
-  // nothing rather than failing.
-  const View = VIEWS[props.row.kind] as (typeof VIEWS)[NotificationKindId] | undefined;
-  return View ? <View {...props} /> : null;
+  const View = VIEWS[props.row.kind];
+  return <View {...props} />;
 }

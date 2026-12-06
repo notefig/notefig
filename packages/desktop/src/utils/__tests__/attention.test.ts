@@ -253,7 +253,7 @@ describe("deriveAttention", () => {
       ...EMPTY,
       tasks,
       runningTurns: [{ taskId: "task_perm", turnId: "t_asking" }],
-      pendingPermissions: [permission("p2", "task_perm", 3), permission("p1", "task_perm", 3)],
+      pendingPermissions: [permission("p2", "task_perm", 4), permission("p1", "task_perm", 3)],
       seen: seenAt(tasks.map((t) => [seenKey({ kind: "task", id: t.taskId }), 1_000])),
     });
     expect([...attention.byTask.values()]).toEqual(["error", "error"]);

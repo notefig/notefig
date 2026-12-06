@@ -10,10 +10,7 @@
  *  - **error** — the amber the prompt widget uses for issues: a failure, or
  *    an ask (a permission, a sign-in, a question back).
  */
-import type {
-  AgentPermissionRequestRow,
-  AgentTaskRow,
-} from "@/modules/agents/react";
+import type { AgentPermissionRequestRow, AgentTaskRow } from "@notefig/shared/agent";
 import type { NotificationRow } from "@/modules/notifications";
 import type { SeenTarget } from "@/modules/seen";
 

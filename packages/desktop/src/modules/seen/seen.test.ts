@@ -70,7 +70,10 @@ describe("seen", () => {
       expect(seen.collection.get(seenKey({ kind: "task", id: "task_1" }))).toBeDefined(),
     );
     const activated = seen.collection.get("task:task_1")!.lastSeenAt;
-    await seen.recordSettledTurn(settled("task_1", "t1", activated + 5));
+    // In the same tick, not after an await: what reads the settle as news
+    // (modules/notifications) revalidates in a microtask, and must find it
+    // seen already.
+    void seen.recordSettledTurn(settled("task_1", "t1", activated + 5));
     expect(seen.collection.get("task:task_1")?.lastSeenAt).toBe(activated + 5);
 
     await seen.recordSettledTurn(settled("task_2", "t2", activated + 6));

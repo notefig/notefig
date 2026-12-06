@@ -176,5 +176,3 @@ export {
   SELECTION_ANCHORS_ATTRIBUTE,
   SelectionAnchors,
 } from "./selection-anchors";
-
-/** The prompt widget's choice chip, for hosts that show the same choices. */

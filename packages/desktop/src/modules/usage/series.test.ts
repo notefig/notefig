@@ -13,17 +13,10 @@ import {
 const at = (month: number, day: number, hour = 0) =>
   new Date(2026, month, day, hour).getTime();
 
-function turn(
-  input: number,
-  cost: number | null,
-  model: string | null = "m",
-): TurnUsage {
+function turn(input: number, cost: number | null, model: string | null = "m"): TurnUsage {
   const total = {
     tokens: { input, cacheRead: 0, cacheWrite: 0, output: 0, thought: 0 },
-    cost:
-      cost === null
-        ? null
-        : { amount: cost, currency: "USD", type: "currency" as const },
+    cost: cost === null ? null : { amount: cost, currency: "USD", type: "currency" as const },
   };
   return { total, byModel: [{ model, usage: total }] };
 }
@@ -31,10 +24,7 @@ function turn(
 function bucket(
   hour: number,
   usage: TurnUsage,
-  {
-    harnessId = "claude",
-    turns = 1,
-  }: { harnessId?: string; turns?: number } = {},
+  { harnessId = "claude", turns = 1 }: { harnessId?: string; turns?: number } = {},
 ): UsageBucket {
   return {
     ...emptySummary(),
@@ -60,11 +50,7 @@ describe("periodStart", () => {
 
 describe("usageSeries", () => {
   it("totals money only; a harness's credits stay in its group", () => {
-    const credits = {
-      amount: 4,
-      currency: "devin-credit",
-      type: "credits" as const,
-    };
+    const credits = { amount: 4, currency: "devin-credit", type: "credits" as const };
     const credited = turn(100, null);
     credited.total = { ...credited.total, cost: credits };
     // Saved before costs were typed: money.
@@ -77,13 +63,7 @@ describe("usageSeries", () => {
     const [day] = series.points;
     expect(day.total.cost?.amount).toBe(0.1);
     expect(day.total.cost?.currency).toBe("USD");
-    expect(
-      day.groups.map((g) => [
-        g.key,
-        g.usage.cost?.amount,
-        g.usage.cost?.currency,
-      ]),
-    ).toEqual([
+    expect(day.groups.map((g) => [g.key, g.usage.cost?.amount, g.usage.cost?.currency])).toEqual([
       ["devin", 4, "devin-credit"],
       ["claude", 0.1, "USD"],
     ]);
@@ -126,19 +106,14 @@ describe("usageSeries", () => {
       [
         bucket(at(9, 1, 9), {
           total: turn(30, null).total,
-          byModel: [
-            turn(20, null, "big").byModel[0],
-            turn(10, null, null).byModel[0],
-          ],
+          byModel: [turn(20, null, "big").byModel[0], turn(10, null, null).byModel[0]],
         }),
         bucket(at(9, 1, 10), turn(5, null, "big")),
       ],
       { from: at(9, 1), to: at(9, 2), grain: "day", groupBy: "model" },
     );
     expect(series.keys).toEqual(["big", null]);
-    expect(
-      series.points[0].groups.map((g) => [g.key, g.usage.tokens.input]),
-    ).toEqual([
+    expect(series.points[0].groups.map((g) => [g.key, g.usage.tokens.input])).toEqual([
       ["big", 25],
       [null, 10],
     ]);
@@ -150,13 +125,7 @@ describe("usageSeries", () => {
         bucket(at(9, 1, 9), turn(10, null, "a")),
         bucket(at(9, 1, 9), turn(99, null, "b"), { harnessId: "devin" }),
       ],
-      {
-        from: at(9, 1),
-        to: at(9, 2),
-        harnessId: "claude",
-        grain: "day",
-        groupBy: "model",
-      },
+      { from: at(9, 1), to: at(9, 2), harnessId: "claude", grain: "day", groupBy: "model" },
     );
     expect(series.keys).toEqual(["a"]);
     expect(series.points[0].total.tokens.input).toBe(10);
@@ -183,11 +152,7 @@ describe("usageSeries", () => {
       bucket(at(9, 1, 0), turn(8, null)),
       bucket(at(11, 31, 0), turn(16, null)), // past `to`
     ];
-    const range = {
-      from: at(6, 1),
-      to: at(11, 1),
-      groupBy: "harness",
-    } as const;
+    const range = { from: at(6, 1), to: at(11, 1), groupBy: "harness" } as const;
 
     const months = usageSeries(buckets, { ...range, grain: "month" });
     expect(months.points.map((p) => [p.start, p.total.tokens.input])).toEqual([
@@ -199,12 +164,10 @@ describe("usageSeries", () => {
     ]);
 
     const quarters = usageSeries(buckets, { ...range, grain: "quarter" });
-    expect(quarters.points.map((p) => [p.start, p.total.tokens.input])).toEqual(
-      [
-        [at(6, 1), 6],
-        [at(9, 1), 8],
-      ],
-    );
+    expect(quarters.points.map((p) => [p.start, p.total.tokens.input])).toEqual([
+      [at(6, 1), 6],
+      [at(9, 1), 8],
+    ]);
   });
 });
 
@@ -246,9 +209,7 @@ describe("usagePattern", () => {
     expect(pattern.hours[9].total.tokens.input).toBe(20);
     expect(pattern.hours[9].total.cost?.amount).toBeCloseTo(0.2);
     expect(pattern.hours[9].turns).toBeCloseTo(2 / 7);
-    expect(
-      pattern.hours[9].groups.map((g) => [g.key, g.usage.tokens.input]),
-    ).toEqual([
+    expect(pattern.hours[9].groups.map((g) => [g.key, g.usage.tokens.input])).toEqual([
       ["claude", 10],
       ["devin", 10],
     ]);
@@ -282,10 +243,7 @@ describe("weekdayTokens", () => {
       { from: at(9, 5), to: at(9, 12) },
     );
     expect(
-      harnesses.map(({ harnessId, days }) => [
-        harnessId,
-        days.map((tokens) => tokens.input),
-      ]),
+      harnesses.map(({ harnessId, days }) => [harnessId, days.map((tokens) => tokens.input)]),
     ).toEqual([
       ["devin", [0, 100, 0, 0, 0, 0, 0]],
       ["claude", [15, 0, 0, 0, 0, 0, 7]],
@@ -294,10 +252,7 @@ describe("weekdayTokens", () => {
 
   it("keeps to one harness when asked", () => {
     const harnesses = weekdayTokens(
-      [
-        bucket(at(9, 5, 9), turn(10, null)),
-        bucket(at(9, 6, 9), turn(100, null), { harnessId: "devin" }),
-      ],
+      [bucket(at(9, 5, 9), turn(10, null)), bucket(at(9, 6, 9), turn(100, null), { harnessId: "devin" })],
       { from: at(9, 5), to: at(9, 12), harnessId: "claude" },
     );
     expect(harnesses.map((h) => h.harnessId)).toEqual(["claude"]);

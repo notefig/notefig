@@ -38,8 +38,9 @@ export interface NotificationDraft<K extends NotificationKindId = NotificationKi
   /** When it became news. A later one is news again: announced anew. */
   at: number;
   urgency: NotificationUrgency;
-  /** The tab it already shows in, if any: while that tab is in front, the
-   *  notification would only repeat it. */
+  /** The id of the tab it already shows in, if any (a session's chat tab,
+   *  or a document's, whose id is its path): while that tab is in front,
+   *  the notification would only repeat it. */
   place?: string;
   detail: NotificationDetails[K];
 }

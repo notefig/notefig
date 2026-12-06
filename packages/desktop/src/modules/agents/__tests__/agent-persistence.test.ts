@@ -16,7 +16,6 @@ import {
 import { createNodeTestDb, type NodeTestDb } from "@/testing/node-db";
 import { fakeMcpEndpoint, testAgents } from "@/testing/test-agents";
 import { testKv } from "@/testing/test-kv";
-import { sessionNotifications } from "@/modules/agents/agent-notifications";
 
 // The tasks collection persists into a real (in-memory) SQLite through the
 // same driver the desktop uses, so these tests exercise write-through and the
@@ -60,14 +59,6 @@ function onDisk(taskId: string): Record<string, unknown> | undefined {
  *  hydrated — given the tasks this test says are live. */
 async function boot(): Promise<void> {
   await store.reconcile((taskId) => live.get(taskId));
-}
-
-/** What the sessions say over the current store state, nothing else live. */
-function attentionForTasks(
-  tasks: AgentTaskRow[],
-  seen: ReadonlyMap<string, number> = new Map(),
-) {
-  return sessionNotifications({ tasks, turns: [], isWidgetTurn: () => false, seen });
 }
 
 beforeEach(async () => {
@@ -361,11 +352,6 @@ describe("lifecycle", () => {
       status: "restored",
       lastSettled: { turnId: "trn_1", at: 7, status: "completed" },
     });
-    // Demoting changes nothing about what the user has seen: a turn they
-    // looked at stays quiet, one they never saw still needs them.
-    const looked = new Map([["task:task_a", 7]]);
-    expect(attentionForTasks(store.tasks.toArray, looked)).toEqual([]);
-    expect(attentionForTasks(store.tasks.toArray)).toHaveLength(1);
     expect(store.tasks.get("task_never")).toBeUndefined();
     // dispose does not await durability — it demotes optimistically and lets
     // the commits land behind it.
@@ -375,7 +361,7 @@ describe("lifecycle", () => {
     });
   });
 
-  it("booting a stored session into restored keeps only what was never seen", async () => {
+  it("booting a stored session into restored keeps its last settled turn", async () => {
     await seedDisk({
       status: "running",
       lastSettled: { turnId: "trn_1", at: 7, status: "completed" },
@@ -383,10 +369,11 @@ describe("lifecycle", () => {
     // No live runtime: reconcile boots the row back as restored.
     await boot();
 
-    expect(store.tasks.get("task_a")).toMatchObject({ status: "restored" });
-    const looked = new Map([["task:task_a", 7]]);
-    expect(attentionForTasks(store.tasks.toArray, looked)).toEqual([]);
-    expect(attentionForTasks(store.tasks.toArray)).toHaveLength(1);
+    // Whether it is news is the seen ledger's to say (agent-notifications).
+    expect(store.tasks.get("task_a")).toMatchObject({
+      status: "restored",
+      lastSettled: { turnId: "trn_1", at: 7, status: "completed" },
+    });
   });
 
   it("delete removes the row, its transcript rows, and the disk row", async () => {

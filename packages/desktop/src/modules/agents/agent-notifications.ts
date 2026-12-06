@@ -66,7 +66,7 @@ function isErrorNoTurnProduced(task: AgentTaskRow): boolean {
   );
 }
 
-/** Each session's oldest pending request (ids sort chronological). */
+/** Each session's oldest pending request. */
 export function permissionNotifications(rows: {
   requests: AgentPermissionRequestRow[];
   tasks: ReadonlyMap<string, AgentTaskRow>;
@@ -75,7 +75,7 @@ export function permissionNotifications(rows: {
   documentOfTurn: (turnId: string) => string | undefined;
 }): NotificationDraft<"agent:permission">[] {
   const heads = new Map<string, AgentPermissionRequestRow>();
-  for (const request of [...rows.requests].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+  for (const request of [...rows.requests].sort((a, b) => a.requestedAt - b.requestedAt)) {
     if (request.status === "pending" && !heads.has(request.taskId)) {
       heads.set(request.taskId, request);
     }
@@ -102,6 +102,26 @@ export function permissionNotifications(rows: {
   });
 }
 
+/** The session's last chat turn to settle: its row's, unless that was a
+ *  widget's (news on its document), then the newest chat turn in memory —
+ *  a widget settling after it doesn't silence it. */
+function lastChatSettle(
+  task: AgentTaskRow,
+  turns: readonly AgentTurn[],
+  isWidgetTurn: (turnId: string) => boolean,
+): AgentTaskRow["lastSettled"] {
+  const last = task.lastSettled;
+  if (last && !isWidgetTurn(last.turnId)) return last;
+  let newest: AgentTaskRow["lastSettled"];
+  for (const turn of turns) {
+    const settledAt = turn.settledAt ?? 0;
+    if (turn.status !== "completed" && turn.status !== "error") continue;
+    if (isWidgetTurn(turn.turnId) || settledAt <= (newest?.at ?? 0)) continue;
+    newest = { turnId: turn.turnId, at: settledAt, status: turn.status };
+  }
+  return newest;
+}
+
 function sessionNotification(
   task: AgentTaskRow,
   turns: readonly AgentTurn[],
@@ -124,8 +144,8 @@ function sessionNotification(
   if (isErrorNoTurnProduced(task)) {
     return task.updatedAt > lastLooked ? { ...draft, urgency: "error" } : null;
   }
-  const settled = task.lastSettled;
-  if (!settled || settled.at <= lastLooked || isWidgetTurn(settled.turnId)) return null;
+  const settled = lastChatSettle(task, turns, isWidgetTurn);
+  if (!settled || settled.at <= lastLooked) return null;
   // A finished turn on a session that has since started another is not
   // news: the new turn brings it back when it settles. (A failure still
   // stands — it is what the new turn follows.)
@@ -154,7 +174,9 @@ export function sessionNotifications(rows: {
 }): NotificationDraft<"agent:session">[] {
   const turnsByTask = new Map<string, AgentTurn[]>();
   for (const turn of rows.turns) {
-    turnsByTask.set(turn.taskId, [...(turnsByTask.get(turn.taskId) ?? []), turn]);
+    const list = turnsByTask.get(turn.taskId);
+    if (list) list.push(turn);
+    else turnsByTask.set(turn.taskId, [turn]);
   }
   return rows.tasks.flatMap((task) => {
     const draft = sessionNotification(

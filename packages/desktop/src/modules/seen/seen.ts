@@ -111,7 +111,9 @@ export function createSeen({
         : { kind: "task", id: detail.taskId };
     },
     async markSeen(target, at = Date.now()) {
-      await seen.preload();
+      // Loaded, it writes now: a turn that settles in front is seen in the
+      // same tick its row changes, before anything reads it as news.
+      if (!seen.isReady()) await seen.preload();
       const id = seenKey(target);
       const write = seen.get(id)
         ? seen.update(id, (draft) => {
