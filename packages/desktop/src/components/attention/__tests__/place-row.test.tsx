@@ -71,6 +71,7 @@ function documentPlace(
 describe("PlaceRow", () => {
   it("lifts a place that waits on the user and answers its approval on the line", () => {
     const item: AttentionItem = {
+      id: "agent:permission:req_1",
       target: { kind: "task", id: "task_w" },
       kind: "error",
       taskId: "task_w",

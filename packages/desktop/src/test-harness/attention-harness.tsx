@@ -25,7 +25,8 @@ import {
   AllCaughtUp,
   SectionTitle,
 } from "@/components/attention/attention-sections";
-import { AttentionNoticeView } from "@/components/attention/attention-notice";
+import { AttentionNotificationItem } from "@/components/attention/attention-item";
+import { NotificationStackView } from "@/components/notifications/notification-stack";
 import { DayHeaderView, startOfDay } from "@/components/attention/day-header";
 import { PlaceRow } from "@/components/attention/place-row";
 
@@ -91,6 +92,7 @@ function sessionItem(
   extra: Partial<AttentionItem>,
 ): AttentionItem {
   return {
+    id: `agent:session:${row.taskId}:${minutesAgo}`,
     target: { kind: "task", id: row.taskId },
     kind: "bau",
     taskId: row.taskId,
@@ -109,6 +111,7 @@ function roundItem(
   extra: Partial<AttentionItem>,
 ): AttentionItem {
   return {
+    id: `prompt-round:${document}:${minutesAgo}`,
     target: { kind: "document", id: `${workspace}/${document}` },
     kind: "bau",
     taskId: `task_${document}`,
@@ -539,19 +542,11 @@ function SidebarFrame({ rem, children }: { rem: number; children: ReactNode }) {
   );
 }
 
-/** The notification's own frame: the foot of a tool panel. */
-function NoticeFrame({ rem, children }: { rem: number; children: ReactNode }) {
+/** The notification's own frame: the top of the dock, on the right. */
+function NoticeFrame({ children }: { children: ReactNode }) {
   return (
-    <div
-      className="flex shrink-0 flex-col justify-end overflow-hidden rounded-xl border border-border bg-card"
-      style={{ width: `${rem}rem`, minHeight: "9rem" }}
-    >
-      <div className="flex min-h-0 flex-1">
-        <div className="w-8 shrink-0 border-e border-border/60" />
-        <div className="flex min-w-0 flex-1 flex-col justify-end">
-          {children}
-        </div>
-      </div>
+    <div className="flex w-[22rem] shrink-0 justify-end rounded-xl border border-border bg-background p-3">
+      {children}
     </div>
   );
 }
@@ -568,8 +563,11 @@ function Row({ title, children }: { title: string; children: ReactNode }) {
 function Notice({ items }: { items: AttentionItem[] }) {
   const [index, setIndex] = useState(0);
   return (
-    <AttentionNoticeView
-      items={items}
+    <NotificationStackView
+      entries={items.map((item) => ({
+        id: item.id,
+        render: (frame) => <AttentionNotificationItem item={item} {...frame} />,
+      }))}
       index={index}
       onStep={setIndex}
       onHide={() => {}}
@@ -682,40 +680,32 @@ export function AttentionHarness() {
         ].map(({ label, item }) => (
           <Row key={label} title={label}>
             {WIDTHS.map(({ rem }) => (
-              <div key={rem} className="flex flex-col gap-3">
-                <SidebarFrame rem={rem}>
-                  <Everything places={itemScene(item)} bare />
-                </SidebarFrame>
-                <NoticeFrame rem={rem}>
-                  <Notice items={[item]} />
-                </NoticeFrame>
-              </div>
+              <SidebarFrame key={rem} rem={rem}>
+                <Everything places={itemScene(item)} bare />
+              </SidebarFrame>
             ))}
+            <NoticeFrame>
+              <Notice items={[item]} />
+            </NoticeFrame>
           </Row>
         ))}
 
-        <Row title="Notification · an ask with a finished turn above it">
-          {WIDTHS.map(({ rem }) => (
-            <NoticeFrame key={rem} rem={rem}>
-              <Notice items={[ASKS[0].item, NEWS[0].item]} />
-            </NoticeFrame>
-          ))}
+        <Row title="Notification · an ask, then a finished turn (› steps)">
+          <NoticeFrame>
+            <Notice items={[ASKS[0].item, NEWS[0].item]} />
+          </NoticeFrame>
         </Row>
 
         <Row title="Notification · three asks, paged (› steps)">
-          {WIDTHS.map(({ rem }) => (
-            <NoticeFrame key={rem} rem={rem}>
-              <Notice items={[ASKS[0].item, ASKS[3].item, ASKS[4].item]} />
-            </NoticeFrame>
-          ))}
+          <NoticeFrame>
+            <Notice items={[ASKS[0].item, ASKS[3].item, ASKS[4].item]} />
+          </NoticeFrame>
         </Row>
 
         <Row title="Notification · finished turns only, paged">
-          {WIDTHS.map(({ rem }) => (
-            <NoticeFrame key={rem} rem={rem}>
-              <Notice items={NEWS.slice(0, 3).map((entry) => entry.item)} />
-            </NoticeFrame>
-          ))}
+          <NoticeFrame>
+            <Notice items={NEWS.slice(0, 3).map((entry) => entry.item)} />
+          </NoticeFrame>
         </Row>
       </div>
       <div className={cn("h-12")} />

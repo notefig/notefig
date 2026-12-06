@@ -600,6 +600,16 @@ export interface PlatformUiSurface {
   publishAppStatus(status: AppStatus): void;
 
   /**
+   * Tell the user something arrived (modules/notifications), in the OS's
+   * own notifications — the platform shows it only while the window isn't
+   * in front. A stub for now: no platform has it yet (the desktop's would
+   * be Tauri's notification plugin), so an arrival shows in the app and in
+   * the status menu (`publishAppStatus`), whose dot and "Needs attention"
+   * read the same notifications.
+   */
+  notify?(notification: { title: string; body?: string }): void;
+
+  /**
    * Run `prepare` before the app quits (a goodbye to the network). The quit
    * waits for it, but never more than a few seconds. A platform that can't
    * hold a quit never calls it.

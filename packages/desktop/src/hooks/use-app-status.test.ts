@@ -101,6 +101,7 @@ describe("deriveAppStatus", () => {
 
   it("lists what the recency cut leaves out under needs-attention, so the dot always has a row", () => {
     const unlisted: AttentionItem = {
+      id: "agent:session:task_z",
       target: { kind: "task", id: "task_z" },
       kind: "error",
       taskId: "task_z",

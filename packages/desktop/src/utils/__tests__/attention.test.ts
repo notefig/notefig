@@ -2,10 +2,59 @@ import { describe, expect, it } from "vitest";
 import type {
   AgentPermissionRequestRow,
   AgentTaskRow,
+  AgentTurn,
 } from "@/modules/agents/agent-collections";
+import {
+  permissionNotifications,
+  sessionNotifications,
+} from "@/modules/agents/agent-notifications";
+import type { NotificationRow } from "@/modules/notifications";
 import type { PromptRoundRow } from "@/modules/prompt-rounds";
-import { attentionReason, deriveAttention, mostPressing } from "@/utils/attention";
+import { roundNotifications } from "@/modules/prompt-rounds/round-notifications";
+import { attentionOf, attentionReason, mostPressing } from "@/utils/attention";
 import { seenKey } from "@/modules/seen";
+
+/** The three kinds over the rows, read as attention: the whole path from
+ *  the facts to what Everything shows. */
+function deriveAttention(rows: {
+  tasks: AgentTaskRow[];
+  rounds: PromptRoundRow[];
+  runningTurns: Pick<AgentTurn, "taskId" | "turnId">[];
+  settledTurns?: Pick<AgentTurn, "taskId" | "turnId" | "settledAt">[];
+  openWorkspaceKeys: ReadonlySet<string>;
+  pendingPermissions: AgentPermissionRequestRow[];
+  seen: ReadonlyMap<string, number>;
+}) {
+  const tasks = new Map(rows.tasks.map((t) => [t.taskId, t]));
+  const running = new Map(rows.runningTurns.map((t) => [t.taskId, t.turnId]));
+  const roundIds = new Set(rows.rounds.map((r) => r.turnId));
+  const turns = [
+    ...rows.runningTurns.map((t) => ({ ...t, status: "running" })),
+    ...(rows.settledTurns ?? []).map((t) => ({ ...t, status: "completed" })),
+  ] as AgentTurn[];
+  const as = <K extends NotificationRow["kind"]>(kind: K) =>
+    (draft: { key: string }) => ({ ...draft, kind, id: `${kind}:${draft.key}` }) as NotificationRow;
+  const notifications = [
+    ...permissionNotifications({
+      requests: rows.pendingPermissions,
+      tasks,
+      runningTurnOf: (taskId) => running.get(taskId) ?? null,
+      documentOfTurn: (turnId) => rows.rounds.find((r) => r.turnId === turnId)?.documentPath,
+    }).map(as("agent:permission")),
+    ...sessionNotifications({
+      tasks: rows.tasks,
+      turns,
+      isWidgetTurn: (turnId) => roundIds.has(turnId),
+      seen: rows.seen,
+    }).map(as("agent:session")),
+    ...roundNotifications(rows).map(as("prompt-round")),
+  ];
+  return attentionOf({
+    notifications,
+    tasks,
+    permissions: new Map(rows.pendingPermissions.map((p) => [p.id, p])),
+  });
+}
 
 function task(
   overrides: Partial<AgentTaskRow> & Pick<AgentTaskRow, "taskId">,

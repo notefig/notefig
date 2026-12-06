@@ -16,8 +16,7 @@ import {
 import { createNodeTestDb, type NodeTestDb } from "@/testing/node-db";
 import { fakeMcpEndpoint, testAgents } from "@/testing/test-agents";
 import { testKv } from "@/testing/test-kv";
-import { deriveAttention } from "@/utils/attention";
-import { workspaceKey } from "@/utils/path";
+import { sessionNotifications } from "@/modules/agents/agent-notifications";
 
 // The tasks collection persists into a real (in-memory) SQLite through the
 // same driver the desktop uses, so these tests exercise write-through and the
@@ -63,19 +62,12 @@ async function boot(): Promise<void> {
   await store.reconcile((taskId) => live.get(taskId));
 }
 
-/** Attention over the current store state, with no other rounds/asks. */
+/** What the sessions say over the current store state, nothing else live. */
 function attentionForTasks(
   tasks: AgentTaskRow[],
   seen: ReadonlyMap<string, number> = new Map(),
 ) {
-  return deriveAttention({
-    tasks,
-    rounds: [],
-    runningTurns: [],
-    openWorkspaceKeys: new Set([workspaceKey("/ws")]),
-    pendingPermissions: [],
-    seen,
-  });
+  return sessionNotifications({ tasks, turns: [], isWidgetTurn: () => false, seen });
 }
 
 beforeEach(async () => {
@@ -372,8 +364,8 @@ describe("lifecycle", () => {
     // Demoting changes nothing about what the user has seen: a turn they
     // looked at stays quiet, one they never saw still needs them.
     const looked = new Map([["task:task_a", 7]]);
-    expect(attentionForTasks(store.tasks.toArray, looked).items).toEqual([]);
-    expect(attentionForTasks(store.tasks.toArray).items).toHaveLength(1);
+    expect(attentionForTasks(store.tasks.toArray, looked)).toEqual([]);
+    expect(attentionForTasks(store.tasks.toArray)).toHaveLength(1);
     expect(store.tasks.get("task_never")).toBeUndefined();
     // dispose does not await durability — it demotes optimistically and lets
     // the commits land behind it.
@@ -393,8 +385,8 @@ describe("lifecycle", () => {
 
     expect(store.tasks.get("task_a")).toMatchObject({ status: "restored" });
     const looked = new Map([["task:task_a", 7]]);
-    expect(attentionForTasks(store.tasks.toArray, looked).items).toEqual([]);
-    expect(attentionForTasks(store.tasks.toArray).items).toHaveLength(1);
+    expect(attentionForTasks(store.tasks.toArray, looked)).toEqual([]);
+    expect(attentionForTasks(store.tasks.toArray)).toHaveLength(1);
   });
 
   it("delete removes the row, its transcript rows, and the disk row", async () => {

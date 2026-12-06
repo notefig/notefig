@@ -353,3 +353,13 @@ export function AttentionPill({
     </div>
   );
 }
+
+/** An item as the notification shows it: an ask as its card (answerable
+ *  there), anything else as its pill. */
+export function AttentionNotificationItem(props: {
+  item: AttentionItem;
+  trailing?: ReactNode;
+  className?: string;
+}) {
+  return props.item.ask ? <AttentionCard {...props} /> : <AttentionPill {...props} />;
+}

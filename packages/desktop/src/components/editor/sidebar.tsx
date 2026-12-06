@@ -28,7 +28,6 @@ import {
   type SearchPanelHandle,
 } from "@/components/editor/search-panel";
 import { EverythingPanel } from "@/components/editor/everything-panel";
-import { AttentionNotice } from "@/components/attention/attention-notice";
 import { GlobalColumn } from "@/components/editor/global-column";
 import {
   TOOL_ICONS,
@@ -252,11 +251,7 @@ function SidebarBody({
         {isEverything ? (
           <EverythingPanel activeTabId={activeTabId} />
         ) : (
-          <WorkspacePanel
-            tool={sidebarView}
-            onShowTool={onShowTool}
-            footer={<AttentionNotice />}
-          >
+          <WorkspacePanel tool={sidebarView} onShowTool={onShowTool}>
             <ToolContent
               tool={sidebarView}
               workspacePath={workspacePath}
@@ -451,13 +446,10 @@ function SidebarHeader({
 function WorkspacePanel({
   tool,
   onShowTool,
-  footer,
   children,
 }: {
   tool: WorkspaceTool;
   onShowTool: (tool: WorkspaceTool) => void;
-  /** Pinned under the tool, whichever it is (the attention notification). */
-  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -499,7 +491,6 @@ function WorkspacePanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      {footer}
     </div>
   );
 }

@@ -1,45 +1,32 @@
 /**
- * Live `deriveAttention` (utils/attention.ts) over the collections: tasks,
- * rounds, running turns, pending permissions, the open set and the seen
- * ledger.
+ * Live `attentionOf` (utils/attention.ts): the notifications, joined with
+ * the task rows and pending permissions they name.
  */
 import { useMemo } from "react";
 import { useLiveQuery, eq } from "@tanstack/react-db";
-import { useSeen } from "@/modules/seen/react";
-import { useOpenWorkspaces } from "@/modules/workspaces/react";
-import { deriveAttention, type Attention } from "@/utils/attention";
+import { attentionOf, type Attention } from "@/utils/attention";
 import { useCore } from "@notefig/core/react";
 
 export function useAttention(): Attention {
-  const { agentStore: store, promptRounds } = useCore();
-  const roundRows = promptRounds.collection;
+  const { agentStore: store, notifications } = useCore();
+  const { data: rows = [] } = useLiveQuery((q) =>
+    q.from({ notification: notifications.collection }),
+  );
   const { data: tasks = [] } = useLiveQuery((q) =>
     q.from({ task: store.tasks }),
   );
-  const { data: rounds = [] } = useLiveQuery((q) =>
-    q.from({ round: roundRows }),
-  );
-  const { data: turns = [] } = useLiveQuery((q) => q.from({ turn: store.turns }));
-  const { data: pendingPermissions = [] } = useLiveQuery((q) =>
+  const { data: pending = [] } = useLiveQuery((q) =>
     q
       .from({ req: store.permissionRequests })
       .where(({ req }) => eq(req.status, "pending")),
   );
-  const openWorkspaces = useOpenWorkspaces();
-  const seen = useSeen();
   return useMemo(
     () =>
-      deriveAttention({
-        tasks,
-        rounds,
-        runningTurns: turns.filter((turn) => turn.status === "running"),
-        settledTurns: turns.filter(
-          (turn) => turn.status === "completed" || turn.status === "error",
-        ),
-        openWorkspaceKeys: new Set(openWorkspaces.map((row) => row.key)),
-        pendingPermissions,
-        seen,
+      attentionOf({
+        notifications: rows,
+        tasks: new Map(tasks.map((task) => [task.taskId, task])),
+        permissions: new Map(pending.map((request) => [request.id, request])),
       }),
-    [tasks, rounds, turns, openWorkspaces, pendingPermissions, seen],
+    [rows, tasks, pending],
   );
 }

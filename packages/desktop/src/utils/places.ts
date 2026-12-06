@@ -231,7 +231,8 @@ function routeItems(items: AttentionItem[], roundTurnIds: ReadonlySet<string>) {
       // An ask outranks the round's own news.
       if (!byRound.has(item.turnId!) || item.ask)
         byRound.set(item.turnId!, item);
-    } else if (item.target.kind === "task") {
+    } else if (item.target.kind === "task" && !byTask.has(item.taskId)) {
+      // Items come asks first: a session's ask outranks its news.
       byTask.set(item.taskId, item);
     }
   }

@@ -52,6 +52,7 @@ function item(
   overrides: Partial<AttentionItem> & Pick<AttentionItem, "taskId">,
 ): AttentionItem {
   return {
+    id: `item:${overrides.taskId}:${overrides.turnId ?? ""}`,
     target: { kind: "task", id: overrides.taskId },
     kind: "bau",
     turnId: null,
