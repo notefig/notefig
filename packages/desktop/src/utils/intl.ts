@@ -619,6 +619,7 @@ i18n
           permissionAllow: "Allow",
           permissionAllowAlways: "Always",
           permissionDeny: "Deny",
+          permissionDenyAlways: "Never",
           permissionMore: "{{count}} more waiting",
           copyMessage: "Copy message",
           copied: "Copied",

@@ -67,13 +67,35 @@ describe("deriveGlances", () => {
 
   it("leaves out a limit that is far off, or one whose window has reset", () => {
     const week = [day(6, 0)];
-    for (const row of [limits(0.5), limits(0.95, NOW - 1)]) {
+    const blocked = (resetsAt: number): HarnessLimits => {
+      const row = limits(1, resetsAt);
+      return { ...row, limits: { ...row.limits, status: "blocked" } };
+    };
+    for (const row of [limits(0.5), limits(0.95, NOW - 1), blocked(NOW - 1)]) {
       expect(
         kinds(
           deriveGlances({ limits: [row], turnsByHour: HOURS, week, now: NOW }),
         ),
       ).toEqual(["day"]);
     }
+  });
+
+  it("keeps a block until its window resets", () => {
+    const row = limits(0.2);
+    const blocked = {
+      ...row,
+      limits: { ...row.limits, status: "blocked" as const },
+    };
+    expect(
+      kinds(
+        deriveGlances({
+          limits: [blocked],
+          turnsByHour: HOURS,
+          week: [day(6, 0)],
+          now: NOW,
+        }),
+      ),
+    ).toEqual(["limit", "day"]);
   });
 });
 

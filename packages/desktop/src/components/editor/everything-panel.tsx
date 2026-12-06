@@ -16,7 +16,7 @@ import {
 import { DayHeader, startOfDay } from "@/components/attention/day-header";
 import { isActivePlace, PlaceRow } from "@/components/attention/place-row";
 
-/** Places listed, and what each kind fetches before they are joined. */
+/** Quiet places listed, and the recent documents fetched. */
 const PLACES_SHOWN = 16;
 
 interface EverythingPanelProps {
@@ -95,7 +95,8 @@ function usePlaces() {
   const core = useCore();
   const attention = useAttention();
   const documents = useRecentDocuments(PLACES_SHOWN);
-  const rounds = usePromptRounds(PLACES_SHOWN * 2);
+  // Every round (the module keeps a bounded few): an old one may still wait.
+  const rounds = usePromptRounds(Number.POSITIVE_INFINITY);
   // Every session: one opened a while after its last turn ranks by the
   // open, which the session list's own order (last turn) doesn't know.
   const sessions = useAgentSessionList(Number.POSITIVE_INFINITY);

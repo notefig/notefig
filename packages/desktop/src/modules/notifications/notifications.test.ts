@@ -105,4 +105,23 @@ describe("notifications", () => {
     await settle();
     expect(isShown(second.collection.get("agent:session:a")!)).toBe(true);
   });
+
+  it("a hidden notification that leaves for a while (its project closed) comes back hidden", async () => {
+    const facts = factsCollection();
+    facts.insert({ id: "a", at: 1 });
+    const notifications = createNotifications({
+      persistence: createNodeTestDb().get(),
+      announce: () => {},
+    });
+    notifications.register(factKind(facts));
+    await settle();
+    notifications.hide("agent:session:a");
+
+    facts.delete("a");
+    await settle();
+    expect(notifications.collection.has("agent:session:a")).toBe(false);
+    facts.insert({ id: "a", at: 1 });
+    await settle();
+    expect(isShown(notifications.collection.get("agent:session:a")!)).toBe(false);
+  });
 });

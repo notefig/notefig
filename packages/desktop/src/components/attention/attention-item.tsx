@@ -125,11 +125,12 @@ export function lastSaid(
   return said ? previewLine(said) : undefined;
 }
 
-/** Why there is nothing it said: the session is gone, or the turn failed. */
-function silentReason(item: AttentionItem, t: Translate): string | undefined {
+/** What it came to when there is nothing it said (a transcript not loaded
+ *  since a restart): gone, failed, or finished. */
+function silentReason(item: AttentionItem, t: Translate): string {
   if (attentionReason(item) === "unavailable")
     return t("agentSessionUnavailable");
-  return item.kind === "error" ? t("agentFailed") : undefined;
+  return item.kind === "error" ? t("agentFailed") : t("attentionFinished");
 }
 
 /** What it left behind, in a line: the files it changed, then the start of

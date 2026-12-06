@@ -11,9 +11,10 @@
  * be missed or outlive its fact.
  *
  * What belongs to the user, not to a kind, is kept here: that a
- * notification was hidden (×) until something newer arrives under it, and
- * that it already arrived — across a relaunch too, so a relaunch announces
- * nothing. An arrival is announced outside the window (`announce`).
+ * notification was hidden (×) until something newer arrives under it —
+ * even while it is away (its project closed) — and that it already
+ * arrived, across a relaunch too, so a relaunch announces nothing. An
+ * arrival is announced outside the window (`announce`).
  *
  * Each kind adds its id and its rows' detail to `NotificationDetails`;
  * every kind needs a view (components/notifications).
@@ -27,6 +28,7 @@ import { defineModule } from "@notefig/core";
 import { platformModule } from "@/core/services";
 
 export const NOTIFICATIONS_COLLECTION_ID = "notifications";
+const HIDDEN_AWAY_COLLECTION_ID = "notifications-hidden-away";
 
 /** Kind id → what its rows carry. Each kind's module adds its own. */
 export interface NotificationDetails {}
@@ -95,6 +97,19 @@ function createNotificationsCollection(persistence: PersistedCollectionPersisten
   );
 }
 
+/** When the user hid a notification that has since left (its project
+ *  closed): if it comes back no newer, it comes back hidden. Only this
+ *  module reads it; an entry leaves when its notification returns. */
+function createHiddenAwayCollection(persistence: PersistedCollectionPersistence) {
+  return createCollection(
+    persistedCollectionOptions<{ id: string; hiddenAt: number }, string>({
+      id: HIDDEN_AWAY_COLLECTION_ID,
+      getKey: (row) => row.id,
+      persistence,
+    }),
+  );
+}
+
 const changed = (row: NotificationRow, draft: NotificationDraft) =>
   row.at !== draft.at ||
   row.urgency !== draft.urgency ||
@@ -110,22 +125,30 @@ export function createNotifications({
   announce: (text: NotificationText) => void;
 }): NotificationsApi {
   const collection = createNotificationsCollection(persistence);
+  const hiddenAway = createHiddenAwayCollection(persistence);
 
   /** What `kind` says now, made this module's rows. Arrivals are
    *  announced unless `quiet` (the first pass: what was there already). */
   function reconcile<K extends NotificationKindId>(kind: NotificationKind<K>, quiet: boolean) {
     const drafts = new Map(kind.current().map((draft) => [`${kind.id}:${draft.key}`, draft]));
     const rows = collection.toArray.filter((row) => row.kind === kind.id);
-    const gone = rows.filter((row) => !drafts.has(row.id)).map((row) => row.id);
+    const gone = rows.filter((row) => !drafts.has(row.id));
     const arrived = [...drafts].filter(([id]) => !collection.has(id));
     const moved = rows.filter((row) => drafts.has(row.id) && changed(row, drafts.get(row.id)!));
+    const leaving = gone.flatMap(({ id, hiddenAt }) => (hiddenAt ? [{ id, hiddenAt }] : []));
+    const returning = arrived.flatMap(([id]) => (hiddenAway.has(id) ? [id] : []));
     // One write each, not one per row (per-row writes in a loop are quadratic).
-    if (gone.length > 0) collection.delete(gone);
+    if (leaving.length > 0) hiddenAway.insert(leaving);
+    if (gone.length > 0) collection.delete(gone.map((row) => row.id));
     if (arrived.length > 0) {
       collection.insert(
-        arrived.map(([id, draft]) => ({ ...draft, id, kind: kind.id }) as NotificationRow),
+        arrived.map(
+          ([id, draft]) =>
+            ({ ...draft, id, kind: kind.id, hiddenAt: hiddenAway.get(id)?.hiddenAt }) as NotificationRow,
+        ),
       );
     }
+    if (returning.length > 0) hiddenAway.delete(returning);
     if (moved.length > 0) {
       collection.update(
         moved.map((row) => row.id),
@@ -160,7 +183,7 @@ export function createNotifications({
       const subscriptions = kind.watch.map((source) => source.subscribeChanges(revalidate));
       // Never written before both have loaded: a write before hydration is
       // lost on the next launch (modules/kv's `upsert`).
-      void Promise.all([collection.preload(), kind.ready()]).then(() => {
+      void Promise.all([collection.preload(), hiddenAway.preload(), kind.ready()]).then(() => {
         if (!live) return;
         ready = true;
         reconcile(kind, true);

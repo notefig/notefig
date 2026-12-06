@@ -212,6 +212,9 @@ function PlaceCard({
 }) {
   const core = useCore();
   const { t } = useTranslation();
+  // Ticks the whole card while it runs: its clock, and the step its thread
+  // reads off the transcript.
+  const now = useNow(place.state === "live");
   const open = (intent: OpenIntent) => openPlace(core, place, intent);
   // Lines with nothing to say (a turn whose transcript isn't loaded) are
   // left out, and so is the thread when none has.
@@ -245,7 +248,7 @@ function PlaceCard({
           active && "bg-accent",
         )}
       >
-        <PlaceHeading place={place} />
+        <PlaceHeading place={place} now={now} />
         <PlaceWhere place={place} />
         {lines.length > 0 && <Rule from="mark" />}
       </div>
@@ -264,9 +267,8 @@ function PlaceCard({
 }
 
 /** Its mark, its name, and how long it has waited or run, or how long ago. */
-function PlaceHeading({ place }: { place: Place }) {
+function PlaceHeading({ place, now }: { place: Place; now: number }) {
   const { t } = useTranslation();
-  const now = useNow(place.state === "live");
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span className={GLYPH_SLOT_CLASS}>
@@ -373,7 +375,7 @@ const LINE_GLYPHS: Record<PlaceLine["glyph"], StatusGlyphState> = {
 function transcriptText(line: PlaceLine, store: Store, t: Translate) {
   if (line.glyph === "running")
     return line.turn && currentStep(store, line.turn);
-  if (line.item) return itemOutcome(line.item, store, t) || undefined;
+  if (line.item) return itemOutcome(line.item, store, t);
   return line.turn && lastSaid(turnEntries(store, line.turn));
 }
 
@@ -389,10 +391,13 @@ function lineText(
   const step =
     line.glyph === "running" ? transcriptText(line, store, t) : undefined;
   if (step) return { text: step, mono: true };
+  // What an approval would run reads as it is; prose loses its Markdown.
+  if (line.glyph === "approval" && line.text)
+    return { text: line.text, mono: true };
   const text = line.text
     ? previewLine(line.text)
     : transcriptText(line, store, t);
-  return text ? { text, mono: line.glyph === "approval" } : null;
+  return text ? { text, mono: false } : null;
 }
 
 /** Lines that are news, or waiting on the user, read in the text colour. */

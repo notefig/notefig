@@ -489,9 +489,9 @@ test.describe("agent workflows", () => {
       const card = permissionCard(page);
       await expect(card).toBeVisible({ timeout: 15_000 });
       await expect(card).toContainText("Run rm -rf build/");
-      // Both reject options read as Deny; the harness's own words ("Not
-      // now", "Never") are their titles.
-      await expect(card.locator('[data-permission-option="reject_always"]')).toHaveAttribute("title", "Never");
+      // A lasting rejection reads apart from a one-off: Deny and Never.
+      await expect(card.locator('[data-permission-option="reject_once"]')).toHaveText("Deny");
+      await expect(card.locator('[data-permission-option="reject_always"]')).toHaveText("Never");
       await card.locator('[data-permission-option="reject_once"]').click();
       await expect(card).toBeHidden();
 

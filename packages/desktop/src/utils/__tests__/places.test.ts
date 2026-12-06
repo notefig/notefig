@@ -95,6 +95,39 @@ describe("derivePlaces", () => {
     expect(places.waiting).toBe(0);
   });
 
+  it("keeps what is running or waiting past the thread's and the list's limits", () => {
+    const places = derivePlaces({
+      ...NONE,
+      documents: [document("/ws/doc.md"), document("/ws/old.md", TODAY - DAY)],
+      rounds: [
+        round({ turnId: "r1", startedAt: TODAY + 1, status: "running" }),
+        round({ turnId: "r2", startedAt: TODAY + 2 }),
+        round({ turnId: "r3", startedAt: TODAY + 3 }),
+        round({ turnId: "r4", startedAt: TODAY + 4 }),
+        round({ turnId: "r5", startedAt: TODAY - DAY, documentPath: "/ws/old.md" }),
+      ],
+      items: [
+        item({
+          taskId: "task_w",
+          turnId: "r2",
+          target: { kind: "document", id: "/ws/doc.md" },
+          ask: "question",
+          question: "Which?",
+        }),
+      ],
+      limit: 0,
+    });
+    // The quiet place is trimmed; the waiting one is not.
+    expect(places.today.map((place) => place.key)).toEqual(["document:/ws/doc.md"]);
+    expect(places.earlier).toEqual([]);
+    expect(places.today[0].lines.map((line) => line.key)).toEqual([
+      "round:r1",
+      "round:r2",
+      "round:r3",
+      "round:r4",
+    ]);
+  });
+
   it("puts a widget's permission on its document's running prompt, not on a session", () => {
     const places = derivePlaces({
       ...NONE,
@@ -157,9 +190,10 @@ describe("derivePlaces", () => {
       "session:task_done",
       "document:/ws/new.md",
     ]);
+    // What it said is the item's, read with its changed files.
     expect(places.today[1].lines[0]).toMatchObject({
       glyph: "new",
-      text: "All green.",
+      item: { preview: "All green." },
     });
     expect(places.earlier.map((place) => place.key)).toEqual([
       "document:/ws/old.md",

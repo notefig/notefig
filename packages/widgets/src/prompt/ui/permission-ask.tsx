@@ -22,7 +22,7 @@ const LABELS: Partial<Record<PermissionOption["kind"], string>> = {
   allow_once: "permissionAllow",
   allow_always: "permissionAllowAlways",
   reject_once: "permissionDeny",
-  reject_always: "permissionDeny",
+  reject_always: "permissionDenyAlways",
 };
 
 /** The option a user most often wants, marked like a picked choice. */

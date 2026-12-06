@@ -68,8 +68,12 @@ function limitGlance(rows: HarnessLimits[], now: number): Glance | null {
           (a, b) => usedNow(b, now) - usedNow(a, now),
         )[0] ?? null;
       const used = window ? usedNow(window, now) : 0;
-      const flagged =
-        row.limits.status === "warning" || row.limits.status === "blocked";
+      // A warning or block holds until its windows reset, not after.
+      const { windows, status } = row.limits;
+      const reset =
+        windows.length > 0 &&
+        windows.every((w) => w.resetsAt !== null && w.resetsAt <= now);
+      const flagged = (status === "warning" || status === "blocked") && !reset;
       return { row, window, used, flagged };
     })
     .filter(({ used, flagged }) => flagged || used >= LIMIT_NEAR)

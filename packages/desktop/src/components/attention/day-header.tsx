@@ -19,7 +19,6 @@ import { deriveGlances, type Glance } from "@/utils/glances";
 import { StatusGlyph } from "@/components/agent/status-glyph";
 import { DayGlance } from "./day-glance";
 
-const DAY_MS = 24 * 3_600_000;
 const WEEK_DAYS = 7;
 
 export function startOfDay(at: number): number {
@@ -37,14 +36,17 @@ export interface DayCounts {
 export function DayHeader({ counts }: { counts: DayCounts }) {
   const now = Date.now();
   const from = startOfDay(now);
+  // The next local midnight, not 24 hours on: a clock change makes a day
+  // 23 or 25 hours long.
+  const to = new Date(from).setDate(new Date(from).getDate() + 1);
   const pattern = useUsagePattern({
     from,
-    to: from + DAY_MS,
+    to,
     groupBy: "harness",
   });
   const week = useUsageSeries({
     from: new Date(from).setDate(new Date(from).getDate() - (WEEK_DAYS - 1)),
-    to: from + DAY_MS,
+    to,
     grain: "day",
     groupBy: "harness",
   });

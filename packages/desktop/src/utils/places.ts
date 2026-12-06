@@ -31,7 +31,8 @@ import type { RecentDocument } from "@/modules/recent-documents";
 import { seenKey } from "@/modules/seen";
 import { attentionReason, type AttentionItem } from "@/utils/attention";
 
-/** The newest prompts a document's thread shows. */
+/** The newest prompts a document's thread shows, besides any still
+ *  running or waiting. */
 const THREAD_ROUNDS = 2;
 
 /** What a thread line says first, as its glyph. */
@@ -110,11 +111,13 @@ function itemLine(item: AttentionItem, key: string): PlaceLine {
       return { key, glyph: "sign-in", item };
     case "question":
       return { key, glyph: "question", text: item.question, item };
+    // What a result says is read off the item (`itemOutcome`): its files
+    // changed, then its words.
     case "failed":
     case "unavailable":
-      return { key, glyph: "failed", text: item.preview, turn, item };
+      return { key, glyph: "failed", turn, item };
     case "finished":
-      return { key, glyph: "new", text: item.preview, turn, item };
+      return { key, glyph: "new", turn, item };
   }
 }
 
@@ -145,11 +148,7 @@ function roundLine(
 ): PlaceLine {
   const key = `round:${round.turnId}`;
   const turn = { taskId: round.taskId, turnId: round.turnId };
-  if (item) {
-    const line = itemLine(item, key);
-    // A round's own result says what it was asked when it has no preview.
-    return { ...line, text: line.text ?? round.prompt, turn };
-  }
+  if (item) return { ...itemLine(item, key), turn };
   if (isLiveRound(round)) {
     return { key, glyph: "running", text: round.prompt, turn };
   }
@@ -216,6 +215,7 @@ type PlaceRows = {
   seen: ReadonlyMap<string, number>;
   /** Local midnight: what is older is Earlier. */
   startOfToday: number;
+  /** Quiet places shown, at most. */
   limit: number;
 };
 
@@ -279,9 +279,13 @@ function documentPlace(
   { rounds, ...document }: DocumentRows,
   itemByRound: ReadonlyMap<string, AttentionItem>,
 ): Place {
+  // The newest few, and any older one still running or waiting on the user.
   const thread = [...rounds]
     .sort((a, b) => b.startedAt - a.startedAt)
-    .slice(0, THREAD_ROUNDS)
+    .filter(
+      (round, i) =>
+        i < THREAD_ROUNDS || isLiveRound(round) || itemByRound.has(round.turnId),
+    )
     .reverse();
   const lines = thread.map((round) =>
     roundLine(round, itemByRound.get(round.turnId)),
@@ -354,7 +358,11 @@ export function derivePlaces(rows: PlaceRows): Places {
       ),
   ];
   places.sort((a, b) => RANK[a.state] - RANK[b.state] || b.at - a.at);
-  return summarize(places.slice(0, rows.limit), rows.startOfToday);
+  // The limit trims history: what waits, runs or is new always shows.
+  const shown = places.filter(
+    (place, i) => i < rows.limit || place.state !== "quiet",
+  );
+  return summarize(shown, rows.startOfToday);
 }
 
 function summarize(shown: Place[], startOfToday: number): Places {

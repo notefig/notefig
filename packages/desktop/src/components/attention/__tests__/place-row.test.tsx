@@ -83,7 +83,7 @@ describe("PlaceRow", () => {
         id: "perm_1",
         taskId: "task_w",
         sessionId: "s",
-        title: "Edit src/utils/format.ts",
+        title: "rm -rf *.md `tmp`",
         status: "pending",
         requestedAt: NOW - 30_000,
         options: [
@@ -106,7 +106,7 @@ describe("PlaceRow", () => {
     ).toBe("needs-you");
     expect(
       host.querySelector("[data-place-line='approval']")?.textContent,
-    ).toContain("Edit src/utils/format.ts");
+    ).toContain("rm -rf *.md `tmp`");
     act(() =>
       (
         host.querySelector(
@@ -117,6 +117,36 @@ describe("PlaceRow", () => {
     expect(respond).toHaveBeenCalledWith("perm_1", {
       outcome: { outcome: "selected", optionId: "once" },
     });
+  });
+
+  it("says what a finished prompt left: its files, then its words, or that it finished", () => {
+    const result = (overrides: Partial<AttentionItem>): AttentionItem => ({
+      id: "prompt-round:turn_1",
+      target: { kind: "document", id: DOC },
+      kind: "bau",
+      taskId: "task_w",
+      turnId: "turn_1",
+      since: NOW - 30_000,
+      workspaceKey: "/ws/notefig",
+      ...overrides,
+    });
+    const line = (item: AttentionItem) => {
+      const host = render(
+        createElement(PlaceRow, {
+          place: documentPlace("completed", [item]),
+          active: false,
+        }),
+      );
+      const text = host.querySelector("[data-place-line='new']")?.textContent;
+      act(() => root?.unmount());
+      root = null;
+      return text;
+    };
+    expect(line(result({ touchedFiles: 2, preview: "Done." }))).toBe(
+      "2 files changed · Done.",
+    );
+    // No words kept (a transcript not loaded since a restart): still news.
+    expect(line(result({}))).toBe("Finished");
   });
 
   it("is a quiet row with its prompt ticked off once nothing is new", () => {
