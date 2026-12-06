@@ -179,6 +179,13 @@ export function ReadOnlyChoices({
 export const choiceChipBaseClass =
   "flex items-center gap-1.5 rounded-md border border-border px-2 py-0.5 text-xs text-foreground/80";
 
+/** A chip that answers: the widget's live options, and a permission
+ *  request's (./permission-ask.tsx). */
+export const choiceChipClass = cn(
+  choiceChipBaseClass,
+  "[--control-gap:0.375rem] cursor-pointer transition-colors hover:bg-accent hover:text-foreground",
+);
+
 function SummaryLine({
   summary,
   expandable,

@@ -490,7 +490,8 @@ test.describe("agent workflows", () => {
       await expect(card).toBeVisible({ timeout: 15_000 });
       await expect(card).toContainText("Run rm -rf build/");
       await expect(card.getByRole("button", { name: "Never" })).toBeVisible();
-      await card.getByRole("button", { name: "Not now" }).click();
+      // The harness's "Not now" (reject_once) reads as every harness's Deny.
+      await card.getByRole("button", { name: "Deny" }).click();
       await expect(card).toBeHidden();
 
       await waitForIdle(page);
@@ -507,20 +508,29 @@ test.describe("agent workflows", () => {
       expect(request?.response?.outcome?.outcome).toBe("selected");
     });
 
-    test("a request offering an allow option is granted silently", async ({
+    test("a request offering an allow option asks too; Allow runs the tool", async ({
       page,
       context,
     }) => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       const { recording } = await sessionWith(page, "perm-allow", "permission-auto-grant.json");
-      await sendAndSettle(page, promptTextOf(recording));
+      await sendPrompt(page, promptTextOf(recording));
+      await waitForRunning(page);
 
-      await expect(permissionCard(page)).toHaveCount(0);
+      const card = permissionCard(page);
+      await expect(card).toContainText("Write scratch.md", { timeout: 15_000 });
+      // A lasting grant is the user's to give: it is on offer, not taken.
+      await expect(card.getByRole("button", { name: "Always" })).toBeVisible();
+      await card.getByRole("button", { name: "Allow", exact: true }).click();
+      await expect(card).toBeHidden();
+
+      await waitForIdle(page);
       await expect(toolCards(page, "Write").first()).toHaveAttribute("data-tool-status", "completed");
-      // The blanket grant answers inside the client — no permission row is
-      // ever published, so the session's recording shows no request either.
       const tape = await exportRecording(page);
-      expect(tape.turns[0].events.some((e) => e.kind === "request")).toBe(false);
+      const request = tape.turns[0].events.find((e) => e.kind === "request") as
+        | { response?: { outcome?: { outcome?: string } } }
+        | undefined;
+      expect(request?.response?.outcome?.outcome).toBe("selected");
     });
   });
 

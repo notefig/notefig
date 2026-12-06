@@ -43,6 +43,7 @@ const demoHost: PromptWidgetHost = {
 
   dispatchPrompt: ({ text }) => ({ turnId: "trn_demo", sentPrompt: text }),
   cancelTask: noop,
+  respondPermission: noop,
   removeQueuedPrompt: noop,
   ensureRuntime: () => true,
 
@@ -74,7 +75,6 @@ const demoHost: PromptWidgetHost = {
   // icons from the editor. Permission/auth never come up in the scripts.
   slots: {
     Markdown,
-    PermissionCard: () => null,
     AuthCard: () => null,
     FileIcon: FileTypeIcon,
     DirectiveIcon,
