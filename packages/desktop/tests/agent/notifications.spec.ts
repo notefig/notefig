@@ -25,11 +25,42 @@ const everything = (page: Page) => page.getByRole("button", { name: /^Everything
 const sessionPlace = (page: Page) =>
   page.locator("[data-place]").filter({ hasText: "/permission-later" });
 
+/** Counts the notes chimes play (modules/chimes): each is an oscillator. */
+async function countChimeNotes(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { chimeNotes: number };
+    w.chimeNotes = 0;
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      w.chimeNotes++;
+      return create.call(this);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { chimeNotes: number }).chimeNotes);
+}
+
 /** A session whose agent asks in five seconds, with another tab in front
- *  by then — and the sidebar closed, unless `withEverything`. */
-async function askFromBehind(page: Page, name: string, { withEverything = false } = {}) {
+ *  by then — and the sidebar closed, unless `withEverything`. `mute` picks
+ *  that option for notification sounds in settings first. */
+async function askFromBehind(
+  page: Page,
+  name: string,
+  { withEverything = false, mute }: { withEverything?: boolean; mute?: string } = {},
+) {
   await setupTestDatabase(page, name);
   await startMockSession(page, `/workspace/${name}`);
+  if (mute) {
+    await page.keyboard.press("Control+Shift+Comma");
+    const row = page
+      .locator("div")
+      .filter({ has: page.getByRole("heading", { name: "Notification sounds" }) })
+      .filter({ has: page.getByRole("combobox") })
+      .last();
+    await row.getByRole("combobox").click();
+    await page.getByRole("option", { name: mute }).click();
+    await expect(row.getByRole("combobox")).toContainText("Muted until");
+    await page.keyboard.press("Escape");
+  }
   // The sidebar is open (on Sessions).
   if (withEverything) await everything(page).click();
   else await page.keyboard.press("Control+Backslash");
@@ -68,12 +99,24 @@ test.describe("notifications", () => {
     );
   });
 
-  test("nothing toasts beside Everything", async ({ page }) => {
+  test("nothing toasts beside Everything, but the ask still chimes", async ({ page }) => {
+    const chimeNotes = await countChimeNotes(page);
     await askFromBehind(page, "notify-everything", { withEverything: true });
     await expect(page.locator("[data-place]").filter({ hasText: "npm test" })).toBeVisible({
       timeout: 15_000,
     });
     await expect(toasts(page)).toHaveCount(0);
+    // The ask's two rising notes.
+    await expect.poll(chimeNotes).toBe(2);
+  });
+
+  test("muted, an ask makes no sound", async ({ page }) => {
+    const chimeNotes = await countChimeNotes(page);
+    await askFromBehind(page, "notify-muted", { withEverything: true, mute: "Mute for 1 hour" });
+    await expect(page.locator("[data-place]").filter({ hasText: "npm test" })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(await chimeNotes()).toBe(0);
   });
 
   test("opening an ask from its toast takes the toast away: the chat asks it", async ({

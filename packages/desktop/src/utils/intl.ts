@@ -180,6 +180,14 @@ i18n
           dictation: "Dictation",
           dictationDesc:
             "Hold {{key}} while you talk to type into a document or a prompt. Audio never leaves your device.",
+          notificationSounds: "Notification sounds",
+          notificationSoundsDesc:
+            "A soft chime when a session asks, finishes or fails, at most one every few seconds.",
+          notificationSoundsOn: "On",
+          notificationSoundsMuteHours_one: "Mute for {{count}} hour",
+          notificationSoundsMuteHours_other: "Mute for {{count}} hours",
+          notificationSoundsOff: "Off",
+          notificationSoundsMutedUntil: "Muted until {{time}}",
           dictationFailed: "Dictation didn't work: {{reason}}",
           automaticUpdates: "Automatic updates",
           automaticUpdatesDesc:

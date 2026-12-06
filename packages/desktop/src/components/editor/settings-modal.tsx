@@ -50,6 +50,7 @@ import { useCore } from "@notefig/core/react";
 import { RELEASE_NOTES_TAB_ID } from "@/modules/tabs";
 import { useFocusedWorkspace } from "@/modules/workspaces/react";
 import { dictationHoldKey, holdKeyLabel } from "@notefig/dictation";
+import { isMuted } from "@/modules/chimes";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useAppUpdater,
@@ -319,6 +320,7 @@ function GeneralSettings({
 
       <ScratchpadOnStartupToggle />
       <DictationToggle />
+      <NotificationSoundsSetting />
 
       <div className="pt-4">
         <h2 className="text-lg font-semibold mb-1">{t("advanced")}</h2>
@@ -686,6 +688,59 @@ function DictationToggle() {
         disabled={!isReady}
         onCheckedChange={(checked) => setSetting("dictationEnabled", checked)}
       />
+    </SettingRow>
+  );
+}
+
+const MUTE_HOURS = [1, 3, 24];
+
+/** On, muted for a while, or off. A mute that is running shows when it
+ *  ends; picking it again restarts it from now. */
+function NotificationSoundsSetting() {
+  const { t } = useTranslation();
+  const { settings, setSetting, isReady } = useAppSettings();
+  const until = settings.notificationSoundsMutedUntil;
+  const value =
+    until === "forever" ? "off" : isMuted(until, Date.now()) ? "until" : "on";
+  const choose = (choice: string) =>
+    setSetting(
+      "notificationSoundsMutedUntil",
+      choice === "on"
+        ? null
+        : choice === "off"
+          ? "forever"
+          : Date.now() + Number(choice) * 3_600_000,
+    );
+  return (
+    <SettingRow
+      title={t("notificationSounds")}
+      description={t("notificationSoundsDesc")}
+    >
+      <Select value={value} onValueChange={choose} disabled={!isReady}>
+        <SelectTrigger className="w-48">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="on">{t("notificationSoundsOn")}</SelectItem>
+          {value === "until" && (
+            <SelectItem value="until" disabled>
+              {t("notificationSoundsMutedUntil", {
+                time: new Date(until as number).toLocaleTimeString([], {
+                  weekday: "short",
+                  hour: "numeric",
+                  minute: "2-digit",
+                }),
+              })}
+            </SelectItem>
+          )}
+          {MUTE_HOURS.map((hours) => (
+            <SelectItem key={hours} value={String(hours)}>
+              {t("notificationSoundsMuteHours", { count: hours })}
+            </SelectItem>
+          ))}
+          <SelectItem value="off">{t("notificationSoundsOff")}</SelectItem>
+        </SelectContent>
+      </Select>
     </SettingRow>
   );
 }

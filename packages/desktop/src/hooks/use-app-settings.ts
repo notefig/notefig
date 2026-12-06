@@ -1,5 +1,6 @@
 import { useKv } from "@/modules/kv/react";
 import type { Theme } from "@/components/theme-provider";
+import type { ChimesMutedUntil } from "@/modules/chimes";
 
 export const SETTINGS_NAMESPACE = "settings";
 
@@ -27,6 +28,9 @@ export interface AppSettings {
    * the same namespace itself.
    */
   dictationEnabled: boolean;
+  /** When notification sounds come back (modules/chimes, which reads this
+   *  key from the same namespace itself); null while they're on. */
+  notificationSoundsMutedUntil: ChimesMutedUntil;
   telemetryConsentVersion: number;
   telemetryInstallId: string | null;
   /**
@@ -44,6 +48,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   autoUpdateEnabled: true,
   scratchpadOnStartup: true,
   dictationEnabled: true,
+  notificationSoundsMutedUntil: null,
   telemetryConsentVersion: 0,
   telemetryInstallId: null,
   lastSeenVersion: null,
