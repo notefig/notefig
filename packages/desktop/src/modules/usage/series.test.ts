@@ -257,6 +257,17 @@ describe("usagePattern", () => {
   });
 });
 
+describe("usagePattern across a clock change", () => {
+  it("counts a 25-hour local day as one day, not 25/24 of one", () => {
+    const from = at(9, 1);
+    const pattern = usagePattern(
+      [bucket(at(9, 1, 9), turn(25, null), { turns: 25 })],
+      { from, to: from + 25 * 3_600_000, groupBy: "harness" },
+    );
+    expect(pattern.hours[9].turns).toBe(25);
+  });
+});
+
 describe("weekdayTokens", () => {
   it("adds each local weekday's tokens per harness, Monday first, the largest first", () => {
     // 2026-10-05 is a Monday; the 11th the Sunday after.

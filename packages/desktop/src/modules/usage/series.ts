@@ -298,7 +298,8 @@ export function usagePattern(
     addBucket(slices[hour], bucket, groupBy);
   }
 
-  const days = Math.max(1, (to - from) / DAY_MS);
+  // Whole days: a local day across a clock change is 23 or 25 hours.
+  const days = Math.max(1, Math.round((to - from) / DAY_MS));
   const keys = rankKeys(slices);
   return {
     hours: slices.map((slice, hour) => ({
