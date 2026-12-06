@@ -85,7 +85,8 @@ function NotificationToast({ row, onDismiss }: { row: NotificationRow; onDismiss
     >
       <NotificationView
         row={row}
-        className="bg-popover shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+        // Solid on hover too: the list's translucent hover would show through.
+        className="bg-popover shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:bg-accent"
         trailing={
           <button
             type="button"
