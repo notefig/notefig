@@ -89,7 +89,9 @@ function MentionRowLabel({ item }: { item: MentionRow }) {
       )}
       {/* One combined label. A file keeps its name whole and its directory
           truncates first; a directive keeps its namespace whole — it says
-          what the row is — and its name truncates. */}
+          what the row is — and its name whole up to a cap (a long model
+          name truncates there). Any shrink at all would cut a short name
+          ("au…"), so it doesn't shrink; the description gives way. */}
       <span className="flex min-w-0 items-baseline" dir="ltr">
         {context && (
           <span
@@ -101,10 +103,9 @@ function MentionRowLabel({ item }: { item: MentionRow }) {
             {context}
           </span>
         )}
-        <span className={item.kind === "file" ? "shrink-0" : "min-w-0 truncate"}>{name}</span>
+        <span className={item.kind === "file" ? "shrink-0" : "max-w-40 shrink-0 truncate"}>{name}</span>
         {detail && (
-          // Gives way long before the name does.
-          <span className="ms-1.5 min-w-0 shrink-[100] truncate text-muted-foreground">
+          <span className="ms-1.5 min-w-0 truncate text-muted-foreground">
             {detail}
           </span>
         )}
