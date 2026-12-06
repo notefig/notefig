@@ -135,11 +135,11 @@ export function attentionOf(rows: {
   const byRound = new Map<string, AttentionKind>();
   let overall: AttentionKind | null = null;
   for (const item of items) {
-    if (item.target.kind === "task") {
+    // A widget's ask blocks its session too: the session shows it.
+    if (item.target.kind === "task" || item.ask) {
       byTask.set(item.taskId, mostPressing(byTask.get(item.taskId) ?? null, item.kind)!);
-    } else if (item.turnId) {
-      byRound.set(item.turnId, item.kind);
     }
+    if (item.target.kind !== "task" && item.turnId) byRound.set(item.turnId, item.kind);
     overall = mostPressing(overall, item.kind);
   }
   return { items, byTask, byRound, overall };

@@ -178,6 +178,18 @@ describe("deriveAttention", () => {
     expect(attention.overall).toBe("bau");
   });
 
+  it("a widget's ask marks its document and its session: the session is blocked on it", () => {
+    const attention = deriveAttention({
+      ...EMPTY,
+      tasks: [task({ taskId: "task_w", status: "running" })],
+      rounds: [round({ turnId: "t_w", status: "live", settledAt: undefined })],
+      runningTurns: [{ taskId: "task_w", turnId: "t_w" }],
+      pendingPermissions: [permission("p1", "task_w")],
+    });
+    expect(attention.byRound.get("t_w")).toBe("error");
+    expect(attention.byTask.get("task_w")).toBe("error");
+  });
+
   it("an error no turn produced is marked from the moment it was entered, not from the last turn", () => {
     // A process that died while idle: the task entered error (updatedAt)
     // after its last settle — an old, seen (or widget) completion.
