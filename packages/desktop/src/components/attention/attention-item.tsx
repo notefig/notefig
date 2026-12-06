@@ -237,21 +237,24 @@ export function AttentionCard({
         className,
       )}
     >
-      <CardHeader
-        item={item}
-        withProject={item.target.kind !== "document"}
-        trailing={trailing}
-      />
-      {item.target.kind === "document" && (
-        <span className="flex min-w-0 items-baseline gap-1.5 text-[0.625rem] text-muted-foreground">
-          <ProjectTag workspaceKey={item.workspaceKey} />
-          {subtitle && (
-            <span className="min-w-0 truncate text-muted-foreground/70">
-              · {subtitle}
-            </span>
-          )}
-        </span>
-      )}
+      {/* The title and the line naming where it is read as one. */}
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <CardHeader
+          item={item}
+          withProject={item.target.kind !== "document"}
+          trailing={trailing}
+        />
+        {item.target.kind === "document" && (
+          <span className="flex min-w-0 items-baseline gap-1.5 text-[0.625rem] text-muted-foreground">
+            <ProjectTag workspaceKey={item.workspaceKey} />
+            {subtitle && (
+              <span className="min-w-0 truncate text-muted-foreground/70">
+                · {subtitle}
+              </span>
+            )}
+          </span>
+        )}
+      </div>
       {said && (
         <span
           title={said}
