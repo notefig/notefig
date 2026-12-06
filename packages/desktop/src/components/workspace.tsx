@@ -36,7 +36,7 @@ import { useWorkspaceCommands } from "@/hooks/use-workspace-commands";
 import { useWorkspacePanels } from "@/hooks/use-workspace-panels";
 import { useSidebarResize } from "@/hooks/use-sidebar-resize";
 import { useSidebarCollapseTween } from "@/hooks/use-sidebar-collapse-tween";
-import { NotificationStack } from "@/components/notifications/notification-stack";
+import { NotificationToasts } from "@/components/notifications/notification-toasts";
 import { removeTabFromLayout } from "@/utils/dockable-layout";
 import { PromptWidgetBoundary } from "@/components/agent/prompt-widget-boundary";
 import { useThrowWorkspaceAccessError } from "@/components/workspace-error-boundary";
@@ -270,7 +270,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
           style={chrome.stackStyle}
         >
           <div className="relative flex min-h-0 flex-1 flex-col overflow-clip">
-            <NotificationStack
+            <NotificationToasts
               activeTabId={activeTabId}
               sidebarCollapsed={isSidebarCollapsed}
               sidebarView={sidebarView}

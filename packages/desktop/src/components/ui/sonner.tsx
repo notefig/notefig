@@ -25,6 +25,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme}
       className="toaster group"
+      // Sonner's 32px, lifted 15px clear of the status bar.
+      offset={47}
       style={SONNER_THEME_VARS}
       toastOptions={{
         classNames: {

@@ -10,25 +10,19 @@
  * leave. A kind never adds or removes a notification itself, so none can
  * be missed or outlive its fact.
  *
- * What belongs to the user, not to a kind, is kept here: that a
- * notification was hidden (×) until something newer arrives under it —
- * even while it is away (its project closed) — and that it already
- * arrived, across a relaunch too, so a relaunch announces nothing. An
- * arrival is announced outside the window (`announce`).
+ * An arrival — or one that is news again (a later `at`) — is announced
+ * on core's hooks (`notifications:arrived`): the window shows it as a
+ * toast (components/notifications), and it is passed on outside the window
+ * (`platform.ui.notify`). What is already there when a kind starts is not
+ * news, so a relaunch announces nothing. The rows are what is true now,
+ * rebuilt from the kinds' facts each launch: nothing here is stored.
  *
  * Each kind adds its id and its rows' detail to `NotificationDetails`;
  * every kind needs a view (components/notifications).
  */
-import { createCollection } from "@tanstack/react-db";
-import {
-  persistedCollectionOptions,
-  type PersistedCollectionPersistence,
-} from "@tanstack/db-sqlite-persistence-core";
-import { defineModule } from "@notefig/core";
+import { createCollection, localOnlyCollectionOptions } from "@tanstack/react-db";
+import { defineModule, type Hooks } from "@notefig/core";
 import { platformModule } from "@/core/services";
-
-export const NOTIFICATIONS_COLLECTION_ID = "notifications";
-const HIDDEN_AWAY_COLLECTION_ID = "notifications-hidden-away";
 
 /** Kind id → what its rows carry. Each kind's module adds its own. */
 export interface NotificationDetails {}
@@ -41,7 +35,7 @@ export type NotificationUrgency = "ask" | "error" | "news";
 export interface NotificationDraft<K extends NotificationKindId = NotificationKindId> {
   /** The kind's own id for what it is about: one notification per key. */
   key: string;
-  /** When it became news. A later one is news again: it comes back if hidden. */
+  /** When it became news. A later one is news again: announced anew. */
   at: number;
   urgency: NotificationUrgency;
   /** The tab it already shows in, if any: while that tab is in front, the
@@ -55,8 +49,6 @@ export type NotificationRow = {
     /** `${kind}:${key}` */
     id: string;
     kind: K;
-    /** When the user hid it; it shows again once `at` is later. */
-    hiddenAt?: number;
   };
 }[NotificationKindId];
 
@@ -82,31 +74,11 @@ export interface NotificationsApi {
   readonly collection: ReturnType<typeof createNotificationsCollection>;
   /** Keep a kind's notifications from now on; returns the stop. */
   register<K extends NotificationKindId>(kind: NotificationKind<K>): () => void;
-  /** Out of the notification until something newer arrives under it. It
-   *  is still listed where everything is (Everything's Needs you). */
-  hide(id: string): void;
 }
 
-function createNotificationsCollection(persistence: PersistedCollectionPersistence) {
+function createNotificationsCollection() {
   return createCollection(
-    persistedCollectionOptions<NotificationRow, string>({
-      id: NOTIFICATIONS_COLLECTION_ID,
-      getKey: (row) => row.id,
-      persistence,
-    }),
-  );
-}
-
-/** When the user hid a notification that has since left (its project
- *  closed): if it comes back no newer, it comes back hidden. Only this
- *  module reads it; an entry leaves when its notification returns. */
-function createHiddenAwayCollection(persistence: PersistedCollectionPersistence) {
-  return createCollection(
-    persistedCollectionOptions<{ id: string; hiddenAt: number }, string>({
-      id: HIDDEN_AWAY_COLLECTION_ID,
-      getKey: (row) => row.id,
-      persistence,
-    }),
+    localOnlyCollectionOptions<NotificationRow, string>({ getKey: (row) => row.id }),
   );
 }
 
@@ -116,39 +88,24 @@ const changed = (row: NotificationRow, draft: NotificationDraft) =>
   row.place !== draft.place ||
   JSON.stringify(row.detail) !== JSON.stringify(draft.detail);
 
-export function createNotifications({
-  persistence,
-  announce,
-}: {
-  persistence: PersistedCollectionPersistence;
-  /** Tell the user outside the window that something arrived. */
-  announce: (text: NotificationText) => void;
-}): NotificationsApi {
-  const collection = createNotificationsCollection(persistence);
-  const hiddenAway = createHiddenAwayCollection(persistence);
+export function createNotifications({ hooks }: { hooks: Hooks }): NotificationsApi {
+  const collection = createNotificationsCollection();
 
   /** What `kind` says now, made this module's rows. Arrivals are
    *  announced unless `quiet` (the first pass: what was there already). */
   function reconcile<K extends NotificationKindId>(kind: NotificationKind<K>, quiet: boolean) {
     const drafts = new Map(kind.current().map((draft) => [`${kind.id}:${draft.key}`, draft]));
     const rows = collection.toArray.filter((row) => row.kind === kind.id);
-    const gone = rows.filter((row) => !drafts.has(row.id));
+    const gone = rows.filter((row) => !drafts.has(row.id)).map((row) => row.id);
     const arrived = [...drafts].filter(([id]) => !collection.has(id));
     const moved = rows.filter((row) => drafts.has(row.id) && changed(row, drafts.get(row.id)!));
-    const leaving = gone.flatMap(({ id, hiddenAt }) => (hiddenAt ? [{ id, hiddenAt }] : []));
-    const returning = arrived.flatMap(([id]) => (hiddenAway.has(id) ? [id] : []));
     // One write each, not one per row (per-row writes in a loop are quadratic).
-    if (leaving.length > 0) hiddenAway.insert(leaving);
-    if (gone.length > 0) collection.delete(gone.map((row) => row.id));
+    if (gone.length > 0) collection.delete(gone);
     if (arrived.length > 0) {
       collection.insert(
-        arrived.map(
-          ([id, draft]) =>
-            ({ ...draft, id, kind: kind.id, hiddenAt: hiddenAway.get(id)?.hiddenAt }) as NotificationRow,
-        ),
+        arrived.map(([id, draft]) => ({ ...draft, id, kind: kind.id }) as NotificationRow),
       );
     }
-    if (returning.length > 0) hiddenAway.delete(returning);
     if (moved.length > 0) {
       collection.update(
         moved.map((row) => row.id),
@@ -160,7 +117,10 @@ export function createNotifications({
     if (quiet) return;
     const newer = moved.filter((row) => drafts.get(row.id)!.at > row.at).map((row) => row.id);
     for (const id of [...arrived.map(([id]) => id), ...newer]) {
-      announce(kind.describe(drafts.get(id)!));
+      hooks.emit("notifications:arrived", {
+        row: collection.get(id)!,
+        text: kind.describe(drafts.get(id)!),
+      });
     }
   }
 
@@ -181,9 +141,8 @@ export function createNotifications({
         });
       };
       const subscriptions = kind.watch.map((source) => source.subscribeChanges(revalidate));
-      // Never written before both have loaded: a write before hydration is
-      // lost on the next launch (modules/kv's `upsert`).
-      void Promise.all([collection.preload(), hiddenAway.preload(), kind.ready()]).then(() => {
+      // Before what it reads has loaded, everything would look new.
+      void kind.ready().then(() => {
         if (!live) return;
         ready = true;
         reconcile(kind, true);
@@ -193,34 +152,27 @@ export function createNotifications({
         for (const subscription of subscriptions) subscription.unsubscribe();
       };
     },
-    hide(id) {
-      if (!collection.has(id)) return;
-      collection.update(id, (row) => {
-        row.hiddenAt = Date.now();
-      });
-    },
   };
-}
-
-/** Whether a notification shows: not hidden, or newer than when it was. */
-export function isShown(row: Pick<NotificationRow, "at" | "hiddenAt">): boolean {
-  return row.hiddenAt === undefined || row.at > row.hiddenAt;
 }
 
 declare module "@notefig/core" {
   interface CoreModules {
     notifications: NotificationsApi;
   }
+  interface CoreHookMap {
+    /** A notification arrived, or is news again: `text` is what it says
+     *  outside the window. */
+    "notifications:arrived": { row: NotificationRow; text: NotificationText };
+  }
 }
 
 export const notificationsModule = defineModule({
   name: "notifications",
   needs: [platformModule],
-  register: (ctx) => {
-    const platform = ctx.use("platform");
-    return createNotifications({
-      persistence: platform.db.get(),
-      announce: (text) => platform.ui.notify?.(text),
-    });
+  register: (ctx) => createNotifications({ hooks: ctx.hooks }),
+  // Outside the window, too, where the platform can say it.
+  boot: (_, ctx) => {
+    const { ui } = ctx.use("platform");
+    return ctx.hooks.on("notifications:arrived", ({ text }) => ui.notify?.(text));
   },
 });

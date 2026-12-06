@@ -9,6 +9,7 @@
  * here, so nothing navigates away.
  */
 import { useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
 import type {
   AgentPermissionRequestRow,
@@ -26,7 +27,6 @@ import {
   SectionTitle,
 } from "@/components/attention/attention-sections";
 import { AttentionNotificationItem } from "@/components/attention/attention-item";
-import { NotificationStackView } from "@/components/notifications/notification-stack";
 import { DayHeaderView, startOfDay } from "@/components/attention/day-header";
 import { PlaceRow } from "@/components/attention/place-row";
 
@@ -542,7 +542,7 @@ function SidebarFrame({ rem, children }: { rem: number; children: ReactNode }) {
   );
 }
 
-/** The notification's own frame: the top of the dock, on the right. */
+/** The toaster's corner: the bottom of the window, at the end. */
 function NoticeFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex w-[22rem] shrink-0 justify-end rounded-xl border border-border bg-background p-3">
@@ -560,18 +560,20 @@ function Row({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Toasts as the toaster stacks them, expanded (hovered): the newest at
+ *  the bottom. */
 function Notice({ items }: { items: AttentionItem[] }) {
-  const [index, setIndex] = useState(0);
   return (
-    <NotificationStackView
-      entries={items.map((item) => ({
-        id: item.id,
-        render: (frame) => <AttentionNotificationItem item={item} {...frame} />,
-      }))}
-      index={index}
-      onStep={setIndex}
-      onHide={() => {}}
-    />
+    <div className="flex w-[356px] flex-col gap-3.5">
+      {items.map((item) => (
+        <AttentionNotificationItem
+          key={item.id}
+          item={item}
+          className="bg-popover shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+          trailing={<X className="size-3 text-muted-foreground" />}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -592,11 +594,7 @@ export function AttentionHarness() {
       // and the theme switch opt back in.
       onClickCapture={(event) => {
         const target = event.target as HTMLElement;
-        if (
-          target.closest("[data-harness-live]") ||
-          target.closest("[aria-label='Next']")
-        )
-          return;
+        if (target.closest("[data-harness-live]")) return;
         event.stopPropagation();
         event.preventDefault();
       }}
@@ -690,19 +688,19 @@ export function AttentionHarness() {
           </Row>
         ))}
 
-        <Row title="Notification · an ask, then a finished turn (› steps)">
+        <Row title="Toasts · an ask, then a finished turn">
           <NoticeFrame>
             <Notice items={[ASKS[0].item, NEWS[0].item]} />
           </NoticeFrame>
         </Row>
 
-        <Row title="Notification · three asks, paged (› steps)">
+        <Row title="Toasts · three asks">
           <NoticeFrame>
             <Notice items={[ASKS[0].item, ASKS[3].item, ASKS[4].item]} />
           </NoticeFrame>
         </Row>
 
-        <Row title="Notification · finished turns only, paged">
+        <Row title="Toasts · finished turns">
           <NoticeFrame>
             <Notice items={NEWS.slice(0, 3).map((entry) => entry.item)} />
           </NoticeFrame>

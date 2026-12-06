@@ -335,7 +335,7 @@ export function AttentionPill({
       title={outcome || undefined}
       onClick={() => jumpToItem(core, item)}
       onKeyDown={(event) => {
-        // Enter on the pager or × inside is theirs, not the pill's.
+        // Enter on the × inside is its own, not the pill's.
         if (event.key === "Enter" && event.target === event.currentTarget)
           jumpToItem(core, item);
       }}
