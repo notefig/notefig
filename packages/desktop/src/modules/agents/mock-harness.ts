@@ -659,6 +659,66 @@ function flaky(options: Json): MockScenario {
   };
 }
 
+/** What `/permission` asks to do, in turn: a short command, a long one
+ *  (to see how it wraps), a read, then an edit — which the app answers
+ *  itself, as it does every Claude edit: granted once it holds the file
+ *  (agent-service), so it never reaches the user. */
+const ASKS: { title: string; kind: string; rawInput: Json }[] = [
+  { title: "npm test", kind: "execute", rawInput: { command: "npm test" } },
+  {
+    title: "git grep | xargs sed",
+    kind: "execute",
+    rawInput: {
+      command: `git grep -l "formatTimeAgoShort" | xargs sed -i '' 's/formatTimeAgoShort/formatShortAge/g' && git grep -n "formatShortAge" | wc -l; cd packages/desktop && npx tsc --noEmit -p . 2>&1 | tail -5`,
+    },
+  },
+  { title: "Read package.json", kind: "read", rawInput: { file_path: "package.json" } },
+  {
+    title: "Edit README.md",
+    kind: "edit",
+    rawInput: { file_path: "README.md", old_string: "Notes.", new_string: "Notes, edited." },
+  },
+];
+
+/** The choices Claude offers on an ask. */
+const ASK_OPTIONS: Json[] = [
+  { optionId: "allow_always", name: "Always Allow", kind: "allow_always" },
+  { optionId: "allow", name: "Allow", kind: "allow_once" },
+  { optionId: "reject", name: "Reject", kind: "reject_once" },
+];
+
+/**
+ * Ask before each of `count` tools, one after another, as a harness does
+ * mid-turn: the tool shows pending, the ask goes to the client, and the
+ * tool runs or fails on the answer. Stops at a cancel.
+ */
+function asking(
+  options: Json,
+  { delayMs = 0, choices = ASK_OPTIONS }: { delayMs?: number; choices?: Json[] } = {},
+): MockScenario {
+  const count = Math.max(1, Number(options?.failures ?? 1));
+  return async (ctx) => {
+    await say(ctx, "Let me take a look. ");
+    await ctx.sleep(delayMs);
+    for (let index = 0; index < count && !ctx.signal.aborted; index++) {
+      const ask = ASKS[index % ASKS.length]!;
+      const toolCallId = `mock_ask_${Date.now().toString(36)}_${index}`;
+      ctx.emit({ sessionUpdate: "tool_call", toolCallId, ...ask, status: "pending" });
+      const { outcome } = await ctx.request("session/request_permission", {
+        sessionId: ctx.sessionId,
+        toolCall: { toolCallId, ...ask },
+        options: choices,
+      });
+      if (outcome?.outcome === "cancelled") return { stopReason: "cancelled" };
+      const chosen = choices.find((choice) => choice.optionId === outcome?.optionId);
+      const allowed = String(chosen?.kind ?? "").startsWith("allow");
+      ctx.emit({ sessionUpdate: "tool_call_update", toolCallId, status: allowed ? "completed" : "failed" });
+      await say(ctx, allowed ? `Done: ${ask.title}. ` : `Skipped, as asked: ${ask.title}. `);
+    }
+    return { stopReason: ctx.signal.aborted ? "cancelled" : "end_turn" };
+  };
+}
+
 const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: MockScenarioFactory }> = {
   error: {
     description: "Fail the turn with an API error; the agent stays up",
@@ -740,6 +800,20 @@ const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: 
       });
       fail("Claude AI usage limit reached (mock)");
     },
+  },
+  permission: {
+    description: "Ask before running a tool, N tools in a row; the turn waits on each answer",
+    hint: "number of asks (default 1)",
+    play: (options) => asking(options),
+  },
+  "permission-later": {
+    description: "Ask in 5 seconds: time to leave the chat and see the ask find you",
+    hint: "number of asks (default 1)",
+    play: (options) => asking(options, { delayMs: 5_000 }),
+  },
+  "permission-reject-only": {
+    description: "Ask with no way to allow: the only choice is to reject",
+    play: (options) => asking(options, { choices: ASK_OPTIONS.filter((choice) => choice.kind === "reject_once") }),
   },
   refusal: {
     description: "End the turn as a refusal",
