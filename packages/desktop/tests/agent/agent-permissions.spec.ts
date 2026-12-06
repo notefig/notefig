@@ -123,23 +123,6 @@ test.describe("agent permissions", () => {
     await expect(permissionCard(page)).toBeVisible({ timeout: 15_000 });
   });
 
-  test("a project set to approve grants its sessions' asks", async ({ page }) => {
-    await setupTestDatabase(page, "perm-project");
-    await startMockSession(page, "/workspace/perm-project");
-
-    await page.getByRole("button", { name: "Settings" }).first().click();
-    const row = page
-      .getByText(/Approve agents' requests in/)
-      .locator("xpath=ancestor::*[.//*[@role='switch']][1]");
-    await row.getByRole("switch").click();
-    await expect(row.getByRole("switch")).toHaveAttribute("aria-checked", "true");
-    await page.keyboard.press("Escape");
-
-    await sendAndSettle(page, "/permission 2");
-    await expect(permissionCard(page)).toHaveCount(0);
-    await expect(page.getByText("Done: git grep | xargs sed.")).toBeVisible();
-  });
-
   test("in the prompt widget, the ask is answered with its chips", async ({ page }) => {
     await setupTestDatabase(page, "perm-widget");
     const editor = await openDocument(page, "/workspace/perm-widget", "notes.md", DOC);

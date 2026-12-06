@@ -4,7 +4,8 @@
  * harness's commands or skills, `@context:compact` compacts the session's
  * context (the harness's own compaction, not one of its skills), and
  * `@permissions:auto` / `@permissions:ask` say whether the session's
- * permission requests are granted without asking (agent-permissions).
+ * permission requests are granted without asking (`autoApprove` on the
+ * task row).
  * What they offer is the session's own, as it last reported it, else its
  * harness's catalog (`core.harnesses`) — what a session would offer before
  * one exists.

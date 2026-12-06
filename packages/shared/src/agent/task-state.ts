@@ -129,7 +129,7 @@ export type AgentTaskRow = {
   /**
    * The session grants its permission requests without asking: told so by
    * a prompt (`@permissions:auto`), until one says otherwise. Absent, its
-   * requests ask (unless its project approves on its own).
+   * requests ask.
    */
   autoApprove?: true;
 };

@@ -524,7 +524,7 @@ export class NotefigAcpClient implements Client {
    *   - The pairing secret gates the whole tunnel; nothing untrusted can reach
    *     this method.
    * Prefer `allow_once`: a lasting grant stays with the harness, where
-   * `@permissions:ask` or turning project approval off can't take it back.
+   * `@permissions:ask` can't take it back.
    * Lasting grants are the user's explicit choice in the broker.
    */
   async requestPermission(

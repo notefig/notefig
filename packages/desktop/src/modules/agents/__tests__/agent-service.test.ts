@@ -10,8 +10,6 @@ import {
 import type { AgentStore } from "../agent-collections";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
 import { APP_DIR_NAME } from "@/utils/app-dir";
-import { workspaceKey } from "@/utils/path";
-import { PROJECT_APPROVAL_NAMESPACE } from "../agent-permissions";
 import type { AgentTask } from "../agent-service";
 import { testAgents } from "@/testing/test-agents";
 import { INITIAL_SYNC_STATE } from "@/modules/sync";
@@ -503,17 +501,6 @@ describe("AgentTask vertical slice", () => {
     task.prompt("and again", { approval: "ask" });
     await vi.waitFor(() => expect(pendingPerms(task.taskId)).toHaveLength(1));
     expect(store.tasks.get(task.taskId)?.autoApprove).toBeUndefined();
-  });
-
-  it("grants on its own in a project that approves its agents' requests", async () => {
-    const { client, asked } = askingOnce();
-    deps.kv.collection(PROJECT_APPROVAL_NAMESPACE).insert({ key: workspaceKey("/ws"), value: true });
-    const task = new TaskManager(deps, "/ws").createTask(harness);
-    await task.start(() => client);
-    await runPrompt(task, "run the tests");
-
-    expect(asked.outcome).toEqual({ outcome: "selected", optionId: "allow" });
-    expect(pendingPerms(task.taskId)).toHaveLength(0);
   });
 
   it("publishes a reject-only permission request and settles it via the collection", async () => {

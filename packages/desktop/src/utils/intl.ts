@@ -568,8 +568,6 @@ i18n
           agentCompactDirective: "Free up context",
           agentPermissionsAutoDirective: "Approve this session's requests without asking",
           agentPermissionsAskDirective: "Ask before this session's requests again",
-          agentProjectApproval: "Approve agents' requests in {{project}}",
-          agentProjectApprovalDesc: "Grant every permission request from this project's sessions without asking. Kept on this machine only.",
           agentCompactHint: "The context is {{percent}}% full. Compacting summarizes the conversation so far to free it.",
           agentTurnFailed: "Turn failed:",
           agentThinking: "Thinking…",

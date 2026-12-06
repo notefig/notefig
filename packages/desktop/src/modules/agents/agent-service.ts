@@ -36,7 +36,6 @@ import { resolveWorkspacePath } from "@/utils/fs";
 import { path as pathutil, workspaceKey } from "@/utils/path";
 import { APP_DIR_NAME } from "@/utils/app-dir";
 import type { KvApi } from "@/modules/kv";
-import { approvesOnItsOwn } from "./agent-permissions";
 import {
   callsAppTool,
   needsSignIn,
@@ -697,8 +696,8 @@ export class AgentTask {
   }
 
   /**
-   * A permission request granted without asking: the session or its
-   * project approves on its own (agent-permissions); a call to one of the
+   * A permission request granted without asking: the session was told to
+   * (`@permissions:auto`, kept on its row until `@permissions:ask`); a call to one of the
    * app's own tools, which ask the user themselves where it matters
    * (`requiresPermission`); or a write the harness is only made to ask
    * about so sync can check it — inside the project, and not refused
@@ -706,7 +705,7 @@ export class AgentTask {
    * reaches the user.
    */
   private grantsOnItsOwn(call: RequestPermissionRequest["toolCall"]): boolean {
-    if (approvesOnItsOwn(this.deps.kv, this.store.tasks.get(this.taskId))) return true;
+    if (this.store.tasks.get(this.taskId)?.autoApprove) return true;
     if (callsAppTool(this.adapter, call)) return true;
     const write = this.adapter.pendingWrite?.(call.rawInput);
     return !!write && resolveWorkspacePath(this.workspacePath, write.path).ok;
