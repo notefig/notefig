@@ -35,7 +35,9 @@ test.describe("notifications", () => {
     const card = notification(page).locator("[data-attention-card]");
     await expect(card).toContainText("npm test", { timeout: 15_000 });
     await card.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(notification(page)).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+    // The turn runs on and finishes: that is news of its own.
+    await expect(notification(page).locator('[data-attention-pill="finished"]')).toBeVisible();
 
     // The turn ran on: the tool the user allowed completed.
     await page.keyboard.press("Control+Backslash");
