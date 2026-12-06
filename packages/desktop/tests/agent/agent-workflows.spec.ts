@@ -489,9 +489,10 @@ test.describe("agent workflows", () => {
       const card = permissionCard(page);
       await expect(card).toBeVisible({ timeout: 15_000 });
       await expect(card).toContainText("Run rm -rf build/");
-      await expect(card.getByRole("button", { name: "Never" })).toBeVisible();
-      // The harness's "Not now" (reject_once) reads as every harness's Deny.
-      await card.getByRole("button", { name: "Deny" }).click();
+      // Both reject options read as Deny; the harness's own words ("Not
+      // now", "Never") are their titles.
+      await expect(card.locator('[data-permission-option="reject_always"]')).toHaveAttribute("title", "Never");
+      await card.locator('[data-permission-option="reject_once"]').click();
       await expect(card).toBeHidden();
 
       await waitForIdle(page);
