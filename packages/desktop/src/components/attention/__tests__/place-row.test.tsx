@@ -24,12 +24,18 @@ function render(
   node: ReturnType<typeof createElement>,
   respondPermission = vi.fn(),
 ) {
-  // The agents facade is all a row drives; the rest is a test core.
+  // The agents facade is all a row drives, and an empty transcript all it
+  // reads; the rest is a test core.
   const base = createTestCore();
-  const agents = { task: () => ({ respondPermission }) };
+  const stubs: Record<string, unknown> = {
+    agents: { task: () => ({ respondPermission }) },
+    agentStore: { entriesForTask: () => [] },
+  };
   const core = new Proxy(base, {
     get: (target, key) =>
-      key === "agents" ? agents : Reflect.get(target, key),
+      typeof key === "string" && key in stubs
+        ? stubs[key]
+        : Reflect.get(target, key),
   });
   const host = document.createElement("div");
   document.body.appendChild(host);

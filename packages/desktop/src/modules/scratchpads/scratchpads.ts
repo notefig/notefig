@@ -27,7 +27,7 @@
 import { defineModule } from "@notefig/core";
 import type { FileSystemSurface } from "@/adapters/platform-adapter.interface";
 import { SETTINGS_NAMESPACE } from "@/hooks/use-app-settings";
-import { path as pathutil } from "@/utils/path";
+import { path as pathutil, relativeTreePath } from "@/utils/path";
 import { stripPromptMarkers } from "@notefig/widgets";
 import {
   APP_DIR_NAME,
@@ -173,6 +173,14 @@ export function isScratchpadFileRow(row: {
     row.relativePath.startsWith(prefix) &&
     !row.relativePath.slice(prefix.length).includes("/")
   );
+}
+
+/** Whether `path`, in the workspace at `workspacePath`, is a scratchpad
+ *  (no workspace path known: not one). */
+export function isScratchpadPath(workspacePath: string | undefined, path: string): boolean {
+  if (workspacePath === undefined) return false;
+  const relativePath = relativeTreePath(workspacePath, path);
+  return isScratchpadFileRow({ relativePath, type: "file" });
 }
 
 /** Most recent by mtime; ties/missing stats fall back to basename compare

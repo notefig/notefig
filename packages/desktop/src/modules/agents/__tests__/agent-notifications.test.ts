@@ -28,7 +28,7 @@ describe("agent notifications", () => {
       requests: [request(10, 20), request(9, 10)],
       tasks: new Map([["task_1", task]]),
       runningTurnOf: () => null,
-      documentOfTurn: () => undefined,
+      roundOf: () => undefined,
     });
     expect(head?.key).toBe("task_1_perm_9");
   });

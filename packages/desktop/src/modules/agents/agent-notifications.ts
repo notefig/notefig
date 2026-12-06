@@ -23,9 +23,11 @@ import {
   notificationsModule,
   type NotificationDraft,
 } from "@/modules/notifications";
-import { promptRoundsModule } from "@/modules/prompt-rounds";
+import { promptRoundsModule, type PromptRoundRow } from "@/modules/prompt-rounds";
+import { isScratchpadPath } from "@/modules/scratchpads";
 import { lastSeenAt, seenModule } from "@/modules/seen";
 import { agentTabId } from "@/modules/tabs";
+import { getFileName } from "@/utils/fs";
 import { workspaceKey } from "@/utils/path";
 import i18n from "@/utils/intl";
 import { agentStoreModule } from "./agent-collections";
@@ -38,6 +40,11 @@ declare module "@/modules/notifications" {
       turnId: string | null;
       requestId: string;
       workspaceKey: string;
+      /** Asked in a widget's round: its document, whether that is a
+       *  scratchpad, and the round's prompt — where the ask is answered. */
+      documentPath?: string;
+      isScratchpad?: true;
+      prompt?: string;
     };
     "agent:session": {
       taskId: string;
@@ -71,8 +78,8 @@ export function permissionNotifications(rows: {
   requests: AgentPermissionRequestRow[];
   tasks: ReadonlyMap<string, AgentTaskRow>;
   runningTurnOf: (taskId: string) => string | null;
-  /** Where a widget's turn shows: its document. */
-  documentOfTurn: (turnId: string) => string | undefined;
+  /** A widget's turn's round: where it shows. */
+  roundOf: (turnId: string) => PromptRoundRow | undefined;
 }): NotificationDraft<"agent:permission">[] {
   const heads = new Map<string, AgentPermissionRequestRow>();
   for (const request of [...rows.requests].sort((a, b) => a.requestedAt - b.requestedAt)) {
@@ -84,18 +91,26 @@ export function permissionNotifications(rows: {
     const task = rows.tasks.get(request.taskId);
     if (!task) return [];
     const turnId = rows.runningTurnOf(request.taskId);
+    const round = turnId ? rows.roundOf(turnId) : undefined;
     return [
       {
         key: request.id,
         at: request.requestedAt,
         urgency: "ask" as const,
         // Asked in a widget's turn, it is answered on the widget.
-        place: (turnId && rows.documentOfTurn(turnId)) || agentTabId(request.taskId),
+        place: round?.documentPath ?? agentTabId(request.taskId),
         detail: {
           taskId: request.taskId,
           turnId,
           requestId: request.id,
           workspaceKey: workspaceKey(task.workspacePath),
+          ...(round && {
+            documentPath: round.documentPath,
+            prompt: round.prompt,
+            ...(isScratchpadPath(round.workspacePath, round.documentPath)
+              ? { isScratchpad: true as const }
+              : {}),
+          }),
         },
       },
     ];
@@ -213,10 +228,15 @@ export const agentNotificationsModule = defineModule({
           requests: store.permissionRequests.toArray,
           tasks: new Map(store.tasks.toArray.map((task) => [task.taskId, task])),
           runningTurnOf,
-          documentOfTurn: (turnId) => rounds.get(turnId)?.documentPath,
+          roundOf: (turnId) => rounds.get(turnId),
         }),
       describe: ({ detail }) => ({
-        title: i18n.t("attentionPermission", { title: titleOf(store.tasks.get(detail.taskId)) }),
+        title: i18n.t("attentionPermission", {
+          // A widget's names its document; a session's, the session.
+          title: detail.documentPath
+            ? getFileName(detail.documentPath)
+            : titleOf(store.tasks.get(detail.taskId)),
+        }),
         body: store.permissionRequests.get(detail.requestId)?.title,
       }),
     });

@@ -1,9 +1,10 @@
 /**
- * One thing that needs the user, as the notification at the foot of the
- * sidebar shows it: an ask (approval, sign-in, question) is a card with
- * what it is asking and how to answer; a finished or failed turn is a pill
- * that says what it was. The Everything view shows the same items on their
- * places (place-row.tsx).
+ * One thing that needs the user, as its toast shows it: an ask (approval,
+ * sign-in, question) is a card with what it is asking and how to answer; a
+ * finished or failed turn is a pill that says what it was. A widget's is
+ * named by its document first — the file or scratchpad it is in — and a
+ * session's by the session. The Everything view shows the same items on
+ * their places (place-row.tsx).
  */
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +16,7 @@ import { useCore } from "@notefig/core/react";
 import { jumpToRound, jumpToTask } from "@/components/agent/jump-to-task";
 import { SessionGlyph } from "@/components/agent/session-glyph";
 import { FileTypeIcon } from "@/components/editor/file-type-icon";
+import { ScratchpadIcon } from "@/components/editor/scratchpad-icon";
 import { deriveProjectName } from "@/hooks/use-recent-projects";
 import {
   attentionReason,
@@ -78,7 +80,9 @@ function ItemGlyph({
       title={label}
       className="relative flex h-4 w-3.5 shrink-0 items-center justify-center text-muted-foreground"
     >
-      {item.target.kind === "document" ? (
+      {item.isScratchpad ? (
+        <ScratchpadIcon className="size-3" />
+      ) : item.target.kind === "document" ? (
         <FileTypeIcon path={item.target.id} className="size-3.5" />
       ) : (
         <SessionGlyph state="done" session={session} />
@@ -94,21 +98,20 @@ function ItemGlyph({
   );
 }
 
-/** What a row is called: the request when the agent is asking, else the
- *  session's title or the widget round's prompt. */
+/** What a row is called: the question when the agent asks one, else its
+ *  document (a widget's) or its session. */
 function itemTitle(item: AttentionItem, t: Translate): string {
   if (item.question) return item.question;
-  if (item.target.kind === "document")
-    return item.prompt || getFileName(item.target.id);
+  if (item.target.kind === "document") return getFileName(item.target.id);
   return item.task?.title.trim() || t("attentionUntitled");
 }
 
 type Store = Pick<Core["agentStore"], "entriesForTask">;
 
-/** The transcript of the turn a session's item stands for, while it is in
- *  memory (a restored session's comes back when it is opened). */
+/** The transcript of the turn an item stands for, while it is in memory
+ *  (a restored session's comes back when it is opened). */
 function turnEntries(item: AttentionItem, store: Store) {
-  if (item.target.kind !== "task" || !item.turnId) return [];
+  if (!item.turnId) return [];
   return store
     .entriesForTask(item.taskId)
     .filter((entry) => entry.turnId === item.turnId);
@@ -143,15 +146,17 @@ export function itemOutcome(
   t: Translate,
   silent = true,
 ): string {
-  const entries = turnEntries(item, store);
+  // The transcript only for what the item doesn't carry (a widget round's
+  // does).
+  const entries = () => turnEntries(item, store);
   const changed =
     item.touchedFiles ??
     (item.task
-      ? deriveTouchedFiles(entries, item.task.workspacePath).length
+      ? deriveTouchedFiles(entries(), item.task.workspacePath).length
       : 0);
   const said =
     item.preview ??
-    lastSaid(entries) ??
+    lastSaid(entries()) ??
     (silent ? silentReason(item, t) : undefined);
   return [
     changed > 0 ? t("attentionFilesChanged", { count: changed }) : undefined,
@@ -208,10 +213,15 @@ export function AttentionCard({
   const said = item.permission
     ? lastSaid(turnEntries(item, core.agentStore))
     : undefined;
-  // The project has a line of its own beside a file name; alone, it sits by
-  // the time (or the notification's pager) in the header.
-  const fileName =
-    item.target.kind === "document" ? getFileName(item.target.id) : null;
+  // A widget's has a line under its title: its project, then its prompt —
+  // or its document, when the title is the question it asks. A session's
+  // project sits by the time in the header.
+  const subtitle =
+    item.target.kind !== "document"
+      ? null
+      : item.question
+        ? getFileName(item.target.id)
+        : item.prompt;
   return (
     <div
       role="button"
@@ -227,13 +237,19 @@ export function AttentionCard({
         className,
       )}
     >
-      <CardHeader item={item} withProject={!fileName} trailing={trailing} />
-      {fileName && (
+      <CardHeader
+        item={item}
+        withProject={item.target.kind !== "document"}
+        trailing={trailing}
+      />
+      {item.target.kind === "document" && (
         <span className="flex min-w-0 items-baseline gap-1.5 text-[0.625rem] text-muted-foreground">
           <ProjectTag workspaceKey={item.workspaceKey} />
-          <span className="min-w-0 truncate text-muted-foreground/70">
-            · {fileName}
-          </span>
+          {subtitle && (
+            <span className="min-w-0 truncate text-muted-foreground/70">
+              · {subtitle}
+            </span>
+          )}
         </span>
       )}
       {said && (
@@ -270,6 +286,7 @@ function CardHeader({
       <ItemGlyph item={item} reason={attentionReason(item)} />
       <span
         title={title}
+        data-attention-title
         // The title keeps a good part of the line; the project gives way
         // first, and the time or the pager never does.
         className={cn(

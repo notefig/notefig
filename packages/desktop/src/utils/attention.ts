@@ -36,8 +36,10 @@ export interface AttentionItem {
   question?: string;
   /** How many documents a widget round changed. */
   touchedFiles?: number;
-  /** A widget round's prompt, first line — what its row is called. */
+  /** A widget round's prompt, first line. */
   prompt?: string;
+  /** Its document (target "document") is a scratchpad. */
+  isScratchpad?: true;
   /** What a widget round came back with, first line: its error, its answer
    *  or its summary. Absent on a question (the question is the label). */
   preview?: string;
@@ -91,11 +93,14 @@ function itemOf(
   };
   switch (row.kind) {
     case "agent:permission": {
-      const { requestId, ...detail } = row.detail;
+      const { requestId, documentPath, ...detail } = row.detail;
       const permission = permissions.get(requestId);
       if (!permission) return null;
       const task = tasks.get(detail.taskId);
-      const target = { kind: "task" as const, id: detail.taskId };
+      // Asked in a widget's round: about its document, where it's answered.
+      const target = documentPath
+        ? { kind: "document" as const, id: documentPath }
+        : { kind: "task" as const, id: detail.taskId };
       return { ...base, ...detail, target, ask: "permission", permission, task };
     }
     case "agent:session": {

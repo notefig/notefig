@@ -13,6 +13,7 @@ import {
   type NotificationDetails,
   type NotificationDraft,
 } from "@/modules/notifications";
+import { isScratchpadPath } from "@/modules/scratchpads";
 import { lastSeenAt, seenModule } from "@/modules/seen";
 import { workspacesModule } from "@/modules/workspaces";
 import { getFileName } from "@/utils/fs";
@@ -25,8 +26,10 @@ declare module "@/modules/notifications" {
       taskId: string;
       turnId: string;
       documentPath: string;
+      /** The document is a scratchpad. */
+      isScratchpad?: true;
       workspaceKey: string;
-      /** The prompt, first line: what its row is called. */
+      /** The prompt, first line. */
       prompt: string;
       /** The question it asks back. */
       question?: string;
@@ -79,6 +82,9 @@ export function roundNotifications(rows: {
           taskId: round.taskId,
           turnId: round.turnId,
           documentPath: round.documentPath,
+          ...(isScratchpadPath(round.workspacePath, round.documentPath)
+            ? { isScratchpad: true as const }
+            : {}),
           workspaceKey: round.workspaceKey,
           prompt: round.prompt,
           ...found,

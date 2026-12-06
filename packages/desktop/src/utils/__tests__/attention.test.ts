@@ -39,7 +39,7 @@ function deriveAttention(rows: {
       requests: rows.pendingPermissions,
       tasks,
       runningTurnOf: (taskId) => running.get(taskId) ?? null,
-      documentOfTurn: (turnId) => rows.rounds.find((r) => r.turnId === turnId)?.documentPath,
+      roundOf: (turnId) => rows.rounds.find((r) => r.turnId === turnId),
     }).map(as("agent:permission")),
     ...sessionNotifications({
       tasks: rows.tasks,

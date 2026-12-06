@@ -9,7 +9,15 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { newScratchpad, setupTestDatabase } from "../setup/test-helpers";
-import { permissionCard, sendPrompt, startMockSession, toolCards } from "./agent-helpers";
+import {
+  openDocument,
+  permissionCard,
+  sendPrompt,
+  sendWidgetPrompt,
+  startMockSession,
+  summonWidget,
+  toolCards,
+} from "./agent-helpers";
 
 const toasts = (page: Page) => page.locator("[data-notification]");
 const everything = (page: Page) => page.getByRole("button", { name: /^Everything/ });
@@ -90,6 +98,18 @@ test.describe("notifications", () => {
     await page.mouse.up();
     await expect(toasts(page)).toHaveCount(0);
     await expect(permissionCard(page)).toHaveCount(0);
+  });
+
+  test("a widget's ask is named by the file it's in, then its prompt", async ({ page }) => {
+    await setupTestDatabase(page, "notify-widget");
+    const editor = await openDocument(page, "/workspace/notify-widget", "notes.md", "# Notes\n\nText.\n");
+    const widget = await summonWidget(page, editor);
+    await sendWidgetPrompt(page, widget, "tidy this up /permission-later");
+    await newScratchpad(page);
+    const card = toasts(page).locator('[data-attention-card="approval"]');
+    await expect(card).toContainText("npm test", { timeout: 15_000 });
+    await expect(card.locator("[data-attention-title]")).toHaveText("notes.md");
+    await expect(card).toContainText("tidy this up");
   });
 
   test("an ask stays until dismissed; Everything still lists it", async ({ page }) => {
