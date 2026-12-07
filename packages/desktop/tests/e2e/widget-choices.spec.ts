@@ -281,6 +281,21 @@ test.describe("prompt widget choices", () => {
     expect((await collectionStats(page)).turns).toBe(1);
   });
 
+  test("a question deleted with the text around it no longer needs you", async ({ page }) => {
+    const { editor } = await asked(page, "deleted", "widget-single-choice.json");
+    await page.getByRole("button", { name: /^Everything/ }).click();
+    const place = page.locator('[data-place="document"]').filter({ hasText: "notes.md" });
+    await expect(place).toHaveAttribute("data-place-state", "needs-you");
+    // Looked at, a question still asks...
+    await editor.click();
+    await page.waitForTimeout(500);
+    await expect(place).toHaveAttribute("data-place-state", "needs-you");
+    // ...until the widget goes, here with everything around it.
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect(place).not.toHaveAttribute("data-place-state", "needs-you");
+  });
+
   test("with the caret in its field, a chord runs the widget's controls", async ({ page }) => {
     const { editor, widget } = await asked(page, "chords", "widget-single-choice.json");
     const controls = widget.locator("[data-block-control]");

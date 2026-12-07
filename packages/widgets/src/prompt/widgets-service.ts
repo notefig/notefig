@@ -190,6 +190,10 @@ export interface PromptWidgetsApi {
   /** Stop watching any round and drop the session (Edit, dismiss). The last
    *  sent prompt stays, for the Edit affordance. */
   unbind(blobId: string): void;
+  /** Its node left the document (deleted, cut, rewritten away): it leaves
+   *  its round, as a dismiss does. Its state stays, so an undo brings it
+   *  back as it was. */
+  removed(blobId: string): void;
 
   /** A delete was refused: the widget can't be removed now. */
   refuseRemoval(blobId: string): void;
@@ -487,10 +491,14 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     reconcile(blobId);
   }
 
-  const unbind = (blobId: string) => {
-    pendingRestore.delete(blobId);
+  const leave = (blobId: string) => {
     const { boundTurnId } = get(blobId);
     if (boundTurnId) deps.announceLeft({ blobId, turnId: boundTurnId });
+  };
+
+  const unbind = (blobId: string) => {
+    pendingRestore.delete(blobId);
+    leave(blobId);
     write(blobId, {
       state: transition(get(blobId).state, { type: "unbound" }),
       boundTaskId: null,
@@ -565,6 +573,7 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
       });
     },
     unbind,
+    removed: leave,
 
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),
     markSeen: (blobId) => write(blobId, { seenTurnId: get(blobId).boundTurnId }),

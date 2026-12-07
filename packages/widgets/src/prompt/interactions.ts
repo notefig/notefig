@@ -390,23 +390,54 @@ export function arrowOntoReadOnlyWidget(
 }
 
 /**
- * Whether a step of `tr` replaced a range that takes in a widget's start or
- * end — the only way a step drops one. Typing (inside a widget's draft too)
- * doesn't, so the document isn't walked for it: two walks of an
- * 8,000-line document cost ~1.5 ms a keystroke.
+ * The widgets whose start or end a step of `tr` replaced — the only way a
+ * step drops one (it may put it back the same step: a rewrite). Only the
+ * replaced ranges are walked, and typing (inside a widget's draft too)
+ * replaces none of a widget's edges: two walks of an 8,000-line document
+ * cost ~1.5 ms a keystroke.
  */
-function replacedAWidgetEdge(tr: Transaction): boolean {
-  return tr.steps.some((step, index) => {
-    let hit = false;
+function replacedWidgets(tr: Transaction): string[] {
+  const blobIds: string[] = [];
+  tr.steps.forEach((step, index) => {
     step.getMap().forEach((from, to) => {
-      if (from === to || hit) return;
+      if (from === to) return;
       tr.docs[index].nodesBetween(from, to, (node, pos) => {
-        if (node.type.name !== PROMPT_NODE_NAME) return !hit;
-        if (from <= pos || to >= pos + node.nodeSize) hit = true;
+        if (node.type.name !== PROMPT_NODE_NAME) return true;
+        if (from <= pos || to >= pos + node.nodeSize) blobIds.push(node.attrs.blobId as string);
         return false;
       });
     });
-    return hit;
+  });
+  return blobIds;
+}
+
+const replacedAWidgetEdge = (tr: Transaction) => replacedWidgets(tr).length > 0;
+
+/**
+ * A widget the document lost — deleted, cut, taken by a range delete or a
+ * rewrite of the file — leaves its round, as its ✕ does (`prompts.removed`):
+ * what the round asked is no longer asked. A widget put back right after
+ * (a working one can't be removed) or found again in the rewrite hasn't
+ * left: the widgets an edit touched are looked up in the node index once
+ * the edit has settled, and only then. Typing touches none.
+ */
+export function promptRemovalsPlugin(prompts: Pick<PromptWidgetsApi, "removed">): Plugin {
+  let touched: string[] = [];
+  return new Plugin({
+    appendTransaction(transactions) {
+      for (const tr of transactions) touched.push(...replacedWidgets(tr));
+      return null;
+    },
+    view: () => ({
+      update(view) {
+        if (touched.length === 0) return;
+        const present = new Set(
+          indexedNodes(view.state, PROMPT_NODE_NAME).map(({ node }) => node.attrs.blobId as string),
+        );
+        for (const blobId of new Set(touched)) if (!present.has(blobId)) prompts.removed(blobId);
+        touched = [];
+      },
+    }),
   });
 }
 
