@@ -51,7 +51,7 @@ async function askFromBehind(
   await startMockSession(page, `/workspace/${name}`);
   if (mute) {
     await page.keyboard.press("Control+Shift+Comma");
-    await page.getByRole("button", { name: "Mute…" }).click();
+    await page.getByRole("button", { name: "Mute", exact: true }).click();
     await page.getByRole("menuitem", { name: mute }).click();
     await expect(page.locator("[data-sounds-status]")).toContainText(/Muted · \d+h( \d+m)? left/);
     await expect(page.getByRole("menu")).toBeHidden();

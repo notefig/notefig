@@ -186,7 +186,7 @@ i18n
           notificationSoundsStatusOn: "On",
           notificationSoundsStatusMuted: "Muted · {{left}} left ({{time}})",
           notificationSoundsStatusOff: "Muted until you turn them back on",
-          notificationSoundsMute: "Mute…",
+          notificationSoundsMute: "Mute",
           notificationSoundsChange: "Change",
           notificationSoundsUnmute: "Unmute",
           notificationSoundsFor_one: "{{count}} hour from now",
