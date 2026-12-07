@@ -1,5 +1,5 @@
 import React from "react";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@notefig/ui/dialog";
 import { Switch } from "@notefig/ui/switch";
 import { Checkbox } from "@notefig/ui/checkbox";
@@ -11,6 +11,13 @@ import {
   SelectValue,
 } from "@notefig/ui/select";
 import { Button } from "@notefig/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@notefig/ui/dropdown-menu";
 import { ScrollArea } from "@notefig/ui/scroll-area";
 import { cn } from "@notefig/ui/utils";
 import { useHotkey, formatForDisplay } from "@tanstack/react-hotkeys";
@@ -25,6 +32,7 @@ import {
   Sparkles,
   Shield,
   BarChart3,
+  ChevronDown,
 } from "lucide-react";
 import {
   updateTelemetryConsent,
@@ -50,7 +58,7 @@ import { useCore } from "@notefig/core/react";
 import { RELEASE_NOTES_TAB_ID } from "@/modules/tabs";
 import { useFocusedWorkspace } from "@/modules/workspaces/react";
 import { dictationHoldKey, holdKeyLabel } from "@notefig/dictation";
-import { isMuted } from "@/modules/chimes";
+import { isMuted, type ChimesMutedUntil } from "@/modules/chimes";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useAppUpdater,
@@ -693,61 +701,84 @@ function DictationToggle() {
 }
 
 const MUTE_HOURS = [1, 3, 24];
+const MINUTE_MS = 60_000;
 
-/** On, muted for a while, or off. A mute that is running shows when it
- *  ends; picking it again restarts it from now. */
+/** What a timed mute has left: "2h 14m", "24h", "14m", under a minute "1m". */
+function timeLeft(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / MINUTE_MS));
+  const hours = Math.floor(minutes / 60);
+  if (hours === 0) return `${minutes}m`;
+  return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
+}
+
+/** The state in words, and a menu to change it: unmute, mute for a while
+ *  from now (a new time replaces a running one), or until turned back on. */
 function NotificationSoundsSetting() {
   const { t } = useTranslation();
   const { settings, setSetting, isReady } = useAppSettings();
   const until = settings.notificationSoundsMutedUntil;
-  // A mute that runs out while this is open shows On again.
-  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  // A timed mute counts down by the minute, and shows On once it runs out.
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (typeof until !== "number" || until <= Date.now()) return;
-    const timer = setTimeout(refresh, until - Date.now());
-    return () => clearTimeout(timer);
+    setNow(Date.now());
+    if (typeof until !== "number") return;
+    const timer = setInterval(() => setNow(Date.now()), MINUTE_MS / 2);
+    return () => clearInterval(timer);
   }, [until]);
-  const value =
-    until === "forever" ? "off" : isMuted(until, Date.now()) ? "until" : "on";
-  const choose = (choice: string) =>
-    setSetting(
-      "notificationSoundsMutedUntil",
-      choice === "on"
-        ? null
-        : choice === "off"
-          ? "forever"
-          : Date.now() + Number(choice) * 3_600_000,
-    );
+  const muted = isMuted(until, now);
+  const status =
+    until === "forever"
+      ? t("notificationSoundsStatusOff")
+      : muted
+        ? t("notificationSoundsStatusMuted", {
+            left: timeLeft((until as number) - now),
+            time: new Date(until as number).toLocaleTimeString([], {
+              // Ending on another day names it.
+              ...(new Date(until as number).toDateString() !== new Date(now).toDateString()
+                ? { weekday: "short" as const }
+                : {}),
+              hour: "numeric",
+              minute: "2-digit",
+            }),
+          })
+        : t("notificationSoundsStatusOn");
+  const mute = (value: ChimesMutedUntil) =>
+    setSetting("notificationSoundsMutedUntil", value);
   return (
     <SettingRow
       title={t("notificationSounds")}
       description={t("notificationSoundsDesc")}
+      status={<span data-sounds-status>{status}</span>}
     >
-      <Select value={value} onValueChange={choose} disabled={!isReady}>
-        <SelectTrigger className="w-48">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="on">{t("notificationSoundsOn")}</SelectItem>
-          {value === "until" && (
-            <SelectItem value="until" disabled>
-              {t("notificationSoundsMutedUntil", {
-                time: new Date(until as number).toLocaleTimeString([], {
-                  weekday: "short",
-                  hour: "numeric",
-                  minute: "2-digit",
-                }),
-              })}
-            </SelectItem>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild disabled={!isReady}>
+          <Button variant="outline" size="sm" className="gap-1">
+            {muted ? t("notificationSoundsChange") : t("notificationSoundsMute")}
+            <ChevronDown className="size-3.5 opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {muted && (
+            <>
+              <DropdownMenuItem onSelect={() => mute(null)}>
+                {t("notificationSoundsUnmute")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
           )}
           {MUTE_HOURS.map((hours) => (
-            <SelectItem key={hours} value={String(hours)}>
-              {t("notificationSoundsMuteHours", { count: hours })}
-            </SelectItem>
+            <DropdownMenuItem
+              key={hours}
+              onSelect={() => mute(Date.now() + hours * 3_600_000)}
+            >
+              {t("notificationSoundsFor", { count: hours })}
+            </DropdownMenuItem>
           ))}
-          <SelectItem value="off">{t("notificationSoundsOff")}</SelectItem>
-        </SelectContent>
-      </Select>
+          <DropdownMenuItem onSelect={() => mute("forever")}>
+            {t("notificationSoundsForever")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </SettingRow>
   );
 }
@@ -769,11 +800,14 @@ function DebugModeToggle() {
 function SettingRow({
   title,
   description,
+  status,
   link,
   children,
 }: {
   title: string;
   description: string;
+  /** Where the setting stands now, under what it does. */
+  status?: React.ReactNode;
   link?: { text: string; href: string };
   children: React.ReactNode;
 }) {
@@ -784,6 +818,7 @@ function SettingRow({
         <p className="text-sm text-muted-foreground break-words">
           {description}
         </p>
+        {status && <p className="mt-1 text-sm font-medium">{status}</p>}
         {link && (
           <a href={link.href} className="text-sm text-primary hover:underline">
             {link.text}

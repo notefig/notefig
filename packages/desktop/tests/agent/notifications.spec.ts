@@ -41,7 +41,7 @@ async function countChimeNotes(page: Page) {
 
 /** A session whose agent asks in five seconds, with another tab in front
  *  by then — and the sidebar closed, unless `withEverything`. `mute` picks
- *  that option for notification sounds in settings first. */
+ *  that option from notification sounds' menu in settings first. */
 async function askFromBehind(
   page: Page,
   name: string,
@@ -51,15 +51,12 @@ async function askFromBehind(
   await startMockSession(page, `/workspace/${name}`);
   if (mute) {
     await page.keyboard.press("Control+Shift+Comma");
-    const row = page
-      .locator("div")
-      .filter({ has: page.getByRole("heading", { name: "Notification sounds" }) })
-      .filter({ has: page.getByRole("combobox") })
-      .last();
-    await row.getByRole("combobox").click();
-    await page.getByRole("option", { name: mute }).click();
-    await expect(row.getByRole("combobox")).toContainText("Muted until");
+    await page.getByRole("button", { name: "Mute…" }).click();
+    await page.getByRole("menuitem", { name: mute }).click();
+    await expect(page.locator("[data-sounds-status]")).toContainText(/Muted · \d+h( \d+m)? left/);
+    await expect(page.getByRole("menu")).toBeHidden();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
   }
   // The sidebar is open (on Sessions).
   if (withEverything) await everything(page).click();
@@ -112,7 +109,7 @@ test.describe("notifications", () => {
 
   test("muted, an ask makes no sound", async ({ page }) => {
     const chimeNotes = await countChimeNotes(page);
-    await askFromBehind(page, "notify-muted", { withEverything: true, mute: "Mute for 1 hour" });
+    await askFromBehind(page, "notify-muted", { withEverything: true, mute: "1 hour from now" });
     await expect(page.locator("[data-place]").filter({ hasText: "npm test" })).toBeVisible({
       timeout: 15_000,
     });
