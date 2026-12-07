@@ -298,6 +298,20 @@ test.describe("prompt widget choices", () => {
     await expect(place.locator("[data-place-line]")).toHaveCount(0);
   });
 
+  test("an answered widget is one line in Everything, gone with the widget", async ({ page }) => {
+    const { editor, widget } = await asked(page, "answered-deleted", "widget-single-choice.json");
+    await page.getByRole("button", { name: /^Everything/ }).click();
+    await option(widget, "Enterprise").click();
+    await answered(page, widget, "Enterprise");
+    const place = page.locator('[data-place="document"]').filter({ hasText: "notes.md" });
+    // The question and its reply are one widget: one line.
+    await expect(place.locator("[data-place-line]")).toHaveCount(1);
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect(place.locator("[data-place-line]")).toHaveCount(0);
+  });
+
   test("with the caret in its field, a chord runs the widget's controls", async ({ page }) => {
     const { editor, widget } = await asked(page, "chords", "widget-single-choice.json");
     const controls = widget.locator("[data-block-control]");

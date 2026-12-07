@@ -243,28 +243,30 @@ describe("derivePlaces", () => {
     ]);
   });
 
-  it("drops a round its widget left from the thread, without bringing up its session", () => {
+  it("has a line per widget, its newest round, and none once the widget is gone", () => {
     const places = derivePlaces({
       ...NONE,
       documents: [document("/ws/doc.md")],
       rounds: [
-        round({ turnId: "r1", startedAt: TODAY + 2 }),
-        round({ turnId: "r2", startedAt: TODAY + 3, left: true }),
-        round({ turnId: "r3", startedAt: TODAY + 4, left: true, status: "running" }),
+        // A question and its reply: one widget, one line.
+        round({ turnId: "q", blobId: "a", startedAt: TODAY + 2 }),
+        round({ turnId: "reply", blobId: "a", startedAt: TODAY + 3 }),
+        // Asked, then deleted: its earlier round goes with it.
+        round({ turnId: "b1", blobId: "b", startedAt: TODAY + 4 }),
+        round({ turnId: "b2", blobId: "b", startedAt: TODAY + 5, left: true }),
       ],
       sessions: [session({ taskId: "task_w" })],
     });
+    // The session stays folded into its document.
     expect(places.today.map((place) => place.key)).toEqual(["document:/ws/doc.md"]);
-    // Still moving, a left round shows until it settles.
-    expect(places.today[0].lines.map((line) => line.text)).toEqual(["prompt r1", "prompt r3"]);
+    expect(places.today[0].lines.map((line) => line.text)).toEqual(["prompt reply"]);
 
-    // Every round gone: no thread, the session still folded away.
-    const gone = derivePlaces({
+    // Still moving, a left round shows until it settles.
+    const running = derivePlaces({
       ...NONE,
-      rounds: [round({ turnId: "r1", left: true })],
-      sessions: [session({ taskId: "task_w" })],
+      rounds: [round({ turnId: "c1", blobId: "c", left: true, status: "running" })],
     });
-    expect(gone.today).toEqual([]);
+    expect(running.today[0].lines.map((line) => line.text)).toEqual(["prompt c1"]);
   });
 
   it("ranks a session by when its chat was last opened, and lists a widget's session once opened as a chat", () => {

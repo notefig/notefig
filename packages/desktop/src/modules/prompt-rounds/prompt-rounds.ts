@@ -105,13 +105,37 @@ export interface PromptRound {
   prompt: string;
   status: AgentTurnStatus;
   startedAt: number;
+  /** The widget it was sent from; absent on rows from before MET-251. */
+  blobId?: string;
   /** Its widget moved on from it (deleted, dismissed, edited). */
   left?: true;
 }
 
-/** A round still to show: its widget is there, or it is still moving. */
-export function isShownRound(round: Pick<PromptRound, "status" | "left">): boolean {
-  return !round.left || isLiveRound(round);
+/** The widget a round was sent from; a row from before widgets were
+ *  recorded (MET-251) stands alone. */
+export const widgetOf = (round: Pick<PromptRound, "blobId" | "turnId">) =>
+  round.blobId ?? round.turnId;
+
+/**
+ * What the widgets stand for now, one round each: a widget's newest round
+ * (a reply to its question is the same widget, not a second line). A
+ * widget that left its newest round (deleted, dismissed) stands for none,
+ * unless that round is still moving. In the input's order.
+ */
+export function widgetRounds(rounds: readonly PromptRound[]): PromptRound[] {
+  return newestPerWidget(rounds).filter((round) => !round.left || isLiveRound(round));
+}
+
+/** Each widget's newest round, in the input's order. */
+export function newestPerWidget<
+  R extends Pick<PromptRound, "turnId" | "blobId" | "startedAt">,
+>(rounds: readonly R[]): R[] {
+  const newest = new Map<string, R>();
+  for (const round of rounds) {
+    const held = newest.get(widgetOf(round));
+    if (!held || round.startedAt > held.startedAt) newest.set(widgetOf(round), round);
+  }
+  return rounds.filter((round) => newest.get(widgetOf(round)) === round);
 }
 
 function createPromptRoundsCollection(
@@ -499,6 +523,7 @@ export function derivePromptRounds(
       prompt: row.prompt,
       status,
       startedAt: row.startedAt,
+      ...(row.blobId ? { blobId: row.blobId } : {}),
       ...(row.left ? { left: true as const } : {}),
     });
   }

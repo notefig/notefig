@@ -5,8 +5,10 @@
  * turn, or the agent reporting an issue it couldn't get past). Looking at
  * the document clears it. A question it asks back is an ask, as a
  * permission request is: it stands, looked at or not, until the widget
- * sends its next round (the reply) or leaves it (dismissed, edited). Only rounds in open workspaces: a
- * closed one's widgets are nowhere to be seen.
+ * sends its next round (the reply) or leaves it (dismissed, edited,
+ * deleted). Only a widget's newest round speaks: the sidebar has a line
+ * per widget, not per turn. Only rounds in open workspaces: a closed
+ * one's widgets are nowhere to be seen.
  */
 import { defineModule } from "@notefig/core";
 import { awaitsReply } from "@notefig/shared/agent";
@@ -20,7 +22,7 @@ import { lastSeenAt, seenModule } from "@/modules/seen";
 import { workspacesModule } from "@/modules/workspaces";
 import { getFileName } from "@/utils/fs";
 import { previewLine } from "@/utils/format";
-import { promptRoundsModule, type PromptRoundRow } from "./prompt-rounds";
+import { newestPerWidget, promptRoundsModule, type PromptRoundRow } from "./prompt-rounds";
 
 declare module "@/modules/notifications" {
   interface NotificationDetails {
@@ -62,28 +64,21 @@ function findings(
   return preview ? { preview, ...files } : files;
 }
 
-/** The widget a round was sent from; a row from before widgets were
- *  recorded (MET-251) stands alone. */
-const widgetOf = (round: PromptRoundRow) => round.blobId ?? round.turnId;
-
 export function roundNotifications(rows: {
   rounds: PromptRoundRow[];
   openWorkspaceKeys: ReadonlySet<string>;
   seen: ReadonlyMap<string, number>;
 }): NotificationDraft<"prompt-round">[] {
-  const lastSent = new Map<string, number>();
-  for (const round of rows.rounds) {
-    lastSent.set(widgetOf(round), Math.max(lastSent.get(widgetOf(round)) ?? 0, round.startedAt));
-  }
-  return rows.rounds.flatMap((round) => {
+  // A widget that moved on (sent again: a reply, an edit) or is gone: what
+  // its earlier rounds said has no line left to show on.
+  const speaking = newestPerWidget(rows.rounds).filter((round) => !round.left);
+  return speaking.flatMap((round) => {
     const settled = round.status === "completed" || round.status === "error";
     if (!settled || round.settledAt === undefined) return [];
     if (!rows.openWorkspaceKeys.has(round.workspaceKey)) return [];
     const found = findings(round);
-    const done = found.question
-      ? round.left || lastSent.get(widgetOf(round))! > round.startedAt
-      : round.settledAt <= lastSeenAt(rows.seen, { kind: "document", id: round.documentPath });
-    if (done) return [];
+    const seen = round.settledAt <= lastSeenAt(rows.seen, { kind: "document", id: round.documentPath });
+    if (!found.question && seen) return [];
     const failed = round.status === "error" || round.outcome?.response?.kind === "issue";
     return [
       {

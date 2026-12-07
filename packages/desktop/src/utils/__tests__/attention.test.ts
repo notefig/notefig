@@ -313,6 +313,13 @@ describe("deriveAttention", () => {
     expect(deriveAttention({ ...EMPTY, rounds: [{ ...question, left: true }] }).items).toEqual([]);
   });
 
+  it("only a widget's newest round speaks: a gone widget's earlier news goes with it", () => {
+    const answer = round({ turnId: "t_a", blobId: "w2", startedAt: 5, settledAt: 10 });
+    expect(deriveAttention({ ...EMPTY, rounds: [answer] }).items).toHaveLength(1);
+    const deleted = round({ turnId: "t_b", blobId: "w2", startedAt: 30, settledAt: 40, left: true });
+    expect(deriveAttention({ ...EMPTY, rounds: [answer, deleted] }).items).toEqual([]);
+  });
+
   it("a widget's issue is a failure, cleared by looking", () => {
     const issue = round({
       turnId: "t_i",

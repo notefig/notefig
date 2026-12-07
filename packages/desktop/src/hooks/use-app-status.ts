@@ -35,7 +35,7 @@ import {
   MAX_PROMPT_ROUNDS,
   describePromptRound,
   isLiveRound,
-  isShownRound,
+  widgetRounds,
   type PromptRound,
 } from "@/modules/prompt-rounds";
 import { usePromptRounds } from "@/modules/prompt-rounds/react";
@@ -160,7 +160,7 @@ function sections(inputs: AppStatusInputs, jumper: Jumper): AppStatusSection[] {
     {
       id: "prompts",
       title: t("promptRounds"),
-      entries: rounds.filter(isShownRound).slice(0, APP_STATUS_ROWS).map((round) => ({
+      entries: widgetRounds(rounds).slice(0, APP_STATUS_ROWS).map((round) => ({
         id: `prompts:${round.turnId}`,
         label: clip(round.prompt || getFileName(round.documentPath)),
         // A completed round names where its result is: a relative time
