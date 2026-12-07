@@ -1,5 +1,5 @@
 import React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@notefig/ui/dialog";
 import { Switch } from "@notefig/ui/switch";
 import { Checkbox } from "@notefig/ui/checkbox";
@@ -700,6 +700,13 @@ function NotificationSoundsSetting() {
   const { t } = useTranslation();
   const { settings, setSetting, isReady } = useAppSettings();
   const until = settings.notificationSoundsMutedUntil;
+  // A mute that runs out while this is open shows On again.
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (typeof until !== "number" || until <= Date.now()) return;
+    const timer = setTimeout(refresh, until - Date.now());
+    return () => clearTimeout(timer);
+  }, [until]);
   const value =
     until === "forever" ? "off" : isMuted(until, Date.now()) ? "until" : "on";
   const choose = (choice: string) =>

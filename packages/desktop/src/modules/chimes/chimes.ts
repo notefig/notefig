@@ -69,9 +69,13 @@ export function createChimes(deps: {
       const first = waiting === null;
       waiting = morePressing(waiting, urgency);
       if (!first) return;
-      const until = await deps.mutedUntil();
-      const chime = waiting;
-      waiting = null;
+      let chime = urgency;
+      // Settled either way: a failed read must not leave later arrivals
+      // waiting on it.
+      const until = await deps.mutedUntil().finally(() => {
+        chime = waiting ?? urgency;
+        waiting = null;
+      });
       if (isMuted(until, now()) || now() - lastRang < CHIME_QUIET_MS) return;
       lastRang = now();
       deps.play(CHIMES[chime]);
@@ -89,7 +93,9 @@ export const chimesModule = defineModule({
       play: player.play,
       mutedUntil: async () => (await kv.read<ChimesMutedUntil>(SETTINGS, CHIMES_MUTED_KEY)) ?? null,
     });
-    const stop = ctx.hooks.on("notifications:arrived", ({ row }) => void chimes.ring(row.urgency));
+    const stop = ctx.hooks.on("notifications:arrived", ({ row }) => {
+      chimes.ring(row.urgency).catch((error) => console.warn("No chime:", error));
+    });
     return () => {
       stop();
       player.dispose();

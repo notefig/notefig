@@ -32,6 +32,15 @@ describe("chimes", () => {
     expect(await rang(setup(1_000_000 + 60_000))).toBe(false);
     expect(await rang(setup(1_000_000 - 1))).toBe(true);
   });
+
+  it("a failed mute read misses that chime only", async () => {
+    const play = vi.fn();
+    const reads = [Promise.reject(new Error("db")), Promise.resolve(null)];
+    const chimes = createChimes({ play, mutedUntil: () => reads.shift()! });
+    await expect(chimes.ring("ask")).rejects.toThrow("db");
+    await chimes.ring("news");
+    expect(play.mock.calls).toEqual([[CHIMES.news]]);
+  });
 });
 
 async function rang({ chimes, play }: ReturnType<typeof setup>) {
