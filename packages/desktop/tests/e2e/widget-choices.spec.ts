@@ -281,7 +281,7 @@ test.describe("prompt widget choices", () => {
     expect((await collectionStats(page)).turns).toBe(1);
   });
 
-  test("a question deleted with the text around it no longer needs you", async ({ page }) => {
+  test("a question deleted with the text around it no longer needs you, nor shows", async ({ page }) => {
     const { editor } = await asked(page, "deleted", "widget-single-choice.json");
     await page.getByRole("button", { name: /^Everything/ }).click();
     const place = page.locator('[data-place="document"]').filter({ hasText: "notes.md" });
@@ -294,6 +294,8 @@ test.describe("prompt widget choices", () => {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await expect(place).not.toHaveAttribute("data-place-state", "needs-you");
+    // The document stays (it's open), its thread without the widget's round.
+    await expect(place.locator("[data-place-line]")).toHaveCount(0);
   });
 
   test("with the caret in its field, a chord runs the widget's controls", async ({ page }) => {

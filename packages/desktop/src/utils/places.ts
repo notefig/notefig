@@ -26,7 +26,7 @@ import type {
   AgentTaskMeta,
   AgentTaskRow,
 } from "@/modules/agents/react";
-import { isLiveRound, type PromptRound } from "@/modules/prompt-rounds";
+import { isLiveRound, isShownRound, type PromptRound } from "@/modules/prompt-rounds";
 import type { RecentDocument } from "@/modules/recent-documents";
 import { seenKey } from "@/modules/seen";
 import { attentionReason, type AttentionItem } from "@/utils/attention";
@@ -260,7 +260,9 @@ function documentRows(rows: Pick<PlaceRows, "documents" | "rounds">) {
       rounds: [],
     });
   }
-  for (const round of rows.rounds) {
+  // A round its widget left (deleted, dismissed, edited) is gone from the
+  // document, so from its thread too.
+  for (const round of rows.rounds.filter(isShownRound)) {
     const document = documents.get(round.documentPath) ?? {
       path: round.documentPath,
       workspacePath: round.workspacePath,
@@ -326,6 +328,8 @@ function sessionPlace(
 export function derivePlaces(rows: PlaceRows): Places {
   const roundTurnIds = new Set(rows.rounds.map((round) => round.turnId));
   const { byRound, byTask } = routeItems(rows.items, roundTurnIds);
+  // Every round, left ones too: a widget gone from its document doesn't
+  // make its session a place of its own.
   const widgetTasks = new Set(rows.rounds.map((round) => round.taskId));
   // A session's own running turn; a round's shows on its document.
   const running = new Map(

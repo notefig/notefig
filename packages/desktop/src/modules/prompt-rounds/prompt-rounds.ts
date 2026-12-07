@@ -105,6 +105,13 @@ export interface PromptRound {
   prompt: string;
   status: AgentTurnStatus;
   startedAt: number;
+  /** Its widget moved on from it (deleted, dismissed, edited). */
+  left?: true;
+}
+
+/** A round still to show: its widget is there, or it is still moving. */
+export function isShownRound(round: Pick<PromptRound, "status" | "left">): boolean {
+  return !round.left || isLiveRound(round);
 }
 
 function createPromptRoundsCollection(
@@ -492,6 +499,7 @@ export function derivePromptRounds(
       prompt: row.prompt,
       status,
       startedAt: row.startedAt,
+      ...(row.left ? { left: true as const } : {}),
     });
   }
   return rounds.sort(byActivity);
