@@ -2,25 +2,15 @@
 import type { Chime } from "./chimes";
 
 export function webAudioPlayer() {
+  // Made on the first chime, not before: an app that never chimes holds
+  // no audio. Tauri's webview lets it sound without a press first (wry's
+  // `autoplay`, on by default); one the webview suspended is woken.
   let context: AudioContext | null = null;
-  const open = () => (context ??= new AudioContext());
-  // WebKit holds a context silent until the user has pressed or typed in
-  // the page; waking it on the first one lets a later chime sound, even
-  // with the window in the background.
-  const unlisten = () => {
-    window.removeEventListener("pointerdown", wake);
-    window.removeEventListener("keydown", wake);
-  };
-  const wake = () => {
-    void open().resume();
-    unlisten();
-  };
-  window.addEventListener("pointerdown", wake);
-  window.addEventListener("keydown", wake);
 
   return {
     play(chime: Chime) {
-      const audio = open();
+      const audio = (context ??= new AudioContext());
+      if (audio.state === "suspended") void audio.resume();
       const start = audio.currentTime + 0.01;
       for (const note of chime.notes) {
         const at = start + note.at / 1000;
@@ -38,7 +28,6 @@ export function webAudioPlayer() {
       }
     },
     dispose() {
-      unlisten();
       void context?.close();
     },
   };
