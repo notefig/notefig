@@ -37,6 +37,9 @@ declare module "@notefig/core" {
   interface CoreHookMap {
     /** A prompt widget sent a prompt: a round began in a document. */
     "widget:round-started": RoundStart;
+    /** A prompt widget left the round it was on (Edit, dismiss, a gone or
+     *  new session). */
+    "widget:round-left": { blobId: string; turnId: string };
   }
 }
 
@@ -99,6 +102,7 @@ export const promptWidgetsModule = defineModule({
       observeRound: roundObserverFor(ctx.use("agentStore")),
       observeStoredRound: rounds.observeNewest,
       announceRound: (round) => ctx.hooks.emit("widget:round-started", round),
+      announceLeft: (round) => ctx.hooks.emit("widget:round-left", round),
       reviewRanges: rounds.reviewRanges,
     });
   },

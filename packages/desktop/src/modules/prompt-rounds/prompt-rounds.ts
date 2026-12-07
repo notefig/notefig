@@ -83,6 +83,9 @@ export interface PromptRoundRow {
   /** The turn's place among its session's prompts (`AgentTurn.ordinal`),
    *  kept here because turn rows don't outlive the run. */
   ordinal?: number;
+  /** Its widget moved on from it (Edit, dismiss, another session): a
+   *  question it asked is no longer asked. */
+  left?: true;
   /** The ranges this round changed, per document, with the fingerprint of
    *  the document they were mapped onto (see documentFingerprint). */
   changes?: RoundChanges[];
@@ -159,6 +162,8 @@ export interface PromptRoundsApi {
   recordSettled(detail: CoreHookMap["agent:turn-settled"]): Promise<void>;
   /** The round's turn runs again: back to live, its old outcome gone. */
   recordRequeued(detail: CoreHookMap["agent:turn-requeued"]): Promise<void>;
+  /** Its widget left it. */
+  recordLeft(detail: CoreHookMap["widget:round-left"]): Promise<void>;
   /** A round still "live" from a previous run never finished: settle it. */
   settleOrphaned(): Promise<void>;
   /** Boot: the one global listener. Returns the unsubscribe. */
@@ -313,6 +318,14 @@ export function createPromptRounds({
       }
       await prune(now);
     },
+    async recordLeft({ turnId }) {
+      await rounds.preload();
+      const row = rounds.get(turnId);
+      if (!row || row.left) return;
+      await rounds.update(turnId, (draft) => {
+        draft.left = true;
+      }).isPersisted.promise;
+    },
     async recordSettled(detail) {
       await rounds.preload();
       const row = rounds.get(detail.turnId);
@@ -363,6 +376,11 @@ export function createPromptRounds({
         hooks.on("widget:round-started", (detail) => {
           void api.recordStarted(detail).catch((error) => {
             console.error("Failed to record a prompt round:", error);
+          });
+        }),
+        hooks.on("widget:round-left", (detail) => {
+          void api.recordLeft(detail).catch((error) => {
+            console.error("Failed to record a widget leaving its round:", error);
           });
         }),
         hooks.on("agent:turn-requeued", (detail) => {

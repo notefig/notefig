@@ -37,6 +37,7 @@ function app(db = createNodeTestDb()) {
     observeRound: roundObserverFor(store),
     observeStoredRound: rounds.observeNewest,
     announceRound: (round) => hooks.emit("widget:round-started", round),
+    announceLeft: (round) => hooks.emit("widget:round-left", round),
     reviewRanges: rounds.reviewRanges,
   });
   return { db, store, hooks, rounds, prompts };
@@ -224,6 +225,12 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
       boundTaskId: null,
       boundTurnId: null,
     });
+  });
+
+  it("a widget leaving its round (dismissed, edited) is recorded on that round", async () => {
+    const a = await settledRound();
+    a.prompts.unbind("blob");
+    await vi.waitFor(() => expect(a.rounds.collection.get("trn_1")?.left).toBe(true));
   });
 
   it("reads the same record until it changes", async () => {

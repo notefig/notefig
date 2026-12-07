@@ -1,10 +1,12 @@
 /**
  * What a prompt widget's rounds have to tell the user, as a notification
  * kind (modules/notifications): `prompt-round`, a round that settled since
- * its document was last in front — its answer, its failure, or a question
- * it asks back (an ask: listed first). Looking at the document clears it,
- * answering a question included. Only rounds in open workspaces: a closed
- * one's widgets are nowhere to be seen.
+ * its document was last in front — its answer, or its failure (a failed
+ * turn, or the agent reporting an issue it couldn't get past). Looking at
+ * the document clears it. A question it asks back is an ask, as a
+ * permission request is: it stands, looked at or not, until the widget
+ * sends its next round (the reply) or leaves it (dismissed, edited). Only rounds in open workspaces: a
+ * closed one's widgets are nowhere to be seen.
  */
 import { defineModule } from "@notefig/core";
 import { awaitsReply } from "@notefig/shared/agent";
@@ -60,23 +62,34 @@ function findings(
   return preview ? { preview, ...files } : files;
 }
 
+/** The widget a round was sent from; a row from before widgets were
+ *  recorded (MET-251) stands alone. */
+const widgetOf = (round: PromptRoundRow) => round.blobId ?? round.turnId;
+
 export function roundNotifications(rows: {
   rounds: PromptRoundRow[];
   openWorkspaceKeys: ReadonlySet<string>;
   seen: ReadonlyMap<string, number>;
 }): NotificationDraft<"prompt-round">[] {
+  const lastSent = new Map<string, number>();
+  for (const round of rows.rounds) {
+    lastSent.set(widgetOf(round), Math.max(lastSent.get(widgetOf(round)) ?? 0, round.startedAt));
+  }
   return rows.rounds.flatMap((round) => {
     const settled = round.status === "completed" || round.status === "error";
     if (!settled || round.settledAt === undefined) return [];
     if (!rows.openWorkspaceKeys.has(round.workspaceKey)) return [];
-    const target = { kind: "document" as const, id: round.documentPath };
-    if (round.settledAt <= lastSeenAt(rows.seen, target)) return [];
     const found = findings(round);
+    const done = found.question
+      ? round.left || lastSent.get(widgetOf(round))! > round.startedAt
+      : round.settledAt <= lastSeenAt(rows.seen, { kind: "document", id: round.documentPath });
+    if (done) return [];
+    const failed = round.status === "error" || round.outcome?.response?.kind === "issue";
     return [
       {
         key: round.turnId,
         at: round.settledAt,
-        urgency: found.question ? "ask" : round.status === "error" ? "error" : "news",
+        urgency: found.question ? "ask" : failed ? "error" : "news",
         place: round.documentPath,
         detail: {
           taskId: round.taskId,

@@ -78,6 +78,9 @@ export interface PromptWidgetsDeps {
   ) => StoredRoundObservation;
   /** A widget started a round: the app records it. */
   announceRound(round: RoundStart): void;
+  /** A widget left the round it was on (Edit, dismiss, a gone or new
+   *  session): what that round asked is no longer asked. */
+  announceLeft(round: { blobId: string; turnId: string }): void;
   /** Where a document's review ranges are kept between runs (MET-251). */
   reviewRanges: ReviewRangeStore;
 }
@@ -486,6 +489,8 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
 
   const unbind = (blobId: string) => {
     pendingRestore.delete(blobId);
+    const { boundTurnId } = get(blobId);
+    if (boundTurnId) deps.announceLeft({ blobId, turnId: boundTurnId });
     write(blobId, {
       state: transition(get(blobId).state, { type: "unbound" }),
       boundTaskId: null,
@@ -656,6 +661,7 @@ export function inertPromptWidgets(): PromptWidgetsApi {
     }),
     observeStoredRound: () => ({ get: () => undefined, destroy() {} }),
     announceRound() {},
+    announceLeft() {},
     reviewRanges: NO_SAVED_REVIEW_RANGES,
   });
 }

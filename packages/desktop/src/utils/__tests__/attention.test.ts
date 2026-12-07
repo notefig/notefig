@@ -288,9 +288,10 @@ describe("deriveAttention", () => {
     expect(item.since).toBe(50);
   });
 
-  it("a widget round that ended on a choice question asks from its document until looked at", () => {
+  it("a widget round that ended on a choice question asks from its document until answered", () => {
     const question = round({
       turnId: "t_q",
+      blobId: "w1",
       outcome: {
         response: { kind: "single_choice", markdown: "Pro or Team?", options: ["Pro", "Team"] },
         summary: null,
@@ -303,9 +304,29 @@ describe("deriveAttention", () => {
     expect(attention.items.map((item) => [item.ask, item.question, item.turnId])).toEqual([
       ["question", "Pro or Team?", "t_q"],
     ]);
-    // Answering means looking at it in its document; that clears it.
+    // Looked at, it still asks, as a permission request does...
     const looked = seenAt([[seenKey({ kind: "document", id: "/ws-a/doc.md" }), 20]]);
-    expect(deriveAttention({ ...EMPTY, rounds: [question], seen: looked }).items).toEqual([]);
+    expect(deriveAttention({ ...EMPTY, rounds: [question], seen: looked }).items).toHaveLength(1);
+    // ...until the widget sends the reply, or leaves it (dismissed).
+    const reply = round({ turnId: "t_r", blobId: "w1", status: "live", startedAt: 30, settledAt: undefined });
+    expect(deriveAttention({ ...EMPTY, rounds: [question, reply] }).items).toEqual([]);
+    expect(deriveAttention({ ...EMPTY, rounds: [{ ...question, left: true }] }).items).toEqual([]);
+  });
+
+  it("a widget's issue is a failure, cleared by looking", () => {
+    const issue = round({
+      turnId: "t_i",
+      outcome: {
+        response: { kind: "issue", title: "Blocked", markdown: "The file is locked." },
+        summary: null,
+        error: null,
+        touchedFiles: [],
+      },
+    });
+    const [item] = deriveAttention({ ...EMPTY, rounds: [issue] }).items;
+    expect(attentionReason(item)).toBe("failed");
+    const looked = seenAt([[seenKey({ kind: "document", id: "/ws-a/doc.md" }), 20]]);
+    expect(deriveAttention({ ...EMPTY, rounds: [issue], seen: looked }).items).toEqual([]);
   });
 
   it("a restored session keeps a response the user never saw", () => {
