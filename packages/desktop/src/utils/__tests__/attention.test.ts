@@ -349,6 +349,35 @@ describe("deriveAttention", () => {
     expect(deriveAttention({ ...EMPTY, tasks: [restored], seen: looked }).items).toEqual([]);
   });
 
+  it("what settled before the seen ledger started is history, a widget's question too", () => {
+    // An earlier version let a relaunch clear a result without a recorded
+    // look: from before the ledger started, none of it needs the user.
+    const since = seenAt([["since", 50]]);
+    const old = task({
+      taskId: "task_old",
+      status: "restored",
+      lastSettled: { turnId: "t_old", at: 40, status: "completed" },
+    });
+    const question = round({
+      turnId: "t_q",
+      blobId: "w9",
+      settledAt: 40,
+      outcome: {
+        response: { kind: "single_choice", markdown: "Pro or Team?", options: ["Pro", "Team"] },
+        summary: null,
+        error: null,
+        touchedFiles: [],
+      },
+    });
+    expect(deriveAttention({ ...EMPTY, tasks: [old], rounds: [question], seen: since }).items).toEqual([]);
+    // After it, a result never seen survives a relaunch, as before.
+    const newer = { ...old, lastSettled: { turnId: "t_new", at: 60, status: "completed" as const } };
+    const later = { ...question, settledAt: 60 };
+    expect(
+      deriveAttention({ ...EMPTY, tasks: [newer], rounds: [later], seen: since }).items.map((item) => item.turnId),
+    ).toEqual(["t_q", "t_new"]);
+  });
+
   it("lists every unseen response, asks first and then newest", () => {
     const tasks = [
       task({ taskId: "task_done", lastSettled: { turnId: "t1", at: 30, status: "completed" } }),

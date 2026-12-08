@@ -11,6 +11,12 @@
  *
  * A target is where a turn's result shows up: the chat tab for a session's
  * own turns, the document for a prompt widget's rounds.
+ *
+ * The ledger starts somewhere: the first launch that keeps it this way
+ * writes its moment as one more row (`SEEN_SINCE`), and a target with no
+ * row of its own was seen then. Results from before, which an earlier
+ * version let a relaunch clear without recording a look, stay history
+ * instead of all needing the user at once (MET-309).
  */
 import { createCollection } from "@tanstack/react-db";
 import {
@@ -34,6 +40,9 @@ export interface SeenRow {
   lastSeenAt: number;
 }
 
+/** The ledger's starting point's row; no target's key has this shape. */
+const SEEN_SINCE = "since";
+
 export function seenKey(target: SeenTarget): string {
   return `${target.kind}:${target.id}`;
 }
@@ -56,6 +65,8 @@ export interface SeenApi {
     detail: Pick<CoreHookMap["agent:turn-settled"], "taskId" | "turnId">,
   ): SeenTarget;
   markSeen(target: SeenTarget, at?: number): Promise<void>;
+  /** Loaded, with its starting point written: what reads it waits on this. */
+  ready(): Promise<void>;
   /** The tab in front. Its target is seen now — if the window is focused;
    *  otherwise when the user comes back to it. */
   setActiveTab(tabId: string | null): void;
@@ -99,6 +110,8 @@ export function createSeen({
   let activeTarget: SeenTarget | null = null;
   let windowFocused = true;
 
+  let loaded: Promise<void> | null = null;
+
   const inFrontKey = () =>
     windowFocused && activeTarget ? seenKey(activeTarget) : null;
 
@@ -121,6 +134,13 @@ export function createSeen({
           })
         : seen.insert({ id, lastSeenAt: at });
       await write.isPersisted.promise;
+    },
+    ready() {
+      return (loaded ??= (async () => {
+        await seen.preload();
+        if (seen.has(SEEN_SINCE)) return;
+        await seen.insert({ id: SEEN_SINCE, lastSeenAt: Date.now() }).isPersisted.promise;
+      })());
     },
     setActiveTab(tabId) {
       activeTarget = targetOfTab(tabId);
@@ -163,7 +183,12 @@ export function lastSeenAt(
   seen: ReadonlyMap<string, number>,
   target: SeenTarget,
 ): number {
-  return seen.get(seenKey(target)) ?? 0;
+  return seen.get(seenKey(target)) ?? seenSince(seen);
+}
+
+/** When the ledger started: what settled before then was seen. */
+export function seenSince(seen: ReadonlyMap<string, number>): number {
+  return seen.get(SEEN_SINCE) ?? 0;
 }
 
 declare module "@notefig/core" {
@@ -182,5 +207,8 @@ export const seenModule = defineModule({
       rounds: ctx.use("promptRounds").collection,
       hooks: ctx.hooks,
     }),
-  boot: (seen) => seen.track(),
+  boot: (seen) => {
+    seen.ready().catch((error) => console.error("Failed to start the seen ledger:", error));
+    return seen.track();
+  },
 });

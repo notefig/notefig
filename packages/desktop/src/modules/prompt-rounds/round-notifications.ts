@@ -18,7 +18,7 @@ import {
   type NotificationDraft,
 } from "@/modules/notifications";
 import { isScratchpadPath } from "@/modules/scratchpads";
-import { lastSeenAt, seenModule } from "@/modules/seen";
+import { lastSeenAt, seenModule, seenSince } from "@/modules/seen";
 import { workspacesModule } from "@/modules/workspaces";
 import { getFileName } from "@/utils/fs";
 import { previewLine } from "@/utils/format";
@@ -77,8 +77,12 @@ export function roundNotifications(rows: {
     if (!settled || round.settledAt === undefined) return [];
     if (!rows.openWorkspaceKeys.has(round.workspaceKey)) return [];
     const found = findings(round);
-    const seen = round.settledAt <= lastSeenAt(rows.seen, { kind: "document", id: round.documentPath });
-    if (!found.question && seen) return [];
+    // A question asks until answered, looked at or not; one from before the
+    // ledger started is history like any other result.
+    const seenAt = found.question
+      ? seenSince(rows.seen)
+      : lastSeenAt(rows.seen, { kind: "document", id: round.documentPath });
+    if (round.settledAt <= seenAt) return [];
     const failed = round.status === "error" || round.outcome?.response?.kind === "issue";
     return [
       {
@@ -112,7 +116,7 @@ export const roundNotificationsModule = defineModule({
     return ctx.use("notifications").register({
       id: "prompt-round",
       watch: [rounds, seen, open],
-      ready: () => Promise.all([rounds.preload(), seen.preload(), open.preload()]),
+      ready: () => Promise.all([rounds.preload(), ctx.use("seen").ready(), open.preload()]),
       current: () =>
         roundNotifications({
           rounds: rounds.toArray,
