@@ -139,7 +139,11 @@ export function createSeen({
       return (loaded ??= (async () => {
         await seen.preload();
         if (seen.has(SEEN_SINCE)) return;
-        await seen.insert({ id: SEEN_SINCE, lastSeenAt: Date.now() }).isPersisted.promise;
+        // Read from the collection as soon as it's in; not waiting for the
+        // write keeps startup off the database while it's busiest (waiting
+        // here held up dictation's mic in e2e). A launch that loses the
+        // write starts the ledger again on the next.
+        seen.insert({ id: SEEN_SINCE, lastSeenAt: Date.now() });
       })());
     },
     setActiveTab(tabId) {
