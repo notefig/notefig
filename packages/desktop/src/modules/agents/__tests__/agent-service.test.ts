@@ -1500,6 +1500,47 @@ describe("Stage 4: auth flows", () => {
     expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
   });
 
+  it("logIn() signs in with the harness's env, so a config dir set there is the one used", async () => {
+    const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
+    deps.proc.runShellCommand = shell;
+    const { client } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      env: { CLAUDE_CONFIG_DIR: "/home/me/it's here" },
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    await task.logIn();
+    expect(shell).toHaveBeenCalledWith(
+      `export CLAUDE_CONFIG_DIR='/home/me/it'\\''s here'; claude auth login`,
+      expect.anything(),
+    );
+  });
+
+  it("logIn() that finishes after the task closed leaves its failed turn alone", async () => {
+    let finish!: () => void;
+    deps.proc.runShellCommand = () =>
+      new Promise((resolve) => (finish = () => resolve({ stdout: "", exitCode: 0 })));
+    const { client, seen } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    const login = task.logIn();
+    await task.dispose();
+    finish();
+
+    expect((await login).ok).toBe(false);
+    expect(seen).toEqual(["go"]);
+    const turns = turnFor(task.taskId);
+    expect(turns[turns.length - 1].status).toBe("error");
+  });
+
   it("logIn() on a harness with no login command runs nothing", async () => {
     const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
     deps.proc.runShellCommand = shell;

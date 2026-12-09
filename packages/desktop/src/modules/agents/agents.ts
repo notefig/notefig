@@ -408,11 +408,7 @@ export function createAgents({
         if (!task) return { ok: false, error: "agent task is not started" };
         return task.authenticate(methodId);
       },
-      async logIn() {
-        const task = runtime.task(taskId);
-        if (!task) return { ok: false, error: "agent task is not started" };
-        return task.logIn();
-      },
+      logIn: () => runtime.logIn(taskId),
       retryAfterAuth() {
         const task = runtime.task(taskId);
         if (!task) return { ok: false, error: "agent task is not started" };

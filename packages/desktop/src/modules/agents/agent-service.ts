@@ -88,6 +88,7 @@ import {
 import { createMockAgentTransport, createMockMcpEndpoint } from "./mock-harness";
 import { MOCK_HARNESS_OFFERED, talksToMock } from "./mock-mode";
 import type { HarnessesApi } from "./harnesses";
+import { exportEnv } from "./harness-discovery";
 import { splitLeadingQuote, type AgentsApi } from "./agents";
 import { acpCompactionSignal, commandsToRun } from "./compaction";
 
@@ -1208,15 +1209,21 @@ export class AgentTask {
       return { ok: false, error: `${this.harness.label} has no login command` };
     }
     try {
-      const { exitCode } = await this.deps.proc.runShellCommand(command, {
-        timeoutMs: LOGIN_TIMEOUT_MS,
-      });
+      // In the env the harness runs with: a config dir set there is the
+      // account store its sessions read.
+      const { exitCode } = await this.deps.proc.runShellCommand(
+        exportEnv(this.harness.env) + command,
+        { timeoutMs: LOGIN_TIMEOUT_MS },
+      );
       if (exitCode !== 0) {
         return { ok: false, error: `\`${command}\` exited with ${exitCode}` };
       }
     } catch (error) {
       return { ok: false, error: errorMessage(error) };
     }
+    // Closed while the user was in the browser: its held turn stays as it
+    // failed, for the session that revives it.
+    if (this.disposed) return { ok: false, error: "agent task was closed" };
     this.retryHeldPrompt();
     return { ok: true };
   }
@@ -2586,6 +2593,9 @@ export interface AgentRuntime {
   ): Promise<ActionResult>;
   /** The agent names a live task's session, once (`session_rename`). */
   rename(taskId: string, title: string): ActionResult;
+  /** Sign a live task's harness in with its own login command, then retry
+   *  the held prompt (MET-304). */
+  logIn(taskId: string): Promise<ActionResult>;
   /**
    * Resolves once boot reconciliation has settled — i.e. the hydrated rows
    * have loaded and the ones that can never be revived have been deleted.
@@ -2956,6 +2966,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       const task = live.get(taskId);
       if (!task) return { ok: false, error: "agent task is not started" };
       return task.rename(title);
+    },
+    async logIn(taskId) {
+      const task = live.get(taskId);
+      if (!task) return { ok: false, error: "agent task is not started" };
+      return task.logIn();
     },
     whenReconciled() {
       reconciled ??= store
