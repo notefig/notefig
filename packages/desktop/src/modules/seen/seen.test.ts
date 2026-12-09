@@ -66,6 +66,8 @@ describe("seen", () => {
       await seen.markSeen({ kind: "task", id: "task_1" }, 2_000);
       expect(lastSeenAt(times(), { kind: "task", id: "task_1" })).toBe(2_000);
       expect(lastSeenAt(times(), { kind: "task", id: "task_never" })).toBe(1_000);
+      // A look from before the start is no later than the start.
+      expect(lastSeenAt(new Map([["since", 1_000], ["task:old", 500]]), { kind: "task", id: "old" })).toBe(1_000);
 
       // A later launch keeps where it started.
       vi.setSystemTime(5_000);

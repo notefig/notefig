@@ -419,22 +419,37 @@ const replacedAWidgetEdge = (tr: Transaction) => replacedWidgets(tr).length > 0;
  * what the round asked is no longer asked. A widget put back right after
  * (a working one can't be removed) or found again in the rewrite hasn't
  * left: the widgets an edit touched are looked up in the node index once
- * the edit has settled, and only then. Typing touches none.
+ * the edit has settled, and only then. Typing touches none. One that
+ * comes back later (an undo, a paste of what was cut) is on its round
+ * again (`prompts.returned`).
  */
-export function promptRemovalsPlugin(prompts: Pick<PromptWidgetsApi, "removed">): Plugin {
+export function promptRemovalsPlugin(
+  prompts: Pick<PromptWidgetsApi, "removed" | "returned">,
+): Plugin {
   let touched: string[] = [];
+  const gone = new Set<string>();
   return new Plugin({
     appendTransaction(transactions) {
       for (const tr of transactions) touched.push(...replacedWidgets(tr));
       return null;
     },
     view: () => ({
-      update(view) {
-        if (touched.length === 0) return;
+      update(view, prevState) {
+        const changed = view.state.doc !== prevState.doc;
+        if (touched.length === 0 && !(changed && gone.size > 0)) return;
         const present = new Set(
           indexedNodes(view.state, PROMPT_NODE_NAME).map(({ node }) => node.attrs.blobId as string),
         );
-        for (const blobId of new Set(touched)) if (!present.has(blobId)) prompts.removed(blobId);
+        for (const blobId of gone) {
+          if (!present.has(blobId)) continue;
+          gone.delete(blobId);
+          prompts.returned(blobId);
+        }
+        for (const blobId of new Set(touched)) {
+          if (present.has(blobId) || gone.has(blobId)) continue;
+          gone.add(blobId);
+          prompts.removed(blobId);
+        }
         touched = [];
       },
     }),

@@ -187,7 +187,9 @@ export function lastSeenAt(
   seen: ReadonlyMap<string, number>,
   target: SeenTarget,
 ): number {
-  return seen.get(seenKey(target)) ?? seenSince(seen);
+  // A look from before the ledger started is no later than its start:
+  // what settled between the two is history too.
+  return Math.max(seen.get(seenKey(target)) ?? 0, seenSince(seen));
 }
 
 /** When the ledger started: what settled before then was seen. */

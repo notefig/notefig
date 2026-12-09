@@ -281,7 +281,7 @@ test.describe("prompt widget choices", () => {
     expect((await collectionStats(page)).turns).toBe(1);
   });
 
-  test("a question deleted with the text around it no longer needs you, nor shows", async ({ page }) => {
+  test("a question deleted with the text around it no longer needs you, nor shows, until an undo", async ({ page }) => {
     const { editor } = await asked(page, "deleted", "widget-single-choice.json");
     await page.getByRole("button", { name: /^Everything/ }).click();
     const place = page.locator('[data-place="document"]').filter({ hasText: "notes.md" });
@@ -296,6 +296,10 @@ test.describe("prompt widget choices", () => {
     await expect(place).not.toHaveAttribute("data-place-state", "needs-you");
     // The document stays (it's open), its thread without the widget's round.
     await expect(place.locator("[data-place-line]")).toHaveCount(0);
+    // An undo brings the widget back, and its question with it.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(place).toHaveAttribute("data-place-state", "needs-you");
+    await expect(place.locator("[data-place-line]")).toHaveCount(1);
   });
 
   test("an answered widget is one line in Everything, gone with the widget", async ({ page }) => {

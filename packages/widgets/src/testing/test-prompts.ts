@@ -110,6 +110,7 @@ export function testPrompts({
     announceRound: ({ blobId, taskId, turnId, typedPrompt }) =>
       storeRound(blobId, { taskId, turnId, status: "live", prompt: typedPrompt, outcome: null }),
     announceLeft: () => {},
+    announceReturned: () => {},
     reviewRanges,
   });
 

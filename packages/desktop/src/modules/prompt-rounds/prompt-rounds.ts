@@ -117,13 +117,15 @@ export const widgetOf = (round: Pick<PromptRound, "blobId" | "turnId">) =>
   round.blobId ?? round.turnId;
 
 /**
- * What the widgets stand for now, one round each: a widget's newest round
- * (a reply to its question is the same widget, not a second line). A
- * widget that left its newest round (deleted, dismissed) stands for none,
- * unless that round is still moving. In the input's order.
+ * What the widgets stand for now: a widget's newest round (a reply to its
+ * question is the same widget, not a second line), none once the widget
+ * left it (deleted, dismissed). A round still moving stays either way: an
+ * Edit resent while it runs, and what it asks, still need a line. In the
+ * input's order.
  */
 export function widgetRounds(rounds: readonly PromptRound[]): PromptRound[] {
-  return newestPerWidget(rounds).filter((round) => !round.left || isLiveRound(round));
+  const newest = new Set(newestPerWidget(rounds));
+  return rounds.filter((round) => isLiveRound(round) || (newest.has(round) && !round.left));
 }
 
 /** Each widget's newest round, in the input's order. */
@@ -195,6 +197,8 @@ export interface PromptRoundsApi {
   recordRequeued(detail: CoreHookMap["agent:turn-requeued"]): Promise<void>;
   /** Its widget left it. */
   recordLeft(detail: CoreHookMap["widget:round-left"]): Promise<void>;
+  /** Its widget came back to it (an undo of its delete). */
+  recordReturned(detail: CoreHookMap["widget:round-returned"]): Promise<void>;
   /** A round still "live" from a previous run never finished: settle it. */
   settleOrphaned(): Promise<void>;
   /** Boot: the one global listener. Returns the unsubscribe. */
@@ -357,6 +361,13 @@ export function createPromptRounds({
         draft.left = true;
       }).isPersisted.promise;
     },
+    async recordReturned({ turnId }) {
+      await rounds.preload();
+      if (!rounds.get(turnId)?.left) return;
+      await rounds.update(turnId, (draft) => {
+        draft.left = undefined;
+      }).isPersisted.promise;
+    },
     async recordSettled(detail) {
       await rounds.preload();
       const row = rounds.get(detail.turnId);
@@ -412,6 +423,11 @@ export function createPromptRounds({
         hooks.on("widget:round-left", (detail) => {
           void api.recordLeft(detail).catch((error) => {
             console.error("Failed to record a widget leaving its round:", error);
+          });
+        }),
+        hooks.on("widget:round-returned", (detail) => {
+          void api.recordReturned(detail).catch((error) => {
+            console.error("Failed to record a widget coming back to its round:", error);
           });
         }),
         hooks.on("agent:turn-requeued", (detail) => {

@@ -38,6 +38,7 @@ function app(db = createNodeTestDb()) {
     observeStoredRound: rounds.observeNewest,
     announceRound: (round) => hooks.emit("widget:round-started", round),
     announceLeft: (round) => hooks.emit("widget:round-left", round),
+    announceReturned: (round) => hooks.emit("widget:round-returned", round),
     reviewRanges: rounds.reviewRanges,
   });
   return { db, store, hooks, rounds, prompts };
@@ -231,6 +232,14 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     const a = await settledRound();
     a.prompts.unbind("blob");
     await vi.waitFor(() => expect(a.rounds.collection.get("trn_1")?.left).toBe(true));
+  });
+
+  it("a deleted widget leaves its round, and an undo brings it back to it", async () => {
+    const a = await settledRound();
+    a.prompts.removed("blob");
+    await vi.waitFor(() => expect(a.rounds.collection.get("trn_1")?.left).toBe(true));
+    a.prompts.returned("blob");
+    await vi.waitFor(() => expect(a.rounds.collection.get("trn_1")?.left).toBeUndefined());
   });
 
   it("reads the same record until it changes", async () => {

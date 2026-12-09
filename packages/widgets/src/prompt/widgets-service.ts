@@ -81,6 +81,8 @@ export interface PromptWidgetsDeps {
   /** A widget left the round it was on (Edit, dismiss, a gone or new
    *  session): what that round asked is no longer asked. */
   announceLeft(round: { blobId: string; turnId: string }): void;
+  /** A removed widget is back (an undo): it is on its round again. */
+  announceReturned(round: { blobId: string; turnId: string }): void;
   /** Where a document's review ranges are kept between runs (MET-251). */
   reviewRanges: ReviewRangeStore;
 }
@@ -194,6 +196,9 @@ export interface PromptWidgetsApi {
    *  its round, as a dismiss does. Its state stays, so an undo brings it
    *  back as it was. */
   removed(blobId: string): void;
+  /** Its removed node is back in the document (an undo, a paste of what
+   *  was cut): it is on its round again. */
+  returned(blobId: string): void;
 
   /** A delete was refused: the widget can't be removed now. */
   refuseRemoval(blobId: string): void;
@@ -574,6 +579,10 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     },
     unbind,
     removed: leave,
+    returned(blobId) {
+      const { boundTurnId } = get(blobId);
+      if (boundTurnId) deps.announceReturned({ blobId, turnId: boundTurnId });
+    },
 
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),
     markSeen: (blobId) => write(blobId, { seenTurnId: get(blobId).boundTurnId }),
@@ -671,6 +680,7 @@ export function inertPromptWidgets(): PromptWidgetsApi {
     observeStoredRound: () => ({ get: () => undefined, destroy() {} }),
     announceRound() {},
     announceLeft() {},
+    announceReturned() {},
     reviewRanges: NO_SAVED_REVIEW_RANGES,
   });
 }

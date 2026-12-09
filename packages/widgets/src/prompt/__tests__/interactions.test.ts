@@ -67,10 +67,13 @@ describe("promptRemovalsPlugin", () => {
   /** The document in a view, and what the plugin reports removed. */
   function view() {
     const removed = vi.fn();
+    const returned = vi.fn();
     const editor = new EditorView(document.createElement("div"), {
-      state: state.reconfigure({ plugins: [...state.plugins, promptRemovalsPlugin({ removed })] }),
+      state: state.reconfigure({
+        plugins: [...state.plugins, promptRemovalsPlugin({ removed, returned })],
+      }),
     });
-    return { editor, removed, dispatch: (tr: (s: EditorState) => ReturnType<EditorState["tr"]["delete"]>) => editor.dispatch(tr(editor.state)) };
+    return { editor, removed, returned, dispatch: (tr: (s: EditorState) => ReturnType<EditorState["tr"]["delete"]>) => editor.dispatch(tr(editor.state)) };
   }
 
   it("says nothing for typing, in the text and in a draft", () => {
@@ -93,5 +96,24 @@ describe("promptRemovalsPlugin", () => {
     const { removed, dispatch } = view();
     dispatch((s) => s.tr.replaceWith(0, s.doc.content.size, state.doc.content));
     expect(removed).not.toHaveBeenCalled();
+  });
+
+  it("reports a deleted widget back once it returns (an undo), and gone again after", () => {
+    const { removed, returned, dispatch } = view();
+    dispatch((s) => s.tr.delete(widgetPos, widgetPos + widget.nodeSize));
+    dispatch((s) => s.tr.insertText("x", 3));
+    expect(returned).not.toHaveBeenCalled();
+    dispatch((s) => s.tr.insert(widgetPos, widget));
+    expect(returned.mock.calls).toEqual([["blob_1"]]);
+    dispatch((s) => s.tr.insertText("y", 3));
+    expect(returned).toHaveBeenCalledTimes(1);
+    dispatch((s) => {
+      let at = -1;
+      s.doc.descendants((node, pos) => {
+        if (node.type.name === PROMPT_NODE_NAME) at = pos;
+      });
+      return s.tr.delete(at, at + widget.nodeSize);
+    });
+    expect(removed.mock.calls).toEqual([["blob_1"], ["blob_1"]]);
   });
 });

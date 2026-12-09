@@ -267,6 +267,16 @@ describe("derivePlaces", () => {
       rounds: [round({ turnId: "c1", blobId: "c", left: true, status: "running" })],
     });
     expect(running.today[0].lines.map((line) => line.text)).toEqual(["prompt c1"]);
+
+    // Edited and resent while it runs: the first round keeps its line too.
+    const resent = derivePlaces({
+      ...NONE,
+      rounds: [
+        round({ turnId: "d1", blobId: "d", startedAt: TODAY + 1, left: true, status: "running" }),
+        round({ turnId: "d2", blobId: "d", startedAt: TODAY + 2 }),
+      ],
+    });
+    expect(resent.today[0].lines.map((line) => line.text).sort()).toEqual(["prompt d1", "prompt d2"]);
   });
 
   it("ranks a session by when its chat was last opened, and lists a widget's session once opened as a chat", () => {
