@@ -341,7 +341,14 @@ test.describe("images", () => {
 
     const img = (await page.locator(".ProseMirror img").boundingBox())!;
     await hoverAt(img.x + 10, img.y);
-    await expect.poll(handleCentre).toBeLessThan(img.y + 40);
+    // Within the image's first line: below its top, so not still beside
+    // the task above, and well above its middle (100px down).
+    await expect
+      .poll(async () => {
+        const centre = await handleCentre();
+        return centre > img.y && centre < img.y + 40;
+      })
+      .toBe(true);
   });
 });
 
