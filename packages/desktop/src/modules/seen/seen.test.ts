@@ -4,6 +4,7 @@ import {
   createSeen,
   lastSeenAt,
   seenKey,
+  seenSince,
   targetOfTab,
   type SeenApi,
 } from "@/modules/seen";
@@ -19,9 +20,10 @@ describe("seen", () => {
   let rounds: PromptRoundsApi;
   let seen: SeenApi;
   let hooks: Hooks;
+  let db: ReturnType<typeof createNodeTestDb>;
 
   beforeEach(() => {
-    const db = createNodeTestDb();
+    db = createNodeTestDb();
     hooks = createHooks();
     rounds = createPromptRounds({
       persistence: db.get(),
@@ -54,6 +56,28 @@ describe("seen", () => {
       kind: "document",
       id: "/ws/doc.md",
     });
+  });
+
+  it("the ledger starts at its first launch: a target it has no look for was seen then", async () => {
+    const times = () => new Map([...seen.collection.values()].map((r) => [r.id, r.lastSeenAt]));
+    vi.useFakeTimers({ now: 1_000 });
+    try {
+      await seen.ready();
+      await seen.markSeen({ kind: "task", id: "task_1" }, 2_000);
+      expect(lastSeenAt(times(), { kind: "task", id: "task_1" })).toBe(2_000);
+      expect(lastSeenAt(times(), { kind: "task", id: "task_never" })).toBe(1_000);
+      // A look from before the start is no later than the start.
+      expect(lastSeenAt(new Map([["since", 1_000], ["task:old", 500]]), { kind: "task", id: "old" })).toBe(1_000);
+
+      // A later launch keeps where it started.
+      vi.setSystemTime(5_000);
+      const relaunched = createSeen({ persistence: db.get(), rounds: rounds.collection, hooks });
+      await relaunched.ready();
+      const kept = new Map([...relaunched.collection.values()].map((r) => [r.id, r.lastSeenAt]));
+      expect(seenSince(kept)).toBe(1_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a tab in front is seen now, and a seen time never moves backwards", async () => {

@@ -83,6 +83,9 @@ export interface PromptRoundRow {
   /** The turn's place among its session's prompts (`AgentTurn.ordinal`),
    *  kept here because turn rows don't outlive the run. */
   ordinal?: number;
+  /** Its widget moved on from it (Edit, dismiss, another session): a
+   *  question it asked is no longer asked. */
+  left?: true;
   /** The ranges this round changed, per document, with the fingerprint of
    *  the document they were mapped onto (see documentFingerprint). */
   changes?: RoundChanges[];
@@ -102,6 +105,39 @@ export interface PromptRound {
   prompt: string;
   status: AgentTurnStatus;
   startedAt: number;
+  /** The widget it was sent from; absent on rows from before MET-251. */
+  blobId?: string;
+  /** Its widget moved on from it (deleted, dismissed, edited). */
+  left?: true;
+}
+
+/** The widget a round was sent from; a row from before widgets were
+ *  recorded (MET-251) stands alone. */
+export const widgetOf = (round: Pick<PromptRound, "blobId" | "turnId">) =>
+  round.blobId ?? round.turnId;
+
+/**
+ * What the widgets stand for now: a widget's newest round (a reply to its
+ * question is the same widget, not a second line), none once the widget
+ * left it (deleted, dismissed). A round still moving stays either way: an
+ * Edit resent while it runs, and what it asks, still need a line. In the
+ * input's order.
+ */
+export function widgetRounds(rounds: readonly PromptRound[]): PromptRound[] {
+  const newest = new Set(newestPerWidget(rounds));
+  return rounds.filter((round) => isLiveRound(round) || (newest.has(round) && !round.left));
+}
+
+/** Each widget's newest round, in the input's order. */
+export function newestPerWidget<
+  R extends Pick<PromptRound, "turnId" | "blobId" | "startedAt">,
+>(rounds: readonly R[]): R[] {
+  const newest = new Map<string, R>();
+  for (const round of rounds) {
+    const held = newest.get(widgetOf(round));
+    if (!held || round.startedAt > held.startedAt) newest.set(widgetOf(round), round);
+  }
+  return rounds.filter((round) => newest.get(widgetOf(round)) === round);
 }
 
 function createPromptRoundsCollection(
@@ -159,6 +195,10 @@ export interface PromptRoundsApi {
   recordSettled(detail: CoreHookMap["agent:turn-settled"]): Promise<void>;
   /** The round's turn runs again: back to live, its old outcome gone. */
   recordRequeued(detail: CoreHookMap["agent:turn-requeued"]): Promise<void>;
+  /** Its widget left it. */
+  recordLeft(detail: CoreHookMap["widget:round-left"]): Promise<void>;
+  /** Its widget came back to it (an undo of its delete). */
+  recordReturned(detail: CoreHookMap["widget:round-returned"]): Promise<void>;
   /** A round still "live" from a previous run never finished: settle it. */
   settleOrphaned(): Promise<void>;
   /** Boot: the one global listener. Returns the unsubscribe. */
@@ -313,6 +353,21 @@ export function createPromptRounds({
       }
       await prune(now);
     },
+    async recordLeft({ turnId }) {
+      await rounds.preload();
+      const row = rounds.get(turnId);
+      if (!row || row.left) return;
+      await rounds.update(turnId, (draft) => {
+        draft.left = true;
+      }).isPersisted.promise;
+    },
+    async recordReturned({ turnId }) {
+      await rounds.preload();
+      if (!rounds.get(turnId)?.left) return;
+      await rounds.update(turnId, (draft) => {
+        draft.left = undefined;
+      }).isPersisted.promise;
+    },
     async recordSettled(detail) {
       await rounds.preload();
       const row = rounds.get(detail.turnId);
@@ -363,6 +418,16 @@ export function createPromptRounds({
         hooks.on("widget:round-started", (detail) => {
           void api.recordStarted(detail).catch((error) => {
             console.error("Failed to record a prompt round:", error);
+          });
+        }),
+        hooks.on("widget:round-left", (detail) => {
+          void api.recordLeft(detail).catch((error) => {
+            console.error("Failed to record a widget leaving its round:", error);
+          });
+        }),
+        hooks.on("widget:round-returned", (detail) => {
+          void api.recordReturned(detail).catch((error) => {
+            console.error("Failed to record a widget coming back to its round:", error);
           });
         }),
         hooks.on("agent:turn-requeued", (detail) => {
@@ -474,6 +539,8 @@ export function derivePromptRounds(
       prompt: row.prompt,
       status,
       startedAt: row.startedAt,
+      ...(row.blobId ? { blobId: row.blobId } : {}),
+      ...(row.left ? { left: true as const } : {}),
     });
   }
   return rounds.sort(byActivity);

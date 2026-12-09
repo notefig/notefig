@@ -67,6 +67,7 @@ import {
   enterSelectedWidget,
   syncSelectionFromDOM,
   promptInteractionsPlugin,
+  promptRemovalsPlugin,
   restoreKeptWidgetsTr,
   selectAllInDraft,
   widgetCapabilities,
@@ -801,6 +802,7 @@ export const AiPromptNode = AiPromptNodeBase.extend<AiPromptNodeOptions>({
             promptChangeTrackingPlugin(options.filePath, options.prompts.review),
             promptChangeGutterPlugin(options.prompts.review),
             promptInteractionsPlugin(options.prompts),
+            promptRemovalsPlugin(options.prompts),
           ]
         : []),
       new Plugin({

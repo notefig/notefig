@@ -78,6 +78,11 @@ export interface PromptWidgetsDeps {
   ) => StoredRoundObservation;
   /** A widget started a round: the app records it. */
   announceRound(round: RoundStart): void;
+  /** A widget left the round it was on (Edit, dismiss, a gone or new
+   *  session): what that round asked is no longer asked. */
+  announceLeft(round: { blobId: string; turnId: string }): void;
+  /** A removed widget is back (an undo): it is on its round again. */
+  announceReturned(round: { blobId: string; turnId: string }): void;
   /** Where a document's review ranges are kept between runs (MET-251). */
   reviewRanges: ReviewRangeStore;
 }
@@ -187,6 +192,13 @@ export interface PromptWidgetsApi {
   /** Stop watching any round and drop the session (Edit, dismiss). The last
    *  sent prompt stays, for the Edit affordance. */
   unbind(blobId: string): void;
+  /** Its node left the document (deleted, cut, rewritten away): it leaves
+   *  its round, as a dismiss does. Its state stays, so an undo brings it
+   *  back as it was. */
+  removed(blobId: string): void;
+  /** Its removed node is back in the document (an undo, a paste of what
+   *  was cut): it is on its round again. */
+  returned(blobId: string): void;
 
   /** A delete was refused: the widget can't be removed now. */
   refuseRemoval(blobId: string): void;
@@ -484,8 +496,14 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     reconcile(blobId);
   }
 
+  const leave = (blobId: string) => {
+    const { boundTurnId } = get(blobId);
+    if (boundTurnId) deps.announceLeft({ blobId, turnId: boundTurnId });
+  };
+
   const unbind = (blobId: string) => {
     pendingRestore.delete(blobId);
+    leave(blobId);
     write(blobId, {
       state: transition(get(blobId).state, { type: "unbound" }),
       boundTaskId: null,
@@ -560,6 +578,11 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
       });
     },
     unbind,
+    removed: leave,
+    returned(blobId) {
+      const { boundTurnId } = get(blobId);
+      if (boundTurnId) deps.announceReturned({ blobId, turnId: boundTurnId });
+    },
 
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),
     markSeen: (blobId) => write(blobId, { seenTurnId: get(blobId).boundTurnId }),
@@ -656,6 +679,8 @@ export function inertPromptWidgets(): PromptWidgetsApi {
     }),
     observeStoredRound: () => ({ get: () => undefined, destroy() {} }),
     announceRound() {},
+    announceLeft() {},
+    announceReturned() {},
     reviewRanges: NO_SAVED_REVIEW_RANGES,
   });
 }

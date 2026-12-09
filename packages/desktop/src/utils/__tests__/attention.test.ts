@@ -288,9 +288,10 @@ describe("deriveAttention", () => {
     expect(item.since).toBe(50);
   });
 
-  it("a widget round that ended on a choice question asks from its document until looked at", () => {
+  it("a widget round that ended on a choice question asks from its document until answered", () => {
     const question = round({
       turnId: "t_q",
+      blobId: "w1",
       outcome: {
         response: { kind: "single_choice", markdown: "Pro or Team?", options: ["Pro", "Team"] },
         summary: null,
@@ -303,9 +304,36 @@ describe("deriveAttention", () => {
     expect(attention.items.map((item) => [item.ask, item.question, item.turnId])).toEqual([
       ["question", "Pro or Team?", "t_q"],
     ]);
-    // Answering means looking at it in its document; that clears it.
+    // Looked at, it still asks, as a permission request does...
     const looked = seenAt([[seenKey({ kind: "document", id: "/ws-a/doc.md" }), 20]]);
-    expect(deriveAttention({ ...EMPTY, rounds: [question], seen: looked }).items).toEqual([]);
+    expect(deriveAttention({ ...EMPTY, rounds: [question], seen: looked }).items).toHaveLength(1);
+    // ...until the widget sends the reply, or leaves it (dismissed).
+    const reply = round({ turnId: "t_r", blobId: "w1", status: "live", startedAt: 30, settledAt: undefined });
+    expect(deriveAttention({ ...EMPTY, rounds: [question, reply] }).items).toEqual([]);
+    expect(deriveAttention({ ...EMPTY, rounds: [{ ...question, left: true }] }).items).toEqual([]);
+  });
+
+  it("only a widget's newest round speaks: a gone widget's earlier news goes with it", () => {
+    const answer = round({ turnId: "t_a", blobId: "w2", startedAt: 5, settledAt: 10 });
+    expect(deriveAttention({ ...EMPTY, rounds: [answer] }).items).toHaveLength(1);
+    const deleted = round({ turnId: "t_b", blobId: "w2", startedAt: 30, settledAt: 40, left: true });
+    expect(deriveAttention({ ...EMPTY, rounds: [answer, deleted] }).items).toEqual([]);
+  });
+
+  it("a widget's issue is a failure, cleared by looking", () => {
+    const issue = round({
+      turnId: "t_i",
+      outcome: {
+        response: { kind: "issue", title: "Blocked", markdown: "The file is locked." },
+        summary: null,
+        error: null,
+        touchedFiles: [],
+      },
+    });
+    const [item] = deriveAttention({ ...EMPTY, rounds: [issue] }).items;
+    expect(attentionReason(item)).toBe("failed");
+    const looked = seenAt([[seenKey({ kind: "document", id: "/ws-a/doc.md" }), 20]]);
+    expect(deriveAttention({ ...EMPTY, rounds: [issue], seen: looked }).items).toEqual([]);
   });
 
   it("a restored session keeps a response the user never saw", () => {
@@ -319,6 +347,35 @@ describe("deriveAttention", () => {
     expect(deriveAttention({ ...EMPTY, tasks: [restored] }).byTask.get("task_restored")).toBe("bau");
     const looked = seenAt([[seenKey({ kind: "task", id: "task_restored" }), 10]]);
     expect(deriveAttention({ ...EMPTY, tasks: [restored], seen: looked }).items).toEqual([]);
+  });
+
+  it("what settled before the seen ledger started is history, a widget's question too", () => {
+    // An earlier version let a relaunch clear a result without a recorded
+    // look: from before the ledger started, none of it needs the user.
+    const since = seenAt([["since", 50]]);
+    const old = task({
+      taskId: "task_old",
+      status: "restored",
+      lastSettled: { turnId: "t_old", at: 40, status: "completed" },
+    });
+    const question = round({
+      turnId: "t_q",
+      blobId: "w9",
+      settledAt: 40,
+      outcome: {
+        response: { kind: "single_choice", markdown: "Pro or Team?", options: ["Pro", "Team"] },
+        summary: null,
+        error: null,
+        touchedFiles: [],
+      },
+    });
+    expect(deriveAttention({ ...EMPTY, tasks: [old], rounds: [question], seen: since }).items).toEqual([]);
+    // After it, a result never seen survives a relaunch, as before.
+    const newer = { ...old, lastSettled: { turnId: "t_new", at: 60, status: "completed" as const } };
+    const later = { ...question, settledAt: 60 };
+    expect(
+      deriveAttention({ ...EMPTY, tasks: [newer], rounds: [later], seen: since }).items.map((item) => item.turnId),
+    ).toEqual(["t_q", "t_new"]);
   });
 
   it("lists every unseen response, asks first and then newest", () => {

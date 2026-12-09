@@ -23,6 +23,7 @@ import { sharedSessionsModule } from "@/modules/shared-sessions";
 import { treeExpansionModule } from "@/modules/tree-expansion";
 import { treeModelModule } from "@/modules/tree-model";
 import { telemetryModule } from "@/modules/telemetry";
+import { chimesModule } from "@/modules/chimes";
 import { dictationModule } from "@/modules/dictation";
 import { diffBlocksModule } from "@/modules/diff-blocks";
 import { mermaidBlocksModule } from "@/modules/mermaid-blocks";
@@ -125,6 +126,8 @@ export function desktopModules(): AnyModule[] {
     // Push-to-talk into the editors, on the bundled model. The model ships
     // with this build only, so the marketing site leaves it out.
     dictationModule,
+    // A soft chime as a notification arrives; the marketing site stays quiet.
+    chimesModule,
     // A pinch steps the window's zoom, gently.
     pinchZoomModule,
     // A right-click opens the system's menu on text, a thing's own menu on

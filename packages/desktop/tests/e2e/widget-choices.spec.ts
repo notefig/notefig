@@ -281,6 +281,41 @@ test.describe("prompt widget choices", () => {
     expect((await collectionStats(page)).turns).toBe(1);
   });
 
+  test("a question deleted with the text around it no longer needs you, nor shows, until an undo", async ({ page }) => {
+    const { editor } = await asked(page, "deleted", "widget-single-choice.json");
+    await page.getByRole("button", { name: /^Everything/ }).click();
+    const place = page.locator('[data-place="document"]').filter({ hasText: "notes.md" });
+    await expect(place).toHaveAttribute("data-place-state", "needs-you");
+    // Looked at, a question still asks...
+    await editor.click();
+    await page.waitForTimeout(500);
+    await expect(place).toHaveAttribute("data-place-state", "needs-you");
+    // ...until the widget goes, here with everything around it.
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect(place).not.toHaveAttribute("data-place-state", "needs-you");
+    // The document stays (it's open), its thread without the widget's round.
+    await expect(place.locator("[data-place-line]")).toHaveCount(0);
+    // An undo brings the widget back, and its question with it.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(place).toHaveAttribute("data-place-state", "needs-you");
+    await expect(place.locator("[data-place-line]")).toHaveCount(1);
+  });
+
+  test("an answered widget is one line in Everything, gone with the widget", async ({ page }) => {
+    const { editor, widget } = await asked(page, "answered-deleted", "widget-single-choice.json");
+    await page.getByRole("button", { name: /^Everything/ }).click();
+    await option(widget, "Enterprise").click();
+    await answered(page, widget, "Enterprise");
+    const place = page.locator('[data-place="document"]').filter({ hasText: "notes.md" });
+    // The question and its reply are one widget: one line.
+    await expect(place.locator("[data-place-line]")).toHaveCount(1);
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect(place.locator("[data-place-line]")).toHaveCount(0);
+  });
+
   test("with the caret in its field, a chord runs the widget's controls", async ({ page }) => {
     const { editor, widget } = await asked(page, "chords", "widget-single-choice.json");
     const controls = widget.locator("[data-block-control]");

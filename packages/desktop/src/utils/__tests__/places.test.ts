@@ -243,6 +243,42 @@ describe("derivePlaces", () => {
     ]);
   });
 
+  it("has a line per widget, its newest round, and none once the widget is gone", () => {
+    const places = derivePlaces({
+      ...NONE,
+      documents: [document("/ws/doc.md")],
+      rounds: [
+        // A question and its reply: one widget, one line.
+        round({ turnId: "q", blobId: "a", startedAt: TODAY + 2 }),
+        round({ turnId: "reply", blobId: "a", startedAt: TODAY + 3 }),
+        // Asked, then deleted: its earlier round goes with it.
+        round({ turnId: "b1", blobId: "b", startedAt: TODAY + 4 }),
+        round({ turnId: "b2", blobId: "b", startedAt: TODAY + 5, left: true }),
+      ],
+      sessions: [session({ taskId: "task_w" })],
+    });
+    // The session stays folded into its document.
+    expect(places.today.map((place) => place.key)).toEqual(["document:/ws/doc.md"]);
+    expect(places.today[0].lines.map((line) => line.text)).toEqual(["prompt reply"]);
+
+    // Still moving, a left round shows until it settles.
+    const running = derivePlaces({
+      ...NONE,
+      rounds: [round({ turnId: "c1", blobId: "c", left: true, status: "running" })],
+    });
+    expect(running.today[0].lines.map((line) => line.text)).toEqual(["prompt c1"]);
+
+    // Edited and resent while it runs: the first round keeps its line too.
+    const resent = derivePlaces({
+      ...NONE,
+      rounds: [
+        round({ turnId: "d1", blobId: "d", startedAt: TODAY + 1, left: true, status: "running" }),
+        round({ turnId: "d2", blobId: "d", startedAt: TODAY + 2 }),
+      ],
+    });
+    expect(resent.today[0].lines.map((line) => line.text).sort()).toEqual(["prompt d1", "prompt d2"]);
+  });
+
   it("ranks a session by when its chat was last opened, and lists a widget's session once opened as a chat", () => {
     const rows = {
       ...NONE,

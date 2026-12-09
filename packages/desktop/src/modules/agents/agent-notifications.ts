@@ -215,7 +215,7 @@ export const agentNotificationsModule = defineModule({
     const store = ctx.use("agentStore");
     const rounds = ctx.use("promptRounds").collection;
     const seen = ctx.use("seen").collection;
-    const ready = () => Promise.all([store.tasks.preload(), rounds.preload(), seen.preload()]);
+    const ready = () => Promise.all([store.tasks.preload(), rounds.preload(), ctx.use("seen").ready()]);
     const runningTurnOf = (taskId: string) =>
       store.turns.toArray.find((turn) => turn.taskId === taskId && turn.status === "running")
         ?.turnId ?? null;

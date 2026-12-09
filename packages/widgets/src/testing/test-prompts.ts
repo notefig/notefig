@@ -109,6 +109,8 @@ export function testPrompts({
     // Every round a widget starts is recorded, as the app does.
     announceRound: ({ blobId, taskId, turnId, typedPrompt }) =>
       storeRound(blobId, { taskId, turnId, status: "live", prompt: typedPrompt, outcome: null }),
+    announceLeft: () => {},
+    announceReturned: () => {},
     reviewRanges,
   });
 

@@ -1,9 +1,13 @@
 /**
  * What a prompt widget's rounds have to tell the user, as a notification
  * kind (modules/notifications): `prompt-round`, a round that settled since
- * its document was last in front — its answer, its failure, or a question
- * it asks back (an ask: listed first). Looking at the document clears it,
- * answering a question included. Only rounds in open workspaces: a closed
+ * its document was last in front — its answer, or its failure (a failed
+ * turn, or the agent reporting an issue it couldn't get past). Looking at
+ * the document clears it. A question it asks back is an ask, as a
+ * permission request is: it stands, looked at or not, until the widget
+ * sends its next round (the reply) or leaves it (dismissed, edited,
+ * deleted). Only a widget's newest round speaks: the sidebar has a line
+ * per widget, not per turn. Only rounds in open workspaces: a closed
  * one's widgets are nowhere to be seen.
  */
 import { defineModule } from "@notefig/core";
@@ -14,11 +18,11 @@ import {
   type NotificationDraft,
 } from "@/modules/notifications";
 import { isScratchpadPath } from "@/modules/scratchpads";
-import { lastSeenAt, seenModule } from "@/modules/seen";
+import { lastSeenAt, seenModule, seenSince } from "@/modules/seen";
 import { workspacesModule } from "@/modules/workspaces";
 import { getFileName } from "@/utils/fs";
 import { previewLine } from "@/utils/format";
-import { promptRoundsModule, type PromptRoundRow } from "./prompt-rounds";
+import { newestPerWidget, promptRoundsModule, type PromptRoundRow } from "./prompt-rounds";
 
 declare module "@/modules/notifications" {
   interface NotificationDetails {
@@ -65,18 +69,26 @@ export function roundNotifications(rows: {
   openWorkspaceKeys: ReadonlySet<string>;
   seen: ReadonlyMap<string, number>;
 }): NotificationDraft<"prompt-round">[] {
-  return rows.rounds.flatMap((round) => {
+  // A widget that moved on (sent again: a reply, an edit) or is gone: what
+  // its earlier rounds said has no line left to show on.
+  const speaking = newestPerWidget(rows.rounds).filter((round) => !round.left);
+  return speaking.flatMap((round) => {
     const settled = round.status === "completed" || round.status === "error";
     if (!settled || round.settledAt === undefined) return [];
     if (!rows.openWorkspaceKeys.has(round.workspaceKey)) return [];
-    const target = { kind: "document" as const, id: round.documentPath };
-    if (round.settledAt <= lastSeenAt(rows.seen, target)) return [];
     const found = findings(round);
+    // A question asks until answered, looked at or not; one from before the
+    // ledger started is history like any other result.
+    const seenAt = found.question
+      ? seenSince(rows.seen)
+      : lastSeenAt(rows.seen, { kind: "document", id: round.documentPath });
+    if (round.settledAt <= seenAt) return [];
+    const failed = round.status === "error" || round.outcome?.response?.kind === "issue";
     return [
       {
         key: round.turnId,
         at: round.settledAt,
-        urgency: found.question ? "ask" : round.status === "error" ? "error" : "news",
+        urgency: found.question ? "ask" : failed ? "error" : "news",
         place: round.documentPath,
         detail: {
           taskId: round.taskId,
@@ -104,7 +116,7 @@ export const roundNotificationsModule = defineModule({
     return ctx.use("notifications").register({
       id: "prompt-round",
       watch: [rounds, seen, open],
-      ready: () => Promise.all([rounds.preload(), seen.preload(), open.preload()]),
+      ready: () => Promise.all([rounds.preload(), ctx.use("seen").ready(), open.preload()]),
       current: () =>
         roundNotifications({
           rounds: rounds.toArray,
