@@ -11,7 +11,7 @@ import type { AgentStore } from "../agent-collections";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
 import { APP_DIR_NAME } from "@/utils/app-dir";
 import type { AgentTask } from "../agent-service";
-import { testAgents } from "@/testing/test-agents";
+import { testAgents, noShell } from "@/testing/test-agents";
 import { INITIAL_SYNC_STATE } from "@/modules/sync";
 import type { AgentsApi } from "../agents";
 import type { Hooks } from "@notefig/core";
@@ -141,6 +141,7 @@ beforeEach(() => {
   ({ deps, hooks, store, runtime, agents } = testAgents({
     fs,
     proc: {
+      runShellCommand: noShell,
       createMcpEndpoint,
       createAgentTransport: () => {
         throw new Error("tasks start through the transport a test passes");
@@ -1456,6 +1457,65 @@ describe("Stage 4: auth flows", () => {
     expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
   });
 
+  it("logIn() runs the harness's login command and retries the held prompt (MET-304)", async () => {
+    const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
+    deps.proc.runShellCommand = shell;
+    const { client, seen } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    expect(await task.logIn()).toEqual({ ok: true });
+    // It waits on the browser: far longer than a probe's shell may run.
+    expect(shell).toHaveBeenCalledWith("claude auth login", {
+      timeoutMs: expect.any(Number),
+    });
+    const [[, options]] = shell.mock.calls as unknown as [
+      [string, { timeoutMs: number }],
+    ];
+    expect(options.timeoutMs).toBeGreaterThanOrEqual(60_000);
+    await vi.waitFor(() => {
+      const turns = turnFor(task.taskId);
+      expect(turns[turns.length - 1].status).toBe("completed");
+    });
+    expect(seen).toEqual(["go", "go"]);
+    expect(store.tasks.get(task.taskId)?.authRequired).toBe(false);
+  });
+
+  it("logIn() that doesn't finish is a value; the block stays and nothing retries", async () => {
+    deps.proc.runShellCommand = async () => ({ stdout: "", exitCode: 1 });
+    const { client, seen } = authScriptedPair(99);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    expect((await task.logIn()).ok).toBe(false);
+    expect(seen).toEqual(["go"]);
+    expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
+  });
+
+  it("logIn() on a harness with no login command runs nothing", async () => {
+    const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
+    deps.proc.runShellCommand = shell;
+    const { client } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: undefined,
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    expect((await task.logIn()).ok).toBe(false);
+    expect(shell).not.toHaveBeenCalled();
+    expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
+  });
+
   it("retryHeldPrompt() runs the held prompt before prompts queued behind the block", async () => {
     const { client, seen } = authScriptedPair(1);
     const task = new TaskManager(deps, "/ws").createTask(harness);
@@ -2222,6 +2282,7 @@ describe("AgentTask dispose (MET-72)", () => {
     const layer = testAgents({
       fs: deps.fs,
       proc: {
+        runShellCommand: noShell,
         createMcpEndpoint: () => endpoint,
         createAgentTransport,
       },

@@ -807,11 +807,15 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
 
   private async runShellCommand(
     script: string,
+    options?: { timeoutMs?: number },
   ): Promise<{ stdout: string; exitCode: number }> {
     const result = await invoke<
       | { ok: true; value: { stdout: string; exitCode: number | null } }
       | { ok: false; error: { message: string } }
-    >("run_shell_command", { script });
+    >("run_shell_command", {
+      script,
+      timeoutMs: options?.timeoutMs ?? null,
+    });
     if (!result.ok) {
       throw new Error(result.error.message);
     }

@@ -14,7 +14,7 @@ import {
   type AgentTaskRow,
 } from "../agent-collections";
 import { createNodeTestDb, type NodeTestDb } from "@/testing/node-db";
-import { fakeMcpEndpoint, testAgents } from "@/testing/test-agents";
+import { fakeMcpEndpoint, testAgents, noShell } from "@/testing/test-agents";
 import { testKv } from "@/testing/test-kv";
 
 // The tasks collection persists into a real (in-memory) SQLite through the
@@ -70,6 +70,7 @@ beforeEach(async () => {
   ({ runtime, deps } = testAgents({
     store,
     proc: {
+      runShellCommand: noShell,
       createMcpEndpoint: () => fakeMcpEndpoint(),
       createAgentTransport: () => transportFactory!(),
     },
@@ -721,6 +722,7 @@ describe("revival before the harness rows have loaded", () => {
       store,
       kv,
       proc: {
+        runShellCommand: noShell,
         createMcpEndpoint: () => fakeMcpEndpoint(),
         createAgentTransport: ({ harness }) => {
           spawned.push(harness.command);

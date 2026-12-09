@@ -22,6 +22,7 @@ import {
   fakeMcpEndpoint,
   testAgents,
   type TestAgents,
+  noShell,
 } from "@/testing/test-agents";
 import { TunnelConnection } from "../tunnel-connection";
 import { TunnelTransport } from "../tunnel-transport";
@@ -112,6 +113,7 @@ beforeEach(() => {
   agents = testAgents({
     fs,
     proc: {
+      runShellCommand: noShell,
       createMcpEndpoint: (spec) =>
         createMcpEndpoint ? createMcpEndpoint(spec) : fakeMcpEndpoint(),
       createAgentTransport: () => {

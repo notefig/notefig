@@ -28,6 +28,10 @@ export function testAgentStore(): AgentStore {
   return createAgentStore(createNodeTestDb().get());
 }
 
+/** A shell that refuses to run anything, as the browser's does. */
+export const noShell = () =>
+  Promise.reject<never>(new Error("this test runs no shell commands"));
+
 /** An MCP endpoint that carries no traffic: enough for a task to start. */
 export function fakeMcpEndpoint(): McpEndpoint {
   return {
@@ -88,6 +92,7 @@ export function testAgents(
       createAgentTransport: () => {
         throw new Error("this test spawns no real agent transport");
       },
+      runShellCommand: noShell,
     },
     services: () => ({
       get files(): never {

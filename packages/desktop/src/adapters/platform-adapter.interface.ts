@@ -472,6 +472,9 @@ export interface ProcessSurface {
    */
   runShellCommand(
     script: string,
+    /** How long it may run before it is killed and the call rejects;
+     *  the platform's own short default (a probe's) when absent. */
+    options?: { timeoutMs?: number },
   ): Promise<{ stdout: string; exitCode: number }>;
 }
 

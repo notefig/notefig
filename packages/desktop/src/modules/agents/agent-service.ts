@@ -101,7 +101,7 @@ export interface AgentRuntimeDeps {
   kv: Pick<KvApi, "collection">;
   proc: Pick<
     IPlatformAdapter["proc"],
-    "createMcpEndpoint" | "createAgentTransport"
+    "createMcpEndpoint" | "createAgentTransport" | "runShellCommand"
   >;
   fs: Pick<FileSystemSurface, "readFiles" | "writeFiles">;
   /** What a task's tools get for its workspace. Read when a tool asks —
@@ -126,6 +126,9 @@ export interface AgentRuntimeDeps {
  * on a visible error instead of an eternal "starting".
  */
 const STARTUP_STEP_TIMEOUT_MS = 60_000;
+
+/** How long a sign-in may wait on the browser before it is given up. */
+const LOGIN_TIMEOUT_MS = 5 * 60_000;
 
 /** Typed so the start() catch classifies timeouts by instanceof, not by
  *  matching its own message string. */
@@ -1185,6 +1188,32 @@ export class AgentTask {
     if (!this.client) return { ok: false, error: "agent task is not started" };
     try {
       await this.client.authenticate(methodId);
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+    this.retryHeldPrompt();
+    return { ok: true };
+  }
+
+  /**
+   * Sign in with the harness's own `loginCommand` (MET-304), then retry
+   * the held prompt. The command opens the browser and returns once the
+   * user has finished there, so it may run for minutes. Fails as a value,
+   * like `authenticate`: no command, a shell that can't run one (the web),
+   * a non-zero exit or a sign-in left unfinished.
+   */
+  async logIn(): Promise<{ ok: true } | { ok: false; error: string }> {
+    const command = this.harness.loginCommand;
+    if (!command) {
+      return { ok: false, error: `${this.harness.label} has no login command` };
+    }
+    try {
+      const { exitCode } = await this.deps.proc.runShellCommand(command, {
+        timeoutMs: LOGIN_TIMEOUT_MS,
+      });
+      if (exitCode !== 0) {
+        return { ok: false, error: `\`${command}\` exited with ${exitCode}` };
+      }
     } catch (error) {
       return { ok: false, error: errorMessage(error) };
     }

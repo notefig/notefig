@@ -126,6 +126,12 @@ export interface AgentTaskHandle {
    * reject — the caller falls back to showing instructions.
    */
   authenticate(methodId: string): Promise<ActionResult>;
+  /**
+   * Sign in with the harness's own login command (MET-304) and retry the
+   * held prompt once it succeeds. Resolves when the user has finished in
+   * the browser, or with why not.
+   */
+  logIn(): Promise<ActionResult>;
   /** "I've signed in" — clear the auth block and retry the held prompt. */
   retryAfterAuth(): ActionResult;
   /**
@@ -401,6 +407,11 @@ export function createAgents({
         const task = runtime.task(taskId);
         if (!task) return { ok: false, error: "agent task is not started" };
         return task.authenticate(methodId);
+      },
+      async logIn() {
+        const task = runtime.task(taskId);
+        if (!task) return { ok: false, error: "agent task is not started" };
+        return task.logIn();
       },
       retryAfterAuth() {
         const task = runtime.task(taskId);

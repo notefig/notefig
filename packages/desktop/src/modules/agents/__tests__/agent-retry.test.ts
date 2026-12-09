@@ -4,7 +4,7 @@ import { createMockAgentTransport, mockPrompts } from "../mock-harness";
 import type { AgentRuntime } from "../agent-service";
 import { createAgentStore, type AgentStore } from "../agent-collections";
 import { createNodeTestDb } from "@/testing/node-db";
-import { fakeMcpEndpoint, testAgents } from "@/testing/test-agents";
+import { fakeMcpEndpoint, testAgents, noShell } from "@/testing/test-agents";
 
 // A failed turn, retried, and a session whose agent exited — against the
 // mock harness's own misbehaviours (`/error`, `/flaky`, `/crash`…), each
@@ -22,6 +22,7 @@ beforeEach(async () => {
   ({ runtime, deps } = testAgents({
     store,
     proc: {
+      runShellCommand: noShell,
       createMcpEndpoint: () => fakeMcpEndpoint(),
       createAgentTransport: ({ taskId }) => {
         spawns++;
@@ -171,6 +172,7 @@ describe("a restart while the harness rows still load", () => {
     ({ runtime } = testAgents({
       store,
       proc: {
+        runShellCommand: noShell,
         createMcpEndpoint: () => fakeMcpEndpoint(),
         createAgentTransport: ({ taskId }) => createMockAgentTransport({ taskId }),
       },
@@ -201,6 +203,7 @@ describe("the runtime a restart replaces", () => {
     ({ runtime, deps } = testAgents({
       store,
       proc: {
+        runShellCommand: noShell,
         createMcpEndpoint: () => {
           endpoints++;
           // The first runtime's endpoint takes its time to close.
@@ -238,6 +241,7 @@ describe("a revival that never reached the harness", () => {
     ({ runtime, deps } = testAgents({
       store,
       proc: {
+        runShellCommand: noShell,
         createMcpEndpoint: () => {
           throw new Error("no machine is connected");
         },

@@ -61,6 +61,12 @@ export const HarnessDefinitionSchema = z.object({
    */
   authHint: z.string().optional(),
   /**
+   * A shell command that signs in without a terminal: it opens the
+   * browser, waits for the sign-in to finish, and exits 0 (MET-304). The
+   * sign-in card runs it from a button; absent, the card shows `authHint`.
+   */
+  loginCommand: z.string().optional(),
+  /**
    * Terminal command template that reopens an existing session in the
    * harness's own CLI — `${sessionId}` and `${workspace}` are substituted
    * as ALREADY shell-quoted arguments (see `buildHarnessResumeCommand`), so
@@ -203,6 +209,9 @@ export const BUILT_IN_HARNESSES: HarnessDefinition[] = [
     // needs anyway — see authHint).
     probeCommand: "command -v claude",
     authHint: "Run `claude /login` in a terminal on this machine.",
+    // `auth login`, not the TUI's `/login`: it needs no terminal, and
+    // returns once the browser's sign-in lands on its localhost callback.
+    loginCommand: "claude auth login",
     // Claude sessions are keyed by cwd, so the resume must run from the
     // workspace (verified in acp-two-way-spike.md — external `--resume`
     // appends to the same session file). No quotes around the placeholders:

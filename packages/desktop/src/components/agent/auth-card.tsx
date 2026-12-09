@@ -14,6 +14,9 @@ import { cn } from "@notefig/ui/utils";
 import type { AgentTaskRow } from "@/modules/agents/agent-collections";
 import { useCore } from "@notefig/core/react";
 
+/** The busy marker for the login button, beside the methods' ids. */
+const LOGIN = "\u0000login";
+
 export function AuthCard({
   task,
   bare = false,
@@ -24,10 +27,23 @@ export function AuthCard({
   bare?: boolean;
 }) {
   const { t } = useTranslation();
-  const { agents } = useCore();
+  const { agents, harnesses } = useCore();
   const [instructions, setInstructions] = useState<string | null>(null);
   const [busyMethodId, setBusyMethodId] = useState<string | null>(null);
   const methods = task.authMethods ?? [];
+  // The harness can sign in from a button (MET-304): its command opens the
+  // browser and returns once the user is done there.
+  const harness = harnesses.harness(task.harnessId).definition();
+  const canLogIn = Boolean(harness?.loginCommand);
+
+  const logIn = useCallback(async () => {
+    setBusyMethodId(LOGIN);
+    setInstructions(null);
+    const result = await agents.task(task.taskId).logIn();
+    setBusyMethodId(null);
+    // Not signed in (no shell here, the browser closed): say how by hand.
+    if (!result.ok) setInstructions(task.authHint ?? null);
+  }, [agents, task.taskId, task.authHint]);
 
   const tryMethod = useCallback(
     async (method: AuthMethod) => {
@@ -58,12 +74,27 @@ export function AuthCard({
       )}
     >
       <span className="font-medium">{t("agentSignInRequired")}</span>
-      {instructions ? (
+      {busyMethodId === LOGIN ? (
+        <p>{t("agentFinishSignInInBrowser")}</p>
+      ) : instructions ? (
         <p className="whitespace-pre-wrap">{instructions}</p>
       ) : (
+        !canLogIn &&
         task.authHint && <p className="whitespace-pre-wrap">{task.authHint}</p>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        {canLogIn && (
+          <Button
+            size="sm"
+            disabled={busyMethodId !== null}
+            onClick={() => void logIn()}
+          >
+            {busyMethodId === LOGIN && (
+              <Loader2 className="size-3.5 animate-spin" />
+            )}
+            {t("agentLogIn", { harness: harness?.label })}
+          </Button>
+        )}
         {methods.map((method) => (
           <Button
             key={method.id}
@@ -80,6 +111,7 @@ export function AuthCard({
         ))}
         <Button
           size="sm"
+          variant={canLogIn ? "outline" : "default"}
           onClick={() => agents.task(task.taskId).retryAfterAuth()}
         >
           {t("agentSignedInRetry")}
