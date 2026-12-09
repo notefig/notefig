@@ -132,7 +132,8 @@ export interface AgentTaskHandle {
    * the browser, or with why not.
    */
   logIn(): Promise<ActionResult>;
-  /** "I've signed in" — clear the auth block and retry the held prompt. */
+  /** "I've signed in": retry the held prompt on a new process, which reads
+   *  the new login (`AgentRuntime.retryAfterSignIn`). */
   retryAfterAuth(): ActionResult;
   /**
    * Switch one of the session's settings (mode, model, …) to `value` —
@@ -409,12 +410,7 @@ export function createAgents({
         return task.authenticate(methodId);
       },
       logIn: () => runtime.logIn(taskId),
-      retryAfterAuth() {
-        const task = runtime.task(taskId);
-        if (!task) return { ok: false, error: "agent task is not started" };
-        task.retryHeldPrompt();
-        return { ok: true };
-      },
+      retryAfterAuth: () => runtime.retryAfterSignIn(taskId),
       setConfigOption(optionId, value) {
         return runtime.setConfigOption(taskId, optionId, value);
       },

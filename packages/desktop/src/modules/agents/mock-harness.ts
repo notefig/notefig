@@ -935,11 +935,15 @@ export type ReplayOptions = {
   maxDelayMs?: number;
 };
 
-/** Per-session, per-recording cursor for the default "next turn" rule. */
+/** Per-conversation, per-recording cursor for the default "next turn"
+ *  rule. The conversation is the app's task: one that starts over on a new
+ *  session (a sign-in stopped its first turn) goes on with the recording. A
+ *  bare FakeAgent, with no task, counts by session. */
 const replayCursors = new Map<string, number>();
 
-function replayCursorKey(sessionId: string, recording: AgentRecording) {
-  return `${sessionId}\u0000${recording.taskId}\u0000${recording.recordedAt}`;
+function replayCursorKey(ctx: MockTurnContext, recording: AgentRecording) {
+  const conversation = ctx.taskId || ctx.sessionId;
+  return `${conversation}\u0000${recording.taskId}\u0000${recording.recordedAt}`;
 }
 
 /**
@@ -990,7 +994,7 @@ export function replay(options: Json): MockScenario {
 
   return async (ctx) => {
     const turn =
-      recording.turns[resolveReplayTurn(ctx.sessionId, recording, turnIndex)];
+      recording.turns[resolveReplayTurn(ctx, recording, turnIndex)];
     const player = new ReplayPlayer(ctx, recording, { speed, maxDelayMs });
     for (const event of turn.events as RecordedEvent[]) {
       if (ctx.signal.aborted) return { stopReason: "cancelled" };
@@ -1004,7 +1008,7 @@ export function replay(options: Json): MockScenario {
 
 /** The default "next unplayed turn" rule, with an explicit index override. */
 function resolveReplayTurn(
-  sessionId: string,
+  ctx: MockTurnContext,
   recording: AgentRecording,
   explicit: number | undefined,
 ): number {
@@ -1020,7 +1024,7 @@ function resolveReplayTurn(
     }
     return explicit;
   }
-  const key = replayCursorKey(sessionId, recording);
+  const key = replayCursorKey(ctx, recording);
   const index = Math.min(
     replayCursors.get(key) ?? 0,
     recording.turns.length - 1,

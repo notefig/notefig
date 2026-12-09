@@ -14,15 +14,21 @@ let store: AgentStore;
 let runtime: AgentRuntime;
 /** How many agent processes were spawned. */
 let spawns: number;
+/** The login shell: none, unless a test signs in through it. */
+let shell: (
+  script: string,
+  options?: { timeoutMs?: number },
+) => Promise<{ stdout: string; exitCode: number }>;
 
 beforeEach(async () => {
   store = createAgentStore(createNodeTestDb().get());
   spawns = 0;
+  shell = noShell;
   let deps;
   ({ runtime, deps } = testAgents({
     store,
     proc: {
-      runShellCommand: noShell,
+      runShellCommand: (script, options) => shell(script, options),
       createMcpEndpoint: () => fakeMcpEndpoint(),
       createAgentTransport: ({ taskId }) => {
         spawns++;
@@ -100,6 +106,71 @@ describe("retrying a failed turn", () => {
     const { turnId, completed } = runtime.task(taskId)!.prompt("hello");
     await completed;
     expect(runtime.retryTurn(taskId, turnId)).toBe(false);
+  });
+});
+
+describe("a retry after signing in outside the session (MET-304)", () => {
+  // The agent's process read its login when it started and goes on using
+  // the old one: the retry runs on a new process.
+  it("restarts the agent, then runs the prompt again on the same session", async () => {
+    const taskId = await startSession();
+    const sessionId = store.tasks.get(taskId)!.sessionId;
+    await runtime.task(taskId)!.prompt("hello").completed;
+    const since = mockPrompts().length;
+    const { turnId, completed } = runtime.task(taskId)!.prompt("/auth");
+    await completed;
+    expect(store.tasks.get(taskId)?.authRequired).toBe(true);
+
+    expect(runtime.retryAfterSignIn(taskId)).toEqual({ ok: true });
+    await settled(turnId, ["completed"]);
+
+    expect(spawns).toBe(2);
+    expect(sentSince(since)).toEqual([
+      { sessionId, text: "/auth" },
+      { sessionId, text: "/auth" },
+    ]);
+    expect(store.tasks.get(taskId)).toMatchObject({ sessionId, authRequired: false });
+    expect(userEntries(taskId).map((entry) => entry.text)).toEqual(["hello", "/auth"]);
+  });
+
+  it("starts a new session when the sign-in stopped its first turn: none was saved to load", async () => {
+    const taskId = await startSession();
+    const first = store.tasks.get(taskId)!.sessionId;
+    const since = mockPrompts().length;
+    await runtime.task(taskId)!.prompt("/auth").completed;
+
+    runtime.retryAfterSignIn(taskId);
+    await expect.poll(() => sentSince(since).length).toBe(2);
+
+    const [, retried] = sentSince(since);
+    expect(retried.text).toBe("/auth");
+    expect(retried.sessionId).not.toBe(first);
+    expect(store.tasks.get(taskId)?.sessionId).toBe(retried.sessionId);
+    expect(spawns).toBe(2);
+  });
+
+  it("the login button signs in, then restarts and retries the same way", async () => {
+    shell = async () => ({ stdout: "", exitCode: 0 });
+    const taskId = await startSession();
+    await runtime.task(taskId)!.prompt("hello").completed;
+    const { turnId, completed } = runtime.task(taskId)!.prompt("/auth");
+    await completed;
+
+    expect(await runtime.logIn(taskId)).toEqual({ ok: true });
+    await settled(turnId, ["completed"]);
+    expect(spawns).toBe(2);
+  });
+
+  it("a login that doesn't finish leaves the agent and its block alone", async () => {
+    shell = async () => ({ stdout: "", exitCode: 1 });
+    const taskId = await startSession();
+    const { turnId, completed } = runtime.task(taskId)!.prompt("/auth");
+    await completed;
+
+    expect((await runtime.logIn(taskId)).ok).toBe(false);
+    expect(spawns).toBe(1);
+    expect(store.turns.get(turnId)?.status).toBe("error");
+    expect(store.tasks.get(taskId)?.authRequired).toBe(true);
   });
 });
 

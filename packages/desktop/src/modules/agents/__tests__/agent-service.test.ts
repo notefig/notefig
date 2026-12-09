@@ -1457,7 +1457,7 @@ describe("Stage 4: auth flows", () => {
     expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
   });
 
-  it("logIn() runs the harness's login command and retries the held prompt (MET-304)", async () => {
+  it("logIn() runs the harness's login command, and leaves the retry to the runtime (MET-304)", async () => {
     const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
     deps.proc.runShellCommand = shell;
     const { client, seen } = authScriptedPair(1);
@@ -1477,12 +1477,9 @@ describe("Stage 4: auth flows", () => {
       [string, { timeoutMs: number }],
     ];
     expect(options.timeoutMs).toBeGreaterThanOrEqual(60_000);
-    await vi.waitFor(() => {
-      const turns = turnFor(task.taskId);
-      expect(turns[turns.length - 1].status).toBe("completed");
-    });
-    expect(seen).toEqual(["go", "go"]);
-    expect(store.tasks.get(task.taskId)?.authRequired).toBe(false);
+    // This process holds the old login: the runtime retries on a new one
+    // (agent-retry.test.ts).
+    expect(seen).toEqual(["go"]);
   });
 
   it("logIn() that doesn't finish is a value; the block stays and nothing retries", async () => {

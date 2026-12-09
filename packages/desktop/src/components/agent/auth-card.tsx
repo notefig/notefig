@@ -2,7 +2,7 @@
  * Auth-blocked task: sign-in methods off the task row.
  *
  * Its own module rather than part of the chat tab because the prompt widget
- * renders it too — as a host slot (@notefig/widgets), which must not pull the
+ * renders it too, as a host slot (@notefig/widgets), which must not pull the
  * whole transcript view in behind it.
  */
 import { useCallback, useState } from "react";
@@ -23,7 +23,7 @@ export function AuthCard({
   controls = false,
 }: {
   task: AgentTaskRow;
-  /** Skip the card's own border/bg/padding — for hosts (the prompt-blob
+  /** Skip the card's own border/bg/padding: for hosts (the prompt-blob
    *  widget) that already wrap it in an equivalently-tinted container. */
   bare?: boolean;
   /** Its ways in are the block's choice controls, with keycaps (the

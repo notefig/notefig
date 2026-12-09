@@ -1197,11 +1197,12 @@ export class AgentTask {
   }
 
   /**
-   * Sign in with the harness's own `loginCommand` (MET-304), then retry
-   * the held prompt. The command opens the browser and returns once the
-   * user has finished there, so it may run for minutes. Fails as a value,
-   * like `authenticate`: no command, a shell that can't run one (the web),
-   * a non-zero exit or a sign-in left unfinished.
+   * Sign in with the harness's own `loginCommand` (MET-304). The command
+   * opens the browser and returns once the user has finished there, so it
+   * may run for minutes. Fails as a value, like `authenticate`: no
+   * command, a shell that can't run one (the web), a non-zero exit or a
+   * sign-in left unfinished. The held prompt is the runtime's to retry
+   * (`AgentRuntime.logIn`): this process still holds the old login.
    */
   async logIn(): Promise<{ ok: true } | { ok: false; error: string }> {
     const command = this.harness.loginCommand;
@@ -1224,8 +1225,16 @@ export class AgentTask {
     // Closed while the user was in the browser: its held turn stays as it
     // failed, for the session that revives it.
     if (this.disposed) return { ok: false, error: "agent task was closed" };
-    this.retryHeldPrompt();
     return { ok: true };
+  }
+
+  /** The prompt a sign-in interrupted, handed over with the block cleared:
+   *  the runtime retries it on the process that takes over. */
+  takeHeldPrompt(): QueuedPrompt | undefined {
+    const held = this.heldPrompt;
+    this.heldPrompt = undefined;
+    this.clearAuthBlock();
+    return held;
   }
 
   /**
@@ -2594,8 +2603,11 @@ export interface AgentRuntime {
   /** The agent names a live task's session, once (`session_rename`). */
   rename(taskId: string, title: string): ActionResult;
   /** Sign a live task's harness in with its own login command, then retry
-   *  the held prompt (MET-304). */
+   *  the held prompt (MET-304), as `retryAfterSignIn` does. */
   logIn(taskId: string): Promise<ActionResult>;
+  /** The user has signed in outside the session: retry the prompt the
+   *  sign-in interrupted, on a process that reads the new login. */
+  retryAfterSignIn(taskId: string): ActionResult;
   /**
    * Resolves once boot reconciliation has settled — i.e. the hydrated rows
    * have loaded and the ones that can never be revived have been deleted.
@@ -2755,6 +2767,8 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     taskId: string,
     /** The runtime this replaces, closing (`AgentTask.start`). */
     after?: Promise<unknown>,
+    /** Start a new session instead of loading the row's. */
+    fresh = false,
   ): { started: Promise<void> } | null => {
     if (live.get(taskId)) return null;
     const row = store.tasks.get(taskId);
@@ -2778,7 +2792,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       row.parentTaskId,
     );
     const started = task.start(transportFactory(task), {
-      resumeSessionId: row.sessionId,
+      resumeSessionId: fresh ? undefined : row.sessionId,
       after,
     });
     // Failure lands on the row as "unavailable"/"error" — callers may still
@@ -2796,11 +2810,11 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
    * senders' handles settle when they run. A session that can't be resumed
    * settles them as errors.
    */
-  const restart = (task: AgentTask): AgentTask | undefined => {
+  const restart = (task: AgentTask, fresh = false): AgentTask | undefined => {
     const queue = task.handOverQueue();
     // The maps drop it at once; the new runtime starts once it has closed.
     const closing = managerFor(task.workspacePath).cancelTask(task.taskId);
-    revive(task.taskId, closing);
+    revive(task.taskId, closing, fresh);
     const next = live.get(task.taskId);
     // Until the harness rows load, the revival waits, and they wait in it.
     const waitingRevival = next ? undefined : waiting.get(task.taskId);
@@ -2818,6 +2832,28 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       }
     }
     return next;
+  };
+
+  /**
+   * Retry the prompt a sign-in interrupted, once the user has signed in
+   * outside the session (a login command, a terminal). The harness's
+   * process read its login when it started and goes on using it, so a new
+   * one takes the session over (`restart`) and the prompt runs there. A
+   * session none of whose turns finished was never saved by the harness,
+   * with nothing to load, so it starts over as a new one.
+   */
+  const retryAfterSignIn = (task: AgentTask): void => {
+    const row = store.tasks.get(task.taskId);
+    if (!row || !isRevivable(row)) {
+      task.retryHeldPrompt();
+      return;
+    }
+    const held = task.takeHeldPrompt();
+    const saved = store
+      .turnsForTask(task.taskId)
+      .some((turn) => turn.status === "completed");
+    const next = restart(task, !saved);
+    if (held) next?.retryTurn(held);
   };
 
   const getOrRevive: AgentRuntime["getOrRevive"] = (taskId) => {
@@ -2970,7 +3006,15 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     async logIn(taskId) {
       const task = live.get(taskId);
       if (!task) return { ok: false, error: "agent task is not started" };
-      return task.logIn();
+      const result = await task.logIn();
+      if (result.ok) retryAfterSignIn(task);
+      return result;
+    },
+    retryAfterSignIn(taskId) {
+      const task = live.get(taskId);
+      if (!task) return { ok: false, error: "agent task is not started" };
+      retryAfterSignIn(task);
+      return { ok: true };
     },
     whenReconciled() {
       reconciled ??= store

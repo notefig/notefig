@@ -594,7 +594,7 @@ i18n
           // Agent UI — chat tab
           agentSessionEnded: "Session ended.",
           agentSignInRequired: "Sign-in required",
-          agentSignedInRetry: "I've signed in — retry",
+          agentSignedInRetry: "I've signed in, retry",
           agentLogIn: "Log in to {{harness}}",
           agentFinishSignInInBrowser:
             "Finish signing in in your browser. This retries once you're in.",
