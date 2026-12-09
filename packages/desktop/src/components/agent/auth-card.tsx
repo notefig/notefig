@@ -9,7 +9,7 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import type { AuthMethod } from "@notefig/shared/agent";
-import { Button } from "@notefig/ui/button";
+import { ChoiceChip } from "@notefig/widgets";
 import { cn } from "@notefig/ui/utils";
 import type { AgentTaskRow } from "@/modules/agents/agent-collections";
 import { useCore } from "@notefig/core/react";
@@ -20,11 +20,15 @@ const LOGIN = "\u0000login";
 export function AuthCard({
   task,
   bare = false,
+  controls = false,
 }: {
   task: AgentTaskRow;
   /** Skip the card's own border/bg/padding — for hosts (the prompt-blob
    *  widget) that already wrap it in an equivalently-tinted container. */
   bare?: boolean;
+  /** Its ways in are the block's choice controls, with keycaps (the
+   *  widget), as a permission request's options are. */
+  controls?: boolean;
 }) {
   const { t } = useTranslation();
   const { agents, harnesses } = useCore();
@@ -82,40 +86,40 @@ export function AuthCard({
         !canLogIn &&
         task.authHint && <p className="whitespace-pre-wrap">{task.authHint}</p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {canLogIn && (
-          <Button
-            size="sm"
+          <ChoiceChip
+            control={controls}
+            proposed
             disabled={busyMethodId !== null}
             onClick={() => void logIn()}
           >
             {busyMethodId === LOGIN && (
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 className="size-3 animate-spin" />
             )}
             {t("agentLogIn", { harness: harness?.label })}
-          </Button>
+          </ChoiceChip>
         )}
         {methods.map((method) => (
-          <Button
+          <ChoiceChip
             key={method.id}
-            size="sm"
-            variant="outline"
+            control={controls}
             disabled={busyMethodId !== null}
             onClick={() => void tryMethod(method)}
           >
             {busyMethodId === method.id && (
-              <Loader2 className="size-3.5 animate-spin" />
+              <Loader2 className="size-3 animate-spin" />
             )}
             {method.name ?? method.id}
-          </Button>
+          </ChoiceChip>
         ))}
-        <Button
-          size="sm"
-          variant={canLogIn ? "outline" : "default"}
+        <ChoiceChip
+          control={controls}
+          proposed={!canLogIn}
           onClick={() => agents.task(task.taskId).retryAfterAuth()}
         >
           {t("agentSignedInRetry")}
-        </Button>
+        </ChoiceChip>
       </div>
     </div>
   );

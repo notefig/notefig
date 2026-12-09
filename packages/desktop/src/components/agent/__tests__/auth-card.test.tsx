@@ -34,6 +34,7 @@ const task = {
 function render(
   definition: Partial<HarnessDefinition>,
   logIn: () => Promise<ActionResult>,
+  controls = false,
 ) {
   const stubs: Record<string, unknown> = {
     agents: { task: () => ({ logIn, retryAfterAuth: vi.fn() }) },
@@ -49,7 +50,7 @@ function render(
   document.body.appendChild(host);
   root = createRoot(host);
   act(() => {
-    root!.render(createElement(CoreProvider, { core, children: createElement(AuthCard, { task }) }));
+    root!.render(createElement(CoreProvider, { core, children: createElement(AuthCard, { task, controls }) }));
   });
   return host;
 }
@@ -81,6 +82,29 @@ describe("AuthCard (MET-304)", () => {
     }));
     await act(async () => button(host, "Log in to Claude Code")!.click());
     expect(host.textContent).toContain(HINT);
+  });
+
+  it("draws its ways in as choice chips, keyed as the block's choices in the widget", async () => {
+    const plain = render({ loginCommand: "claude auth login" }, vi.fn());
+    expect(plain.querySelector("[data-block-control]")).toBeNull();
+    act(() => root?.unmount());
+
+    let finish!: (result: ActionResult) => void;
+    const host = render(
+      { loginCommand: "claude auth login" },
+      () => new Promise<ActionResult>((resolve) => (finish = resolve)),
+      true,
+    );
+    const keyed = () =>
+      [...host.querySelectorAll('[data-block-control="choice"]')].map((b) => b.textContent);
+    expect(keyed()).toEqual([
+      expect.stringContaining("Log in to Claude Code"),
+      expect.stringContaining("signed in"),
+    ]);
+    // A chip that can't be used has no chord.
+    await act(async () => button(host, "Log in to Claude Code")!.click());
+    expect(keyed()).toEqual([expect.stringContaining("signed in")]);
+    await act(async () => finish({ ok: true }));
   });
 
   it("shows only the instructions for a harness with no login command", () => {

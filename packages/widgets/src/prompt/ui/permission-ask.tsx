@@ -11,10 +11,7 @@ import type {
   AgentPermissionRequestRow,
   PermissionOption,
 } from "@notefig/shared/agent";
-import { cn } from "@notefig/ui/utils";
-import { ControlKey } from "../../block-controls/control-button";
-import { CONTROL_ATTRIBUTE, type ControlFamily } from "../../block-controls/controls";
-import { choiceChipClass } from "./widget-response-view";
+import { ChoiceChip } from "./choice-chip";
 
 /** The labels for the kinds every harness offers; any other option keeps
  *  the harness's own name. */
@@ -24,9 +21,6 @@ const LABELS: Partial<Record<PermissionOption["kind"], string>> = {
   reject_once: "permissionDeny",
   reject_always: "permissionDenyAlways",
 };
-
-/** The option a user most often wants, marked like a picked choice. */
-const PROPOSED = "border-foreground/30 bg-accent text-foreground";
 
 export function PermissionChips({
   request,
@@ -43,33 +37,25 @@ export function PermissionChips({
 }) {
   const { t } = useTranslation();
   const options = request.options as PermissionOption[];
-  const control = controls
-    ? { [CONTROL_ATTRIBUTE]: "choice" satisfies ControlFamily }
-    : {};
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {options.map((option) => (
-        <button
+        <ChoiceChip
           key={option.optionId}
-          type="button"
-          {...control}
+          control={controls}
+          proposed={option.kind === "allow_once"}
           data-permission-option={option.kind}
           // The harness's own wording, which the label shortens.
           title={option.name}
-          className={cn(
-            choiceChipClass,
-            option.kind === "allow_once" && PROPOSED,
-            className,
-          )}
+          className={className}
           onClick={(event) => {
             // Answering is not opening what the chips sit in.
             event.stopPropagation();
             onAnswer(option.optionId);
           }}
         >
-          {controls && <ControlKey />}
           {t(LABELS[option.kind] ?? "", { defaultValue: option.name })}
-        </button>
+        </ChoiceChip>
       ))}
     </div>
   );
