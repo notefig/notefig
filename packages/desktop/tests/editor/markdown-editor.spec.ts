@@ -300,6 +300,49 @@ test.describe("images", () => {
     await expect(paragraphs.nth(0)).toContainText("Second paragraph");
     await expect(paragraphs.nth(1)).toContainText("First paragraph");
   });
+
+  // MET-306: a task item's first text is its checkbox's screen-reader name,
+  // a clipped box off the row; an image has no text at all. The grip sits
+  // level with the task's text and the image's top, not their middles.
+  test("drag handle is level with a task's text and an image's top", async ({
+    page,
+  }) => {
+    // A 1px PNG, drawn tall: the image's box is what places the grip.
+    const image =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    await openHarness(page, {
+      content: `- [ ] first task\n- [x] second task\n\n![](data:image/png;base64,${image})\n\nafter\n`,
+    });
+
+    await page.addStyleTag({
+      content: ".ProseMirror img { width: 300px; height: 200px; }",
+    });
+
+    const handleCentre = async () => {
+      const box = (await page.locator(".drag-handle").boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    const hoverAt = async (x: number, y: number) => {
+      await page.mouse.move(x + 20, y + 2);
+      await page.mouse.move(x, y + 6, { steps: 4 });
+      await expect(page.locator(".drag-handle")).toBeVisible();
+    };
+
+    const text = (await page
+      .locator('ul[data-type="taskList"] > li p', { hasText: "first task" })
+      .boundingBox())!;
+    await hoverAt(text.x + 10, text.y);
+    // Off by the checkbox name's row before the fix: ~17px.
+    await expect
+      .poll(async () =>
+        Math.abs((await handleCentre()) - (text.y + text.height / 2)),
+      )
+      .toBeLessThan(4);
+
+    const img = (await page.locator(".ProseMirror img").boundingBox())!;
+    await hoverAt(img.x + 10, img.y);
+    await expect.poll(handleCentre).toBeLessThan(img.y + 40);
+  });
 });
 
 test.describe("native format events", () => {
