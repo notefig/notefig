@@ -10,11 +10,12 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
-import { deriveTouchedFiles, PermissionChips } from "@notefig/widgets";
+import { deriveTouchedFiles } from "@notefig/widgets";
 import type { Core } from "@notefig/core";
 import { useCore } from "@notefig/core/react";
 import { jumpToRound, jumpToTask } from "@/components/agent/jump-to-task";
 import { SessionGlyph } from "@/components/agent/session-glyph";
+import { SessionPermissionChips } from "@/components/agent/session-permission-chips";
 import { FileTypeIcon } from "@/components/editor/file-type-icon";
 import { ScratchpadIcon } from "@/components/editor/scratchpad-icon";
 import { deriveProjectName } from "@/hooks/use-recent-projects";
@@ -324,7 +325,6 @@ function Approval({
   taskId: string;
   permission: NonNullable<AttentionItem["permission"]>;
 }) {
-  const { agents } = useCore();
   return (
     <>
       <code
@@ -333,16 +333,7 @@ function Approval({
       >
         {permission.title}
       </code>
-      <PermissionChips
-        request={permission}
-        // A size down from the widget's, like the card's own text.
-        className="min-w-0 max-w-full px-1.5 text-[0.6875rem]"
-        onAnswer={(optionId) =>
-          agents.task(taskId).respondPermission(permission.id, {
-            outcome: { outcome: "selected", optionId },
-          })
-        }
-      />
+      <SessionPermissionChips taskId={taskId} request={permission} />
     </>
   );
 }

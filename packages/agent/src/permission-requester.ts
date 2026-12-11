@@ -10,7 +10,22 @@ import type {
  * stay on the concrete broker in desktop.
  */
 export interface PermissionRequester {
+  /** Ask the user. `consent`: the app's own gate (a tool that
+   *  `requiresPermission`), which `@permissions:auto` never grants. */
   request(
     request: RequestPermissionRequest,
+    options?: { consent?: boolean },
   ): Promise<RequestPermissionResponse>;
+}
+
+/** The option a request is granted with when nobody is asked: `allow_once`
+ *  first, as a lasting grant stays with the harness, where
+ *  `@permissions:ask` can't take it back. */
+export function grantOption(
+  request: RequestPermissionRequest,
+): RequestPermissionRequest["options"][number] | undefined {
+  return (
+    request.options.find((o) => o.kind === "allow_once") ??
+    request.options.find((o) => o.kind === "allow_always")
+  );
 }

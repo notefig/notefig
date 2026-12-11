@@ -520,8 +520,8 @@ test.describe("agent workflows", () => {
 
       const card = permissionCard(page);
       await expect(card).toContainText("Write scratch.md", { timeout: 15_000 });
-      // A lasting grant is the user's to give: it is on offer, not taken.
-      await expect(card.getByRole("button", { name: "Always" })).toBeVisible();
+      // Going auto is the user's to choose: it is on offer, not taken.
+      await expect(card.getByRole("button", { name: "Auto-allow" })).toBeVisible();
       await card.getByRole("button", { name: "Allow", exact: true }).click();
       await expect(card).toBeHidden();
 

@@ -44,6 +44,7 @@ const demoHost: PromptWidgetHost = {
   dispatchPrompt: ({ text }) => ({ turnId: "trn_demo", sentPrompt: text }),
   cancelTask: noop,
   respondPermission: noop,
+  autoApprove: noop,
   removeQueuedPrompt: noop,
   ensureRuntime: () => true,
 

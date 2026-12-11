@@ -14,10 +14,10 @@ import { ContextMenu, ContextMenuTrigger } from "@notefig/ui/context-menu";
 import { OpenInNewTabContextMenu } from "@notefig/ui/open-in-new-tab-item";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
-import { PermissionChips } from "@notefig/widgets";
 import { jumpToRound, jumpToTask } from "@/components/agent/jump-to-task";
 import { SessionRowMenu } from "@/components/agent/sessions-panel";
 import { SessionGlyph } from "@/components/agent/session-glyph";
+import { SessionPermissionChips } from "@/components/agent/session-permission-chips";
 import {
   StatusGlyph,
   type StatusGlyphState,
@@ -477,18 +477,9 @@ function LineApproval({
   taskId: string;
   permission: NonNullable<PlaceLine["permission"]>;
 }) {
-  const { agents } = useCore();
   return (
     <span className="ms-[1.625rem] pb-1">
-      <PermissionChips
-        request={permission}
-        className="min-w-0 max-w-full px-1.5 text-[0.6875rem]"
-        onAnswer={(optionId) =>
-          agents.task(taskId).respondPermission(permission.id, {
-            outcome: { outcome: "selected", optionId },
-          })
-        }
-      />
+      <SessionPermissionChips taskId={taskId} request={permission} />
     </span>
   );
 }

@@ -2,11 +2,12 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from "@notefig/shared/agent";
-import type { PermissionRequester } from "@notefig/agent";
+import { grantOption, type PermissionRequester } from "@notefig/agent";
 import type { AgentStore } from "./agent-collections";
 
 type Pending = {
   request: RequestPermissionRequest;
+  consent: boolean;
   resolve: (response: RequestPermissionResponse) => void;
 };
 
@@ -29,12 +30,13 @@ export class PermissionBroker implements PermissionRequester {
 
   request(
     request: RequestPermissionRequest,
+    { consent = false }: { consent?: boolean } = {},
   ): Promise<RequestPermissionResponse> {
     return new Promise((resolve) => {
       // Prefix with taskId so ids are unique across every task's broker (the
       // collection is keyed globally, not per task).
       const id = `${this.taskId}_perm_${++this.nextId}`;
-      this.pending.set(id, { request, resolve });
+      this.pending.set(id, { request, consent, resolve });
       this.requests.insert({
         id,
         taskId: this.taskId,
@@ -43,6 +45,7 @@ export class PermissionBroker implements PermissionRequester {
         options: request.options,
         status: "pending",
         requestedAt: Date.now(),
+        ...(consent ? { consent: true as const } : {}),
       });
     });
   }
@@ -53,6 +56,17 @@ export class PermissionBroker implements PermissionRequester {
     this.pending.delete(id);
     entry.resolve(response);
     this.settleRow(id, response);
+  }
+
+  /** Grant every pending request auto would have granted: one that offers
+   *  an allow option, and isn't the app's own consent gate. */
+  grantAll(): void {
+    for (const [id, { request, consent }] of [...this.pending]) {
+      const grant = grantOption(request);
+      if (grant && !consent) {
+        this.respond(id, { outcome: { outcome: "selected", optionId: grant.optionId } });
+      }
+    }
   }
 
   /** Resolve all pending requests as cancelled (turn was cancelled). */

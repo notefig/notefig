@@ -504,6 +504,23 @@ describe("AgentTask vertical slice", () => {
     expect(store.tasks.get(task.taskId)?.autoApprove).toBeUndefined();
   });
 
+  it("sets permissions to auto from an ask: grants it, and asks nothing after", async () => {
+    const { client, asked } = askingOnce();
+    const task = new TaskManager(deps, "/ws").createTask(harness);
+    await task.start(() => client);
+    task.prompt("run the tests");
+
+    await vi.waitFor(() => expect(pendingPerms(task.taskId)).toHaveLength(1));
+    task.autoApprove();
+    await vi.waitFor(() => expect(turnFor(task.taskId)[0]?.status).toBe("completed"));
+    expect(asked.outcome).toEqual({ outcome: "selected", optionId: "allow" });
+    expect(store.tasks.get(task.taskId)?.autoApprove).toBe(true);
+
+    task.prompt("and again");
+    await vi.waitFor(() => expect(turnFor(task.taskId)[1]?.status).toBe("completed"));
+    expect(pendingPerms(task.taskId)).toHaveLength(0);
+  });
+
   it("publishes a reject-only permission request and settles it via the collection", async () => {
     // A request offering no allow option reaches the user even where the
     // session or project grants on its own.

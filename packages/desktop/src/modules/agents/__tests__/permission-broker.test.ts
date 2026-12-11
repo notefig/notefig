@@ -53,6 +53,36 @@ describe("PermissionBroker", () => {
     expect(rows[1].title).toBe("two");
   });
 
+  it("grantAll grants each pending request that offers an allow option", async () => {
+    const broker = new PermissionBroker("task_4", requests);
+    const once = broker.request({
+      ...req("once"),
+      options: [
+        { optionId: "always", name: "Always", kind: "allow_always" },
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+      ],
+    });
+    const always = broker.request({
+      ...req("always"),
+      options: [{ optionId: "always", name: "Always", kind: "allow_always" }],
+    });
+    broker.request({
+      ...req("reject only"),
+      options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
+    });
+    broker.request(req("the app's own tool"), { consent: true });
+    broker.grantAll();
+    await expect(once).resolves.toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+    await expect(always).resolves.toEqual({ outcome: { outcome: "selected", optionId: "always" } });
+    // One it can't grant, or the app's own consent gate, still waits on the user.
+    expect(rowsFor("task_4").map((r) => [r.status, r.consent])).toEqual([
+      ["granted", undefined],
+      ["granted", undefined],
+      ["pending", undefined],
+      ["pending", true],
+    ]);
+  });
+
   it("cancelAll resolves every pending request as cancelled", async () => {
     const broker = new PermissionBroker("task_3", requests);
     const a = broker.request(req("a"));

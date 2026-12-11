@@ -239,6 +239,9 @@ export type AgentPermissionRequestRow = {
   status: "pending" | "granted" | "denied" | "cancelled";
   /** When the harness asked: the ask's moment, for what arrived since. */
   requestedAt: number;
+  /** The app's own consent gate (a tool that `requiresPermission`): always
+   *  the user's to answer, never granted by `@permissions:auto`. */
+  consent?: true;
 };
 
 /**

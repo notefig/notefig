@@ -47,6 +47,7 @@ export function fakePromptWidgetHost(
     dispatchPrompt: vi.fn(({ text }) => ({ turnId: "trn_fake", sentPrompt: text })),
     cancelTask: vi.fn(),
     respondPermission: vi.fn(),
+    autoApprove: vi.fn(),
     removeQueuedPrompt: vi.fn(),
     retryTurn: vi.fn(() => false),
     ensureRuntime: vi.fn(() => true),

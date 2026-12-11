@@ -38,12 +38,14 @@ const record = {
 const sendFollowUp = vi.fn();
 const pickOption = vi.fn();
 const answerPermission = vi.fn();
+const autoApprove = vi.fn();
 
 const actions = {
   send: noop,
   sendFollowUp,
   pickOption,
   answerPermission,
+  autoApprove,
   editPrompt: noop,
   retry: noop,
   stop: noop,
@@ -324,11 +326,14 @@ describe("PromptBlobFace", () => {
     };
     const text = render("needs-permission", { display: { permission: { request, pending: 2 } } });
     expect(text).toContain("git push origin main");
-    const chips = [...container!.querySelectorAll<HTMLElement>("[data-permission-option]")];
-    // Labelled by kind, numbered as choices (⌥⇧ and a digit), each with its keycap.
+    const chips = [
+      ...container!.querySelectorAll<HTMLElement>("[data-permission-option], [data-permission-auto]"),
+    ];
+    // Labelled by kind, numbered as choices (⌥⇧ and a digit), each with its
+    // keycap; setting permissions to auto stands where "always allow" was.
     expect(chips.map((chip) => chip.textContent)).toEqual([
       "permissionAllow",
-      "permissionAllowAlways",
+      "permissionAuto",
       "permissionDeny",
     ]);
     for (const chip of chips) {
@@ -336,8 +341,36 @@ describe("PromptBlobFace", () => {
       expect(chip.querySelector("[data-control-key]")).not.toBeNull();
     }
     expect(text).toContain("permissionMore");
+    act(() => chips[2].click());
+    expect(answerPermission).toHaveBeenCalledWith("task_1_perm_1", "no");
     act(() => chips[1].click());
-    expect(answerPermission).toHaveBeenCalledWith("task_1_perm_1", "always");
+    expect(autoApprove).toHaveBeenCalledOnce();
+  });
+
+  it("offers no auto where auto couldn't grant: no allow option, or the app's own consent", () => {
+    const ask = (overrides: Partial<AgentPermissionRequestRow>): AgentPermissionRequestRow => ({
+      id: "task_1_perm_1",
+      taskId: "task_1",
+      sessionId: "sess_1",
+      title: "Write README.md",
+      status: "pending",
+      requestedAt: 0,
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "no", name: "Reject", kind: "reject_once" },
+      ],
+      ...overrides,
+    });
+    for (const request of [
+      ask({ options: [{ optionId: "no", name: "Reject", kind: "reject_once" }] }),
+      ask({ consent: true }),
+    ]) {
+      render("needs-permission", { display: { permission: { request, pending: 1 } } });
+      expect(container?.querySelector("[data-permission-option]")).not.toBeNull();
+      expect(container?.querySelector("[data-permission-auto]")).toBeNull();
+      act(() => root?.unmount());
+      container?.remove();
+    }
   });
 
   it("asks nothing while running, or with no request to answer", () => {
