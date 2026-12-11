@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { createLoopbackPair } from "@notefig/agent";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
 import { FakeAgent } from "../mock-harness";
-import { fakeMcpEndpoint, testAgents } from "@/testing/test-agents";
+import { fakeMcpEndpoint, testAgents, noShell } from "@/testing/test-agents";
 
 // The app's path flavor is bound when @/utils/path loads, so this suite
 // pins the desktop OS before any import: on Windows, workspace paths that
@@ -15,6 +15,7 @@ describe("session naming on Windows (MET-284)", () => {
   it("refuses a name a saved session holds under another spelling of the workspace", async () => {
     const { store, runtime } = testAgents({
       proc: {
+        runShellCommand: noShell,
         createMcpEndpoint: fakeMcpEndpoint,
         createAgentTransport: () => {
           throw new Error("tasks start through the transport a test passes");

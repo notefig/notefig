@@ -190,6 +190,11 @@ export const claudeCodeAdapter: HarnessAdapter = {
     sessionParams: gateWrites ? GATED_WRITES : {},
   }),
   pendingWrite: claudePendingWrite,
+  // claude-agent-acp turns a sign-out into "Authentication required" only
+  // when Claude Code's text says "Please run /login"; an expired login
+  // ("Login expired · Run /login to sign in again") reaches here as an
+  // internal error with that text (0.81.2).
+  isAuthError: (message) => /authentication required|run \/login\b/i.test(message),
   // `/compact` runs within its turn, reported as ACP `compaction_update`s
   // to a client that takes them.
   compaction: { command: "compact" },

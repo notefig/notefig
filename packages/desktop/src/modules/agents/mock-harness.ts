@@ -617,8 +617,9 @@ export function echo(): MockScenario {
  *  FakeAgent, as a respawned adapter is a new process). */
 const attempts = new Map<string, number>();
 
-function attempt({ sessionId, promptText }: MockTurnContext): number {
-  const key = `${sessionId}\u0000${promptText}`;
+/** By task: a retry on a session started over is still the same ask. */
+function attempt({ taskId, sessionId, promptText }: MockTurnContext): number {
+  const key = `${taskId || sessionId}\u0000${promptText}`;
   const count = (attempts.get(key) ?? 0) + 1;
   attempts.set(key, count);
   return count;

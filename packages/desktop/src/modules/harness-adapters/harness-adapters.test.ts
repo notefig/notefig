@@ -390,6 +390,18 @@ describe("sign-in errors", () => {
     }
   });
 
+  it("reads Claude Code's own /login text as a sign-in (MET-304)", () => {
+    const claude = adapterFor(harness("claude-code"));
+    expect(
+      needsSignIn(
+        claude,
+        "Internal error: Login expired · Run /login to sign in again, or re-authenticate your Anthropic profile",
+      ),
+    ).toBe(true);
+    expect(needsSignIn(claude, "Not logged in · Please run /login")).toBe(true);
+    expect(needsSignIn(claude, "Internal error: rate limited")).toBe(false);
+  });
+
   it("asks a harness that words it differently", () => {
     const adapter = { isAuthError: (message: string) => message === "please log in" };
     expect(needsSignIn(adapter, "please log in")).toBe(true);

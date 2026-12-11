@@ -18,6 +18,15 @@ export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** `export NAME='value'; ` for each variable with a name a shell takes, so
+ *  everything the script after it runs sees them. */
+export function exportEnv(env: Record<string, string> | undefined): string {
+  return Object.entries(env ?? {})
+    .filter(([name]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+    .map(([name, value]) => `export ${name}=${shellQuote(value)}; `)
+    .join("");
+}
+
 /** An entry to probe: the definition's own `probeCommand` wins; the default
  *  is `command -v <command>`. */
 export type ProbeEntry = { id: string; command: string; probeCommand?: string };

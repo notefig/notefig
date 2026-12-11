@@ -11,7 +11,7 @@ import type { AgentStore } from "../agent-collections";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
 import { APP_DIR_NAME } from "@/utils/app-dir";
 import type { AgentTask } from "../agent-service";
-import { testAgents } from "@/testing/test-agents";
+import { testAgents, noShell } from "@/testing/test-agents";
 import { INITIAL_SYNC_STATE } from "@/modules/sync";
 import type { AgentsApi } from "../agents";
 import type { Hooks } from "@notefig/core";
@@ -141,6 +141,7 @@ beforeEach(() => {
   ({ deps, hooks, store, runtime, agents } = testAgents({
     fs,
     proc: {
+      runShellCommand: noShell,
       createMcpEndpoint,
       createAgentTransport: () => {
         throw new Error("tasks start through the transport a test passes");
@@ -1456,6 +1457,130 @@ describe("Stage 4: auth flows", () => {
     expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
   });
 
+  it("logIn() runs the harness's login command, and leaves the retry to the runtime (MET-304)", async () => {
+    const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
+    deps.proc.runShellCommand = shell;
+    const { client, seen } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    expect(await task.logIn()).toEqual({ ok: true });
+    // It waits on the browser: far longer than a probe's shell may run.
+    expect(shell).toHaveBeenCalledWith("claude auth login", {
+      timeoutMs: expect.any(Number),
+    });
+    const [[, options]] = shell.mock.calls as unknown as [
+      [string, { timeoutMs: number }],
+    ];
+    expect(options.timeoutMs).toBeGreaterThanOrEqual(60_000);
+    // This process holds the old login: the runtime retries on a new one
+    // (agent-retry.test.ts).
+    expect(seen).toEqual(["go"]);
+  });
+
+  it("logIn() that doesn't finish is a value; the block stays and nothing retries", async () => {
+    deps.proc.runShellCommand = async () => ({ stdout: "", exitCode: 1 });
+    const { client, seen } = authScriptedPair(99);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    expect((await task.logIn()).ok).toBe(false);
+    expect(seen).toEqual(["go"]);
+    expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
+  });
+
+  it("logIn() signs in with the harness's env, so a config dir set there is the one used", async () => {
+    const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
+    deps.proc.runShellCommand = shell;
+    const { client } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      env: { CLAUDE_CONFIG_DIR: "/home/me/it's here" },
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    await task.logIn();
+    expect(shell).toHaveBeenCalledWith(
+      `export CLAUDE_CONFIG_DIR='/home/me/it'\\''s here'; claude auth login`,
+      expect.anything(),
+    );
+  });
+
+  // Known limit, accepted: closing the task doesn't stop the login command.
+  // The shell has no way to cancel it; its timeout (5 minutes) bounds it.
+  it("logIn() isn't stopped by closing the task: the command runs out its timeout, and its failed turn stays", async () => {
+    let finish!: () => void;
+    const shell = vi.fn(
+      () => new Promise<{ stdout: string; exitCode: number }>((resolve) => (finish = () => resolve({ stdout: "", exitCode: 0 }))),
+    );
+    deps.proc.runShellCommand = shell;
+    const { client, seen } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    const login = task.logIn();
+    await task.dispose();
+    expect(shell).toHaveBeenCalledWith(expect.any(String), { timeoutMs: 5 * 60_000 });
+    finish();
+
+    expect((await login).ok).toBe(false);
+    expect(seen).toEqual(["go"]);
+    const turns = turnFor(task.taskId);
+    expect(turns[turns.length - 1].status).toBe("error");
+  });
+
+  it("logIn() while one runs waits on it: one browser sign-in at a time", async () => {
+    let finish!: () => void;
+    const shell = vi.fn(
+      () => new Promise<{ stdout: string; exitCode: number }>((resolve) => (finish = () => resolve({ stdout: "", exitCode: 0 }))),
+    );
+    deps.proc.runShellCommand = shell;
+    const { client } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    const first = task.logIn();
+    const second = task.logIn();
+    await vi.waitFor(() => expect(shell).toHaveBeenCalledTimes(1));
+    finish();
+    expect(await Promise.all([first, second])).toEqual([{ ok: true }, { ok: true }]);
+    expect(shell).toHaveBeenCalledTimes(1);
+  });
+
+  it("logIn() on a harness with no login command runs nothing", async () => {
+    const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
+    deps.proc.runShellCommand = shell;
+    const { client } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: undefined,
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    expect((await task.logIn()).ok).toBe(false);
+    expect(shell).not.toHaveBeenCalled();
+    expect(store.tasks.get(task.taskId)?.authRequired).toBe(true);
+  });
+
   it("retryHeldPrompt() runs the held prompt before prompts queued behind the block", async () => {
     const { client, seen } = authScriptedPair(1);
     const task = new TaskManager(deps, "/ws").createTask(harness);
@@ -2222,6 +2347,7 @@ describe("AgentTask dispose (MET-72)", () => {
     const layer = testAgents({
       fs: deps.fs,
       proc: {
+        runShellCommand: noShell,
         createMcpEndpoint: () => endpoint,
         createAgentTransport,
       },

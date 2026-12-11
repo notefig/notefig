@@ -247,7 +247,7 @@ const slots: PromptWidgetHost["slots"] = {
   Markdown,
   // `bare`: the widget already wraps it in an equivalently-tinted card, so
   // it skips its own border/bg/padding.
-  AuthCard: ({ task }) => <AuthCard task={task} bare />,
+  AuthCard: ({ task }) => <AuthCard task={task} bare controls />,
   FileIcon: FileTypeIcon,
   DirectiveIcon,
   HarnessLogo,

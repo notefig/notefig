@@ -536,8 +536,14 @@ pub struct ShellCommandOutput {
 /// `probe_login_path` above, generalized to a caller-supplied script; no
 /// PATH injection needed — `-ilc` sources the login/interactive init files,
 /// which is where the probed PATH comes from in the first place.
+///
+/// `timeout_ms` lets a caller wait longer than a probe would: a sign-in
+/// command runs until the user finishes in the browser (MET-304).
 #[tauri::command]
-pub async fn run_shell_command(script: String) -> AgentResult<ShellCommandOutput> {
+pub async fn run_shell_command(
+    script: String,
+    timeout_ms: Option<u64>,
+) -> AgentResult<ShellCommandOutput> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
     let mut cmd = Command::new(&shell);
     cmd.args(["-ilc", &script])
@@ -547,7 +553,8 @@ pub async fn run_shell_command(script: String) -> AgentResult<ShellCommandOutput
         // would outlive the command and leak.
         .kill_on_drop(true);
 
-    let output = match tokio::time::timeout(LOGIN_SHELL_TIMEOUT, cmd.output()).await {
+    let timeout = timeout_ms.map_or(LOGIN_SHELL_TIMEOUT, Duration::from_millis);
+    let output = match tokio::time::timeout(timeout, cmd.output()).await {
         Ok(Ok(output)) => output,
         Ok(Err(e)) => {
             return AgentResult::err(

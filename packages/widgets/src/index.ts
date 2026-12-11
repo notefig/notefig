@@ -82,6 +82,7 @@ export {
   type MentionRow,
 } from "./prompt/composer/mention-suggestion";
 export { CopyTextButton } from "./prompt/ui/copy-text-button";
+export { ChoiceChip } from "./prompt/ui/choice-chip";
 export { PermissionAsk, PermissionChips } from "./prompt/ui/permission-ask";
 
 /** The document's mention popup: mounted beside the editor, like the link

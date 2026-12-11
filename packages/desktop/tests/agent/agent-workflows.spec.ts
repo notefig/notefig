@@ -549,7 +549,7 @@ test.describe("agent workflows", () => {
       await expect(card).toContainText("Sign-in required");
       await expect(sessionRows(page).first()).toContainText("needs sign-in");
 
-      await card.getByRole("button", { name: "I've signed in — retry" }).click();
+      await card.getByRole("button", { name: "I've signed in, retry" }).click();
       await waitForIdle(page);
       await expect(card).toBeHidden();
       await expect(entries(page, "assistant").last()).toContainText("Signed in and ready.");
