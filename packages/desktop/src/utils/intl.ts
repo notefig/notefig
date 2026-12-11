@@ -629,12 +629,11 @@ i18n
           agentStop: "Stop",
           // A permission request's options, by kind (the harness names the rest).
           permissionAllow: "Allow",
-          permissionAllowAlways: "Always",
           permissionDeny: "Deny",
           permissionDenyAlways: "Never",
           permissionAuto: "Set permissions to auto",
           permissionAutoHint:
-            "Allow this and every later request without asking (@permissions:ask turns it off)",
+            "Set permissions to auto: allow this and every later request without asking (@permissions:ask turns it off)",
           permissionMore: "{{count}} more waiting",
           copyMessage: "Copy message",
           copied: "Copied",

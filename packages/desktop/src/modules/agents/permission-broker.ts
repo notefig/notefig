@@ -28,7 +28,6 @@ export class PermissionBroker implements PermissionRequester {
     private readonly requests: AgentStore["permissionRequests"],
   ) {}
 
-  /** Ask the user. `consent`: the app's own gate, which auto never grants. */
   request(
     request: RequestPermissionRequest,
     { consent = false }: { consent?: boolean } = {},

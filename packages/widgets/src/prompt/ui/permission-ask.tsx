@@ -5,9 +5,9 @@
  * the chips are its controls (`controls`): the "choice" family, so ⌥⇧ and
  * a digit answers, with their keycaps (../../block-controls/controls.ts).
  * Elsewhere they are the same chips without keys.
- * Where the host can set the session's permissions to auto (`onAuto`),
- * that chip stands in for the harness's "always allow": both stop the
- * asking, and auto is the app's, which `@permissions:ask` takes back.
+ * "Set permissions to auto" stands in for the harness's "always allow":
+ * both stop the asking, and auto is the app's, which `@permissions:ask`
+ * takes back.
  */
 import { useTranslation } from "react-i18next";
 import type {
@@ -20,7 +20,6 @@ import { ChoiceChip } from "./choice-chip";
  *  the harness's own name. */
 const LABELS: Partial<Record<PermissionOption["kind"], string>> = {
   allow_once: "permissionAllow",
-  allow_always: "permissionAllowAlways",
   reject_once: "permissionDeny",
   reject_always: "permissionDenyAlways",
 };
@@ -35,7 +34,7 @@ export function PermissionChips({
   request: AgentPermissionRequestRow;
   onAnswer: (optionId: string) => void;
   /** Set the session's permissions to auto, this request granted with it. */
-  onAuto?: () => void;
+  onAuto: () => void;
   /** Numbered as the block's choice controls (the widget). */
   controls?: boolean;
   /** For each chip: a host's size. */
@@ -43,16 +42,10 @@ export function PermissionChips({
 }) {
   const { t } = useTranslation();
   const offered = request.options as PermissionOption[];
+  const options = offered.filter((o) => o.kind !== "allow_always");
   // Auto grants with an allow option, and never the app's own consent
   // gate; a request it can't grant keeps its own chips.
-  const auto =
-    onAuto && !request.consent && offered.some((o) => o.kind.startsWith("allow_"));
-  const options = auto ? offered.filter((o) => o.kind !== "allow_always") : offered;
-  // After the allow chips, where "always allow" stood.
-  const autoAt = options.reduce(
-    (at, o, index) => (o.kind.startsWith("allow_") ? index + 1 : at),
-    0,
-  );
+  const auto = !request.consent && offered.some((o) => o.kind.startsWith("allow_"));
   const chip = (option: PermissionOption) => (
     <ChoiceChip
       key={option.optionId}
@@ -71,26 +64,28 @@ export function PermissionChips({
       {t(LABELS[option.kind] ?? "", { defaultValue: option.name })}
     </ChoiceChip>
   );
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {options.slice(0, autoAt).map(chip)}
-      {auto && (
-        <ChoiceChip
-          control={controls}
-          data-permission-auto
-          title={t("permissionAuto") + ": " + t("permissionAutoHint")}
-          className={className}
-          onClick={(event) => {
-            event.stopPropagation();
-            onAuto?.();
-          }}
-        >
-          {t("permissionAuto")}
-        </ChoiceChip>
-      )}
-      {options.slice(autoAt).map(chip)}
-    </div>
-  );
+  const chips = options.map(chip);
+  if (auto) {
+    // Right after Allow, where "always allow" stood.
+    chips.splice(
+      options.findIndex((o) => o.kind === "allow_once") + 1,
+      0,
+      <ChoiceChip
+        key="auto"
+        control={controls}
+        data-permission-auto
+        title={t("permissionAutoHint")}
+        className={className}
+        onClick={(event) => {
+          event.stopPropagation();
+          onAuto();
+        }}
+      >
+        {t("permissionAuto")}
+      </ChoiceChip>,
+    );
+  }
+  return <div className="flex min-w-0 flex-wrap items-center gap-1.5">{chips}</div>;
 }
 
 /** The oldest pending request: what it is for, its chips, and how many
@@ -106,7 +101,7 @@ export function PermissionAsk({
   /** Requests waiting, this one included. */
   pending: number;
   onAnswer: (optionId: string) => void;
-  onAuto?: () => void;
+  onAuto: () => void;
   controls?: boolean;
 }) {
   const { t } = useTranslation();

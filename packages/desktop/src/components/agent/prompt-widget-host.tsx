@@ -348,7 +348,7 @@ export function usePromptWidgetHost(): PromptWidgetHost {
         agents.task(taskId).respondPermission(requestId, {
           outcome: { outcome: "selected", optionId },
         }),
-      autoApprove: (taskId) => void agents.task(taskId).autoApprove(),
+      autoApprove: (taskId) => agents.task(taskId).autoApprove(),
       removeQueuedPrompt: (taskId, turnId) =>
         agents.task(taskId).removeQueuedPrompt(turnId),
       retryTurn: (taskId, turnId) => agents.task(taskId).retryTurn(turnId),

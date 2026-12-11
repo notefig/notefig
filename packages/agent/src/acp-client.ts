@@ -523,9 +523,7 @@ export class NotefigAcpClient implements Client {
    *   - Workspace trust is established once, up front, before any turn runs.
    *   - The pairing secret gates the whole tunnel; nothing untrusted can reach
    *     this method.
-   * Prefer `allow_once`: a lasting grant stays with the harness, where
-   * `@permissions:ask` can't take it back.
-   * Lasting grants are the user's explicit choice in the broker.
+   * The option granted is `grantOption`'s.
    */
   async requestPermission(
     request: RequestPermissionRequest,

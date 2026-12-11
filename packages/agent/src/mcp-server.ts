@@ -61,15 +61,18 @@ async function dispatchToolCall(
 ): Promise<JsonRpcMessage["result"] | { isError: true; content: unknown[] }> {
   const ctx = deps.ctx;
   if (tool.requiresPermission) {
-    const response = await deps.permissionBroker.request({
-      sessionId: ctx.taskId,
-      // newEventId: unique even for same-millisecond calls (Date.now() collides).
-      toolCall: { toolCallId: newEventId(), title: deps.translate(tool.title) },
-      options: [
-        { optionId: "allow", name: "Allow", kind: "allow_once" },
-        { optionId: "deny", name: "Deny", kind: "reject_once" },
-      ],
-    });
+    const response = await deps.permissionBroker.request(
+      {
+        sessionId: ctx.taskId,
+        // newEventId: unique even for same-millisecond calls (Date.now() collides).
+        toolCall: { toolCallId: newEventId(), title: deps.translate(tool.title) },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      },
+      { consent: true },
+    );
     const outcome = response.outcome;
     const denied =
       outcome.outcome === "cancelled" ||

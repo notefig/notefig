@@ -26,7 +26,6 @@ export const PROMPT_WIDGET_I18N_KEYS = [
   "mentionFilesLabel",
   "openInNewTab",
   "permissionAllow",
-  "permissionAllowAlways",
   "permissionAuto",
   "permissionAutoHint",
   "permissionDeny",

@@ -393,6 +393,24 @@ describe("createMcpRequestHandler", () => {
     expect(result.content[0].text).toMatch(/permission denied/);
   });
 
+  it("tools/call: a requiresPermission tool's ask is a consent gate, which auto leaves to the user", async () => {
+    const broker = new PermissionBroker(ctx.taskId, store.permissionRequests);
+    const pending = handler(broker, withGuardedTool)({
+      jsonrpc: "2.0",
+      id: 8,
+      method: "tools/call",
+      params: { name: guardedTool.name, arguments: { path: "notes.md" } },
+    });
+    const row = () =>
+      store.permissionRequests.toArray.find((r) => r.taskId === ctx.taskId && r.status === "pending");
+    expect(row()?.consent).toBe(true);
+
+    broker.grantAll();
+    expect(row()).toBeDefined();
+    broker.respond(row()!.id, { outcome: { outcome: "selected", optionId: "allow" } });
+    expect((await pending)?.result).not.toMatchObject({ isError: true });
+  });
+
   it("unknown method returns a JSON-RPC method-not-found error", async () => {
     const response = await handler()({
       jsonrpc: "2.0",

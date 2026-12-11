@@ -747,6 +747,7 @@ function RunningFace({
   const { t } = useTranslation();
   const { permission } = display;
   const answer = actions.answerPermission;
+  const autoApprove = actions.autoApprove;
   const controls = {
     onEdit: actions.editPrompt,
     onStop: actions.stop,
@@ -789,12 +790,12 @@ function RunningFace({
           {...controls}
         />
       )}
-      {phase === "needs-permission" && permission && answer && (
+      {phase === "needs-permission" && permission && answer && autoApprove && (
         <div className="px-2.5 pb-2">
           <PermissionAsk
             {...permission}
             onAnswer={(optionId) => answer(permission.request.id, optionId)}
-            onAuto={actions.autoApprove}
+            onAuto={autoApprove}
             controls
           />
         </div>
