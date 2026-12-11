@@ -56,7 +56,7 @@ const morePressing = (a: NotificationUrgency | null, b: NotificationUrgency) =>
   a !== null && PRESSING.indexOf(a) > PRESSING.indexOf(b) ? a : b;
 
 export function createChimes(deps: {
-  play: (chime: Chime) => void;
+  play: (chime: Chime) => void | Promise<void>;
   mutedUntil: () => Promise<ChimesMutedUntil>;
   now?: () => number;
 }) {
@@ -78,7 +78,7 @@ export function createChimes(deps: {
       });
       if (isMuted(until, now()) || now() - lastRang < CHIME_QUIET_MS) return;
       lastRang = now();
-      deps.play(CHIMES[chime]);
+      await deps.play(CHIMES[chime]);
     },
   };
 }
@@ -88,7 +88,7 @@ export const chimesModule = defineModule({
   needs: [notificationsModule, kvModule],
   boot: (_, ctx) => {
     const kv = ctx.use("kv");
-    const player = webAudioPlayer();
+    const player = webAudioPlayer({ events: window, createContext: () => new AudioContext() });
     const chimes = createChimes({
       play: player.play,
       mutedUntil: async () => (await kv.read<ChimesMutedUntil>(SETTINGS, CHIMES_MUTED_KEY)) ?? null,
