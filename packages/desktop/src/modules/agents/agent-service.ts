@@ -476,6 +476,8 @@ export class AgentTask {
    * instead of inserting a duplicate user entry + turn.
    */
   private heldPrompt?: QueuedPrompt;
+  /** The sign-in under way (`logIn`). */
+  private loggingIn?: Promise<{ ok: true } | { ok: false; error: string }>;
   /**
    * While auth-blocked, new prompts queue without starting a drain — running
    * them would just fail the same way and displace the held prompt. Cleared
@@ -1221,9 +1223,18 @@ export class AgentTask {
    * may run for minutes. Fails as a value, like `authenticate`: no
    * command, a shell that can't run one (the web), a non-zero exit or a
    * sign-in left unfinished. The held prompt is the runtime's to retry
-   * (`AgentRuntime.logIn`): this process still holds the old login.
+   * (`AgentRuntime.logIn`): this process still holds the old login. A
+   * second call while one runs (the chat's card and the widget's) waits on
+   * it: one browser sign-in at a time.
    */
-  async logIn(): Promise<{ ok: true } | { ok: false; error: string }> {
+  logIn(): Promise<{ ok: true } | { ok: false; error: string }> {
+    this.loggingIn ??= this.runLogIn().finally(() => {
+      this.loggingIn = undefined;
+    });
+    return this.loggingIn;
+  }
+
+  private async runLogIn(): Promise<{ ok: true } | { ok: false; error: string }> {
     const command = this.harness.loginCommand;
     if (!command) {
       return { ok: false, error: `${this.harness.label} has no login command` };
@@ -2831,16 +2842,17 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
    * that were waiting in the old one's queue wait in the new one's — their
    * senders' handles settle when they run. A session that can't be resumed
    * settles them as errors. After a sign-in, the interrupted turn runs
-   * first (`retry`), on a new session if the harness never saved this one.
+   * first (`retry`), and `orNew` starts a session the harness never saved
+   * over as a new one.
    */
   const restart = (
     task: AgentTask,
-    signIn?: { retry: QueuedPrompt | undefined },
+    signIn?: { retry: QueuedPrompt; orNew: boolean },
   ): AgentTask | undefined => {
     const queue = task.handOverQueue();
     // The maps drop it at once; the new runtime starts once it has closed.
     const closing = managerFor(task.workspacePath).cancelTask(task.taskId);
-    revive(task.taskId, closing, !!signIn);
+    revive(task.taskId, closing, signIn?.orNew);
     const next = live.get(task.taskId);
     // Until the harness rows load, the revival waits, and they wait in it.
     const waitingRevival = next ? undefined : waiting.get(task.taskId);
@@ -2868,7 +2880,10 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
    * Retry the prompt a sign-in interrupted, once the user has signed in
    * outside the session (a login command, a terminal). The harness's
    * process read its login when it started and goes on using it, so a new
-   * one takes the session over (`restart`) and the prompt runs there.
+   * one takes the session over (`restart`) and the prompt runs there. A
+   * session none of whose turns finished may never have been saved: one
+   * the harness doesn't have starts over. One that had history and is gone
+   * stays unavailable, its transcript kept.
    */
   const retryAfterSignIn = (task: AgentTask): void => {
     const row = store.tasks.get(task.taskId);
@@ -2876,7 +2891,13 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       task.retryHeldPrompt();
       return;
     }
-    restart(task, { retry: task.takeHeldPrompt() });
+    const retry = task.takeHeldPrompt();
+    // Nothing held (a second click): nothing to restart for.
+    if (!retry) return;
+    const saved = store
+      .turnsForTask(task.taskId)
+      .some((turn) => turn.status === "completed");
+    restart(task, { retry, orNew: !saved });
   };
 
   const getOrRevive: AgentRuntime["getOrRevive"] = (taskId) => {

@@ -151,8 +151,13 @@ describe("a retry after signing in outside the session (MET-304)", () => {
       const taskId = await startSession();
       const first = store.tasks.get(taskId)!.sessionId;
       expect(await runtime.setConfigOption(taskId, "model", "opus")).toEqual({ ok: true });
-      // Claude Code saves a session with its first answer: this one has none.
-      await runtime.task(taskId)!.prompt("/evict").completed;
+      // Claude Code saves a session with its first answer: this one has none
+      // (the user stopped it), and the harness doesn't have it.
+      const evicted = runtime.task(taskId)!.prompt("/evict");
+      await evicted.completed;
+      store.turns.update(evicted.turnId, (draft) => {
+        draft.status = "cancelled";
+      });
       const since = mockPrompts().length;
       const { turnId, completed } = runtime.task(taskId)!.prompt("/auth");
       await completed;
@@ -168,6 +173,18 @@ describe("a retry after signing in outside the session (MET-304)", () => {
     } finally {
       configureMockAgent({ scenario: "echo" });
     }
+  });
+
+  it("leaves a session that had history and is gone unavailable, its transcript kept", async () => {
+    const taskId = await startSession();
+    await runtime.task(taskId)!.prompt("/evict").completed;
+    const { turnId, completed } = runtime.task(taskId)!.prompt("/auth");
+    await completed;
+
+    runtime.retryAfterSignIn(taskId);
+    await expect.poll(() => store.tasks.get(taskId)?.status).toBe("unavailable");
+    expect(store.turns.get(turnId)?.status).toBe("error");
+    expect(userEntries(taskId).map((entry) => entry.text)).toEqual(["/evict", "/auth"]);
   });
 
   it("the login button signs in, then restarts and retries the same way", async () => {

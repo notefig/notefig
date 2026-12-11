@@ -116,6 +116,8 @@ export function AuthCard({
         <ChoiceChip
           control={controls}
           proposed={!canLogIn}
+          // A sign-in under way retries by itself once it lands.
+          disabled={busyMethodId === LOGIN}
           onClick={() => agents.task(task.taskId).retryAfterAuth()}
         >
           {t("agentSignedInRetry")}

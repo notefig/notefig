@@ -70,6 +70,8 @@ describe("AuthCard (MET-304)", () => {
     expect(logIn).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Finish signing in in your browser");
     expect(button(host, "Log in to Claude Code")!.disabled).toBe(true);
+    // The sign-in retries by itself: no second retry races it.
+    expect(button(host, "I've signed in, retry")!.disabled).toBe(true);
 
     await act(async () => finish({ ok: true }));
     expect(host.textContent).not.toContain("Finish signing in in your browser");
@@ -101,9 +103,9 @@ describe("AuthCard (MET-304)", () => {
       expect.stringContaining("Log in to Claude Code"),
       expect.stringContaining("signed in"),
     ]);
-    // A chip that can't be used has no chord.
+    // A chip that can't be used has no chord: none while the sign-in runs.
     await act(async () => button(host, "Log in to Claude Code")!.click());
-    expect(keyed()).toEqual([expect.stringContaining("signed in")]);
+    expect(keyed()).toEqual([]);
     await act(async () => finish({ ok: true }));
   });
 

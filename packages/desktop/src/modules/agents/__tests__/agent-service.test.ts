@@ -1538,6 +1538,28 @@ describe("Stage 4: auth flows", () => {
     expect(turns[turns.length - 1].status).toBe("error");
   });
 
+  it("logIn() while one runs waits on it: one browser sign-in at a time", async () => {
+    let finish!: () => void;
+    const shell = vi.fn(
+      () => new Promise<{ stdout: string; exitCode: number }>((resolve) => (finish = () => resolve({ stdout: "", exitCode: 0 }))),
+    );
+    deps.proc.runShellCommand = shell;
+    const { client } = authScriptedPair(1);
+    const task = new TaskManager(deps, "/ws").createTask({
+      ...harness,
+      loginCommand: "claude auth login",
+    });
+    await task.start(() => client);
+    await runPrompt(task, "go");
+
+    const first = task.logIn();
+    const second = task.logIn();
+    await vi.waitFor(() => expect(shell).toHaveBeenCalledTimes(1));
+    finish();
+    expect(await Promise.all([first, second])).toEqual([{ ok: true }, { ok: true }]);
+    expect(shell).toHaveBeenCalledTimes(1);
+  });
+
   it("logIn() on a harness with no login command runs nothing", async () => {
     const shell = vi.fn(async () => ({ stdout: "", exitCode: 0 }));
     deps.proc.runShellCommand = shell;
