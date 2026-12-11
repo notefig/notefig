@@ -621,6 +621,8 @@ interface PromptBlobFaceActions {
   pickOption?: (option: string) => void;
   /** A permission request answered with one of its options. */
   answerPermission?: (requestId: string, optionId: string) => void;
+  /** The session's permissions set to auto from its ask. */
+  autoApprove?: () => void;
   editPrompt: () => void;
   retry: () => void;
   stop: () => void;
@@ -792,6 +794,7 @@ function RunningFace({
           <PermissionAsk
             {...permission}
             onAnswer={(optionId) => answer(permission.request.id, optionId)}
+            onAuto={actions.autoApprove}
             controls
           />
         </div>
@@ -1136,6 +1139,14 @@ function answerPermissionAction(
     host.respondPermission(boundTaskId, requestId, optionId);
 }
 
+function autoApproveAction(
+  host: PromptWidgetHost,
+  boundTaskId: string | null,
+): (() => void) | undefined {
+  if (!boundTaskId) return undefined;
+  return () => host.autoApprove(boundTaskId);
+}
+
 /**
  * The draft as the face shows it. The node view renders the face for an
  * edit to the draft only in the states that show its text (`liveDraft`),
@@ -1271,6 +1282,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
       sendFollowUp,
       pickOption,
       answerPermission: answerPermissionAction(host, boundTaskId),
+      autoApprove: autoApproveAction(host, boundTaskId),
       escapeToEditor,
       openBoundChat,
       openFile: host.openFile,

@@ -120,6 +120,10 @@ export interface AgentTaskHandle {
     requestId: string,
     response: RequestPermissionResponse,
   ): ActionResult;
+  /** Set permissions to auto, from a permission ask: the session's requests
+   *  are granted without asking from now on (as `@permissions:auto`, until
+   *  `@permissions:ask`), the ones waiting now included. */
+  autoApprove(): ActionResult;
   /**
    * ACP `authenticate` with one of the task row's `authMethods`, retrying
    * the held prompt on success. Out-of-band methods (terminal logins)
@@ -404,6 +408,7 @@ export function createAgents({
         task.respondPermission(requestId, response);
         return { ok: true };
       },
+      autoApprove: () => runtime.autoApprove(taskId),
       async authenticate(methodId) {
         const task = runtime.task(taskId);
         if (!task) return { ok: false, error: "agent task is not started" };

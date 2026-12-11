@@ -124,6 +124,9 @@ export interface PromptWidgetHost {
   cancelTask(taskId: string): void;
   /** Answer a session's permission request with one of its options. */
   respondPermission(taskId: string, requestId: string, optionId: string): void;
+  /** Set a session's permissions to auto from one of its asks: the waiting
+   *  requests granted, and later ones not asked. */
+  autoApprove(taskId: string): void;
   /** Withdraw a turn that is still queued behind others. */
   removeQueuedPrompt(taskId: string, turnId: string): void;
   /**

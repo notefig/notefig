@@ -1079,6 +1079,14 @@ export class AgentTask {
     this.permissionBroker.respond(requestId, response);
   }
 
+  /** Set permissions to auto from a permission ask: what
+   *  `@permissions:auto` does from its turn on, at once, and the requests
+   *  waiting now granted with it. */
+  autoApprove(): void {
+    this.writeApproval("auto");
+    this.permissionBroker.grantAll();
+  }
+
   private async drainQueue(): Promise<void> {
     if (this.draining) return;
     this.draining = true;
@@ -2638,6 +2646,8 @@ export interface AgentRuntime {
   /** The user has signed in outside the session: retry the prompt the
    *  sign-in interrupted, on a process that reads the new login. */
   retryAfterSignIn(taskId: string): ActionResult;
+  /** Set a live task's permissions to auto from one of its asks. */
+  autoApprove(taskId: string): ActionResult;
   /**
    * Resolves once boot reconciliation has settled — i.e. the hydrated rows
    * have loaded and the ones that can never be revived have been deleted.
@@ -3058,6 +3068,12 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       const task = live.get(taskId);
       if (!task) return { ok: false, error: "agent task is not started" };
       retryAfterSignIn(task);
+      return { ok: true };
+    },
+    autoApprove(taskId) {
+      const task = live.get(taskId);
+      if (!task) return { ok: false, error: "agent task is not started" };
+      task.autoApprove();
       return { ok: true };
     },
     whenReconciled() {

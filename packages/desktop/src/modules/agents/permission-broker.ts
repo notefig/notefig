@@ -55,6 +55,19 @@ export class PermissionBroker implements PermissionRequester {
     this.settleRow(id, response);
   }
 
+  /** Grant every pending request that offers an allow option, as the
+   *  ACP client grants one without asking: `allow_once` first. */
+  grantAll(): void {
+    for (const [id, { request }] of [...this.pending]) {
+      const grant =
+        request.options.find((o) => o.kind === "allow_once") ??
+        request.options.find((o) => o.kind === "allow_always");
+      if (grant) {
+        this.respond(id, { outcome: { outcome: "selected", optionId: grant.optionId } });
+      }
+    }
+  }
+
   /** Resolve all pending requests as cancelled (turn was cancelled). */
   cancelAll(): void {
     for (const [id, entry] of this.pending) {

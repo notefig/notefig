@@ -27,6 +27,8 @@ export const PROMPT_WIDGET_I18N_KEYS = [
   "openInNewTab",
   "permissionAllow",
   "permissionAllowAlways",
+  "permissionAuto",
+  "permissionAutoHint",
   "permissionDeny",
   "permissionDenyAlways",
   "permissionMore",

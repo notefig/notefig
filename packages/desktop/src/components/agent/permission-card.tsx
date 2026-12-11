@@ -27,6 +27,7 @@ export function PermissionCard({ taskId }: { taskId: string }) {
             outcome: { outcome: "selected", optionId },
           })
         }
+        onAuto={() => agents.task(taskId).autoApprove()}
       />
     </div>
   );
