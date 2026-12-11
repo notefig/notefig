@@ -61,7 +61,8 @@ function fakeWebKit() {
 
 describe("web audio chimes", () => {
   it("drops a chime before the first press, rather than playing it on the press", async () => {
-    const { player, press, started } = fakeWebKit();
+    const { player, press, started, tick } = fakeWebKit();
+    await tick();
     expect(player.play(CHIMES.ask)).toBe(false);
     await press();
     expect(started).toEqual([]);

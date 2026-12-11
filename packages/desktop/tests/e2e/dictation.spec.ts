@@ -42,7 +42,8 @@ const HINT = "or hold right Ctrl to talk";
 /** What the specs reach on the page: the stand-in mic, and the app's core. */
 type Window_ = Window & {
   __say: () => Promise<void>;
-  /** The AudioContexts the app made (the mic's), and the streams it got. */
+  /** The AudioContexts the mic made (those after it was first asked for:
+   *  the chimes' is made at boot), and the streams it got. */
   __appContexts: AudioContext[];
   __streams: MediaStream[];
   __notefigCore: {
@@ -63,10 +64,11 @@ async function fakeMicrophone(page: Page, { refused = false, dead = false } = {}
       const Native = window.AudioContext;
       w.__appContexts = [];
       w.__streams = [];
+      let askedForMic = false;
       window.AudioContext = class extends Native {
         constructor(options?: AudioContextOptions) {
           super(options);
-          w.__appContexts.push(this);
+          if (askedForMic) w.__appContexts.push(this);
           if (dead) {
             void this.suspend();
             this.resume = () => new Promise(() => {});
@@ -74,6 +76,7 @@ async function fakeMicrophone(page: Page, { refused = false, dead = false } = {}
         }
       };
       navigator.mediaDevices.getUserMedia = async () => {
+        askedForMic = true;
         if (refused) throw new DOMException("Permission denied", "NotAllowedError");
         const context = new Native();
         const bytes = Uint8Array.from(atob(clip), (c) => c.charCodeAt(0));
