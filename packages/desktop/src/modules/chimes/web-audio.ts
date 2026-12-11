@@ -9,15 +9,22 @@ export function webAudioPlayer(deps: {
   // The release build's WKWebView holds a context silent ("suspended") until
   // the page has had a press or a key, whatever wry's `autoplay` says, and a
   // resume() from a notification (no gesture) is refused. So the context is
-  // made and woken by the first press or key, and woken again by a later one
-  // if the system suspended it (sleep, an output device change).
+  // made and woken by the first press or key; once woken in a gesture,
+  // WebKit lets it resume without one (`play`, after a system suspend).
   let context: AudioContext | null = null;
   const open = () => (context ??= deps.createContext());
-  const wake = () => {
-    const audio = open();
-    if (audio.state !== "running") void audio.resume().catch(() => {});
-  };
   const options = { capture: true, passive: true } as const;
+  const unlisten = () => {
+    deps.events.removeEventListener("pointerdown", wake, options);
+    deps.events.removeEventListener("keydown", wake, options);
+  };
+  function wake() {
+    const audio = open();
+    void audio.resume().then(
+      () => audio.state === "running" && unlisten(),
+      () => {},
+    );
+  }
   deps.events.addEventListener("pointerdown", wake, options);
   deps.events.addEventListener("keydown", wake, options);
 
@@ -47,8 +54,7 @@ export function webAudioPlayer(deps: {
       }
     },
     dispose() {
-      deps.events.removeEventListener("pointerdown", wake, options);
-      deps.events.removeEventListener("keydown", wake, options);
+      unlisten();
       void context?.close();
     },
   };

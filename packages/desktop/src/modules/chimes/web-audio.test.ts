@@ -8,7 +8,11 @@ function fakeWebKit() {
   const started: number[] = [];
   const node = () => ({
     connect: (next: unknown) => next,
-    gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+    gain: {
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+    },
     frequency: {},
     start: (at: number) => started.push(at),
     stop() {},
@@ -16,12 +20,19 @@ function fakeWebKit() {
   const context = {
     state: "suspended",
     currentTime: 0,
-    resume: async () => void (gesture && (context.state = "running")),
+    resumes: 0,
+    resume: async () => {
+      context.resumes++;
+      if (gesture) context.state = "running";
+    },
     createOscillator: node,
     createGain: node,
   };
   const events = new EventTarget();
-  const player = webAudioPlayer({ events, createContext: () => context as unknown as AudioContext });
+  const player = webAudioPlayer({
+    events,
+    createContext: () => context as unknown as AudioContext,
+  });
   const press = async () => {
     gesture = true;
     events.dispatchEvent(new Event("keydown"));
@@ -37,12 +48,11 @@ it("plays nothing before a press, rather than a late chime", async () => {
   expect(started).toEqual([]);
 });
 
-it("a press wakes the audio, again after the system suspends it", async () => {
+it("the first press wakes the audio, and later presses are left alone", async () => {
   const { player, context, press, started } = fakeWebKit();
   await press();
-  await player.play(CHIMES.news);
-  context.state = "suspended";
   await press();
+  expect(context.resumes).toBe(1);
   await player.play(CHIMES.news);
-  expect(started).toHaveLength(2);
+  expect(started).toHaveLength(1);
 });
