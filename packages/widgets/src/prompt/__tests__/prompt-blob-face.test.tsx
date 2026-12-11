@@ -347,6 +347,32 @@ describe("PromptBlobFace", () => {
     expect(autoApprove).toHaveBeenCalledOnce();
   });
 
+  it("offers no auto where auto couldn't grant: no allow option, or the app's own consent", () => {
+    const ask = (overrides: Partial<AgentPermissionRequestRow>): AgentPermissionRequestRow => ({
+      id: "task_1_perm_1",
+      taskId: "task_1",
+      sessionId: "sess_1",
+      title: "Write README.md",
+      status: "pending",
+      requestedAt: 0,
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "no", name: "Reject", kind: "reject_once" },
+      ],
+      ...overrides,
+    });
+    for (const request of [
+      ask({ options: [{ optionId: "no", name: "Reject", kind: "reject_once" }] }),
+      ask({ consent: true }),
+    ]) {
+      render("needs-permission", { display: { permission: { request, pending: 1 } } });
+      expect(container?.querySelector("[data-permission-option]")).not.toBeNull();
+      expect(container?.querySelector("[data-permission-auto]")).toBeNull();
+      act(() => root?.unmount());
+      container?.remove();
+    }
+  });
+
   it("asks nothing while running, or with no request to answer", () => {
     render("running");
     expect(container?.querySelector("[data-permission-option]")).toBeNull();

@@ -70,11 +70,17 @@ describe("PermissionBroker", () => {
       ...req("reject only"),
       options: [{ optionId: "deny", name: "Deny", kind: "reject_once" }],
     });
+    broker.request(req("the app's own tool"), { consent: true });
     broker.grantAll();
     await expect(once).resolves.toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
     await expect(always).resolves.toEqual({ outcome: { outcome: "selected", optionId: "always" } });
-    // One it can't grant still waits on the user.
-    expect(rowsFor("task_4").map((r) => r.status)).toEqual(["granted", "granted", "pending"]);
+    // One it can't grant, or the app's own consent gate, still waits on the user.
+    expect(rowsFor("task_4").map((r) => [r.status, r.consent])).toEqual([
+      ["granted", undefined],
+      ["granted", undefined],
+      ["pending", undefined],
+      ["pending", true],
+    ]);
   });
 
   it("cancelAll resolves every pending request as cancelled", async () => {

@@ -23,12 +23,13 @@ const NOW = new Date(2026, 11, 4, 16, 30).getTime();
 function render(
   node: ReturnType<typeof createElement>,
   respondPermission = vi.fn(),
+  autoApprove = vi.fn(),
 ) {
   // The agents facade is all a row drives, and an empty transcript all it
   // reads; the rest is a test core.
   const base = createTestCore();
   const stubs: Record<string, unknown> = {
-    agents: { task: () => ({ respondPermission }) },
+    agents: { task: () => ({ respondPermission, autoApprove }) },
     agentStore: { entriesForTask: () => [] },
   };
   const core = new Proxy(base, {
@@ -99,12 +100,14 @@ describe("PlaceRow", () => {
       },
     };
     const respond = vi.fn();
+    const autoApprove = vi.fn();
     const host = render(
       createElement(PlaceRow, {
         place: documentPlace("running", [item]),
         active: false,
       }),
       respond,
+      autoApprove,
     );
 
     expect(
@@ -123,6 +126,10 @@ describe("PlaceRow", () => {
     expect(respond).toHaveBeenCalledWith("perm_1", {
       outcome: { outcome: "selected", optionId: "once" },
     });
+    act(() =>
+      (host.querySelector("[data-permission-auto]") as HTMLElement).click(),
+    );
+    expect(autoApprove).toHaveBeenCalledOnce();
   });
 
   it("says what a finished prompt left: its files, then its words, or that it finished", () => {

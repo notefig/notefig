@@ -43,8 +43,10 @@ export function PermissionChips({
 }) {
   const { t } = useTranslation();
   const offered = request.options as PermissionOption[];
-  // Auto grants with an allow option; a request with none keeps its own.
-  const auto = onAuto && offered.some((o) => o.kind.startsWith("allow_"));
+  // Auto grants with an allow option, and never the app's own consent
+  // gate; a request it can't grant keeps its own chips.
+  const auto =
+    onAuto && !request.consent && offered.some((o) => o.kind.startsWith("allow_"));
   const options = auto ? offered.filter((o) => o.kind !== "allow_always") : offered;
   // After the allow chips, where "always allow" stood.
   const autoAt = options.reduce(

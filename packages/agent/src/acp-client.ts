@@ -22,7 +22,7 @@ import type {
 } from "@notefig/shared/agent";
 import { transportToStreams } from "./agent-transport.interface";
 import type { AgentTransport } from "./agent-transport.interface";
-import type { PermissionRequester } from "./permission-requester";
+import { grantOption, type PermissionRequester } from "./permission-requester";
 
 /**
  * ACP protocol versions we speak (a spec bump changes acp-types, so a new
@@ -539,9 +539,7 @@ export class NotefigAcpClient implements Client {
       }
       return { outcome: { outcome: "cancelled" } };
     }
-    const grant =
-      request.options.find((o) => o.kind === "allow_once") ??
-      request.options.find((o) => o.kind === "allow_always");
+    const grant = grantOption(request);
     const { autoGrant = true } = this.deps;
     const grants = typeof autoGrant === "function" ? autoGrant(request) : autoGrant;
     if (grant && grants) {

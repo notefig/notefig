@@ -590,7 +590,10 @@ export class AgentTask {
               agents: this.deps.agents(),
               services,
             },
-            permissionBroker: this.permissionBroker,
+            // The app's own tools ask for consent, which auto never grants.
+            permissionBroker: {
+              request: (request) => this.permissionBroker.request(request, { consent: true }),
+            },
             tools: { list: () => toolRegistry, get: getTool },
             translate: (key) => i18n.t(key),
             instructions: serverInstructions,

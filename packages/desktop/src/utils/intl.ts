@@ -634,7 +634,7 @@ i18n
           permissionDenyAlways: "Never",
           permissionAuto: "Set permissions to auto",
           permissionAutoHint:
-            "Allow this and every later request without asking (@permissions:ask turns it back)",
+            "Allow this and every later request without asking (@permissions:ask turns it off)",
           permissionMore: "{{count}} more waiting",
           copyMessage: "Copy message",
           copied: "Copied",
