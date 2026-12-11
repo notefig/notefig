@@ -46,7 +46,7 @@ test.describe("agent permissions", () => {
 
     const card = permissionCard(page);
     await expect(card).toContainText("npm test", { timeout: 15_000 });
-    await expect(card.getByRole("button", { name: "Set permissions to auto" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Auto-allow" })).toBeVisible();
     await card.getByRole("button", { name: "Allow", exact: true }).click();
 
     // The next tool asks only once the first was answered.
@@ -61,14 +61,14 @@ test.describe("agent permissions", () => {
     await expect(page.getByText("Skipped, as asked: git grep | xargs sed.")).toBeVisible();
   });
 
-  test("Set permissions to auto grants this ask and every later one", async ({ page }) => {
+  test("Auto-allow grants this ask and every later one", async ({ page }) => {
     await setupTestDatabase(page, "perm-auto");
     await startMockSession(page, "/workspace/perm-auto");
     await sendPrompt(page, "/permission 3");
 
     const card = permissionCard(page);
     await expect(card).toContainText("npm test", { timeout: 15_000 });
-    await card.getByRole("button", { name: "Set permissions to auto" }).click();
+    await card.getByRole("button", { name: "Auto-allow" }).click();
     await expect(card).toBeHidden();
 
     await waitForIdle(page);

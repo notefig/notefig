@@ -521,7 +521,7 @@ test.describe("agent workflows", () => {
       const card = permissionCard(page);
       await expect(card).toContainText("Write scratch.md", { timeout: 15_000 });
       // Going auto is the user's to choose: it is on offer, not taken.
-      await expect(card.getByRole("button", { name: "Set permissions to auto" })).toBeVisible();
+      await expect(card.getByRole("button", { name: "Auto-allow" })).toBeVisible();
       await card.getByRole("button", { name: "Allow", exact: true }).click();
       await expect(card).toBeHidden();
 

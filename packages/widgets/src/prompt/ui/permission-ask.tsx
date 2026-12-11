@@ -5,7 +5,7 @@
  * the chips are its controls (`controls`): the "choice" family, so ⌥⇧ and
  * a digit answers, with their keycaps (../../block-controls/controls.ts).
  * Elsewhere they are the same chips without keys.
- * "Set permissions to auto" stands in for the harness's "always allow":
+ * "Auto-allow" (the session's permissions set to auto) stands in for the harness's "always allow":
  * both stop the asking, and auto is the app's, which `@permissions:ask`
  * takes back.
  */
