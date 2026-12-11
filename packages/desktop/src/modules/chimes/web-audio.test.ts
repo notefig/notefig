@@ -3,7 +3,7 @@ import { CHIMES } from "./chimes";
 import { createWebAudioPlayer } from "./web-audio";
 
 /** A context as WKWebView makes one: suspended, and a resume() outside a
- *  press or key (or the few seconds after one) waits until one wakes it. */
+ *  press or key waits until one wakes it. */
 function fakeWebKit() {
   let gesture = false;
   let made = 0;
@@ -39,19 +39,24 @@ function fakeWebKit() {
   const events = new EventTarget();
   const player = createWebAudioPlayer({
     events,
-    createContext: () => (made++, context as unknown as AudioContext),
-    afterPaint: (run) => setTimeout(run),
+    createContext: () => {
+      made++;
+      return context as unknown as AudioContext;
+    },
+    afterPaint: (task) => {
+      const timer = setTimeout(task);
+      return () => clearTimeout(timer);
+    },
   });
-  const press = async () => {
-    gesture = true;
+  const tick = () => new Promise((settle) => setTimeout(settle));
+  /** A key; Escape is not a gesture. */
+  const press = async (key = "a") => {
+    gesture = key !== "Escape";
     events.dispatchEvent(new Event("keydown"));
-    // Nothing is made in the press itself, only after its frame.
-    const madeInPress = made;
-    await new Promise((settle) => setTimeout(settle));
     gesture = false;
-    return madeInPress;
+    await tick();
   };
-  return { player, context, press, started, made: () => made };
+  return { player, context, press, started, tick, made: () => made };
 }
 
 describe("web audio chimes", () => {
@@ -64,13 +69,21 @@ describe("web audio chimes", () => {
     expect(started).toHaveLength(1);
   });
 
-  it("the first press wakes the audio, and later presses are left alone", async () => {
-    const { player, context, press, started, made } = fakeWebKit();
-    expect(await press()).toBe(0);
+  it("is made after the first frame, so the first press only resumes it, once", async () => {
+    const { context, press, tick, made } = fakeWebKit();
+    await tick();
     expect(made()).toBe(1);
     await press();
+    await press();
+    expect(made()).toBe(1);
     expect(context.resumes).toBe(1);
+  });
+
+  it("a key that isn't a gesture leaves it listening for one that is", async () => {
+    const { player, press } = fakeWebKit();
+    await press("Escape");
+    expect(player.play(CHIMES.news)).toBe(false);
+    await press();
     expect(player.play(CHIMES.news)).toBe(true);
-    expect(started).toHaveLength(1);
   });
 });

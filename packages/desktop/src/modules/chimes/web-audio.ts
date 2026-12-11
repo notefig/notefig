@@ -5,33 +5,33 @@ export function createWebAudioPlayer(deps: {
   /** Where the user's presses and keys land: the window. */
   events: Pick<EventTarget, "addEventListener" | "removeEventListener">;
   createContext: () => AudioContext;
-  /** Runs `run` once the frame a press paints is out. */
-  afterPaint: (run: () => void) => void;
+  /** Runs a task once the frame being made now has painted; returns the
+   *  cancel (utils/after-paint). */
+  afterPaint: (task: () => void) => () => void;
 }) {
   // The release build's WKWebView holds a context silent ("suspended") until
   // the page has had a press or a key, whatever wry's `autoplay` says: a
-  // resume() from a notification (no gesture) waits for one. So the context
-  // is made and woken by the first press or key, and then left running, as
-  // a chime may come at any moment; once woken in a gesture, WebKit lets it
-  // resume without one (`play`, after a system suspend).
+  // resume() from a notification (no gesture) waits for one. So the first
+  // press or key resumes it, and then it is left running, as a chime may come
+  // at any moment; once woken in a gesture, WebKit lets it resume without one
+  // (`play`, after a system suspend). It is made after boot's first frame,
+  // not in that press: the first context in a process takes ~100 ms to make
+  // (measured in Chromium), and made outside a gesture it starts suspended.
   let context: AudioContext | null = null;
   const open = () => (context ??= deps.createContext());
+  const cancelOpen = deps.afterPaint(open);
   const options = { capture: true, passive: true } as const;
   const unlisten = () => {
     deps.events.removeEventListener("pointerdown", wake, options);
     deps.events.removeEventListener("keydown", wake, options);
   };
-  // After the press's frame, not in it: the first context in a process
-  // takes ~100 ms to make (Chromium). A press still counts as a gesture for
-  // a few seconds after it (transient activation).
-  const wake = () =>
-    deps.afterPaint(() => {
-      const audio = open();
-      void audio.resume().then(
-        () => audio.state === "running" && unlisten(),
-        () => {},
-      );
-    });
+  function wake() {
+    const audio = open();
+    void audio.resume().then(
+      () => audio.state === "running" && unlisten(),
+      () => {},
+    );
+  }
   deps.events.addEventListener("pointerdown", wake, options);
   deps.events.addEventListener("keydown", wake, options);
 
@@ -62,6 +62,7 @@ export function createWebAudioPlayer(deps: {
       return true;
     },
     dispose() {
+      cancelOpen();
       unlisten();
       void context?.close();
     },

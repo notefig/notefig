@@ -12,6 +12,7 @@
  */
 import { defineModule } from "@notefig/core";
 import { kvModule } from "@/modules/kv";
+import { afterPaint } from "@/utils/after-paint";
 import {
   notificationsModule,
   type NotificationUrgency,
@@ -91,7 +92,7 @@ export const chimesModule = defineModule({
     const player = createWebAudioPlayer({
       events: window,
       createContext: () => new AudioContext(),
-      afterPaint: (run) => requestAnimationFrame(() => setTimeout(run)),
+      afterPaint,
     });
     const chimes = createChimes({
       play: player.play,
