@@ -88,7 +88,11 @@ export const chimesModule = defineModule({
   needs: [notificationsModule, kvModule],
   boot: (_, ctx) => {
     const kv = ctx.use("kv");
-    const player = createWebAudioPlayer({ events: window, createContext: () => new AudioContext() });
+    const player = createWebAudioPlayer({
+      events: window,
+      createContext: () => new AudioContext(),
+      afterPaint: (run) => requestAnimationFrame(() => setTimeout(run)),
+    });
     const chimes = createChimes({
       play: player.play,
       mutedUntil: async () => (await kv.read<ChimesMutedUntil>(SETTINGS, CHIMES_MUTED_KEY)) ?? null,

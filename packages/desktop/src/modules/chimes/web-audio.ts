@@ -5,6 +5,8 @@ export function createWebAudioPlayer(deps: {
   /** Where the user's presses and keys land: the window. */
   events: Pick<EventTarget, "addEventListener" | "removeEventListener">;
   createContext: () => AudioContext;
+  /** Runs `run` once the frame a press paints is out. */
+  afterPaint: (run: () => void) => void;
 }) {
   // The release build's WKWebView holds a context silent ("suspended") until
   // the page has had a press or a key, whatever wry's `autoplay` says: a
@@ -19,13 +21,17 @@ export function createWebAudioPlayer(deps: {
     deps.events.removeEventListener("pointerdown", wake, options);
     deps.events.removeEventListener("keydown", wake, options);
   };
-  function wake() {
-    const audio = open();
-    void audio.resume().then(
-      () => audio.state === "running" && unlisten(),
-      () => {},
-    );
-  }
+  // After the press's frame, not in it: the first context in a process
+  // takes ~100 ms to make (Chromium). A press still counts as a gesture for
+  // a few seconds after it (transient activation).
+  const wake = () =>
+    deps.afterPaint(() => {
+      const audio = open();
+      void audio.resume().then(
+        () => audio.state === "running" && unlisten(),
+        () => {},
+      );
+    });
   deps.events.addEventListener("pointerdown", wake, options);
   deps.events.addEventListener("keydown", wake, options);
 
