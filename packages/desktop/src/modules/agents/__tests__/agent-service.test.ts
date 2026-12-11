@@ -1516,10 +1516,14 @@ describe("Stage 4: auth flows", () => {
     );
   });
 
-  it("logIn() that finishes after the task closed leaves its failed turn alone", async () => {
+  // Known limit, accepted: closing the task doesn't stop the login command.
+  // The shell has no way to cancel it; its timeout (5 minutes) bounds it.
+  it("logIn() isn't stopped by closing the task: the command runs out its timeout, and its failed turn stays", async () => {
     let finish!: () => void;
-    deps.proc.runShellCommand = () =>
-      new Promise((resolve) => (finish = () => resolve({ stdout: "", exitCode: 0 })));
+    const shell = vi.fn(
+      () => new Promise<{ stdout: string; exitCode: number }>((resolve) => (finish = () => resolve({ stdout: "", exitCode: 0 }))),
+    );
+    deps.proc.runShellCommand = shell;
     const { client, seen } = authScriptedPair(1);
     const task = new TaskManager(deps, "/ws").createTask({
       ...harness,
@@ -1530,6 +1534,7 @@ describe("Stage 4: auth flows", () => {
 
     const login = task.logIn();
     await task.dispose();
+    expect(shell).toHaveBeenCalledWith(expect.any(String), { timeoutMs: 5 * 60_000 });
     finish();
 
     expect((await login).ok).toBe(false);

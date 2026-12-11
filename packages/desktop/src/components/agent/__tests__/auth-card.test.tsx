@@ -69,6 +69,10 @@ describe("AuthCard (MET-304)", () => {
     await act(async () => button(host, "Log in to Claude Code")!.click());
     expect(logIn).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Finish signing in in your browser");
+    // Known limit, accepted: no sign-in URL and no cancel while it waits. A
+    // browser that never opens leaves it to the login's timeout.
+    expect([...host.querySelectorAll("button")].every((b) => b.disabled)).toBe(true);
+    expect(host.querySelector("a")).toBeNull();
     expect(button(host, "Log in to Claude Code")!.disabled).toBe(true);
     // The sign-in retries by itself: no second retry races it.
     expect(button(host, "I've signed in, retry")!.disabled).toBe(true);
@@ -77,11 +81,14 @@ describe("AuthCard (MET-304)", () => {
     expect(host.textContent).not.toContain("Finish signing in in your browser");
   });
 
-  it("falls back to the terminal instructions when the login doesn't finish", async () => {
+  // Known limit, accepted: where the login can't run (the web), the chip is
+  // still offered; it fails at once and the instructions take its place.
+  it("falls back to the terminal instructions when the login can't run or doesn't finish", async () => {
     const host = render({ loginCommand: "claude auth login" }, async () => ({
       ok: false,
       error: "Shell commands are not supported on this adapter.",
     }));
+    expect(host.textContent).not.toContain(HINT);
     await act(async () => button(host, "Log in to Claude Code")!.click());
     expect(host.textContent).toContain(HINT);
   });
