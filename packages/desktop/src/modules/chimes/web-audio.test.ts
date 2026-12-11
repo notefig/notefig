@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHIMES } from "./chimes";
-import { webAudioPlayer } from "./web-audio";
+import { createWebAudioPlayer } from "./web-audio";
 
 /** A context as WKWebView makes one: suspended, and a resume() outside a
  *  press or key waits until one wakes it. */
@@ -36,7 +36,7 @@ function fakeWebKit() {
     createGain: node,
   };
   const events = new EventTarget();
-  const player = webAudioPlayer({
+  const player = createWebAudioPlayer({
     events,
     createContext: () => context as unknown as AudioContext,
   });
@@ -52,9 +52,11 @@ function fakeWebKit() {
 describe("web audio chimes", () => {
   it("drops a chime before the first press, rather than playing it on the press", async () => {
     const { player, press, started } = fakeWebKit();
-    expect(() => player.play(CHIMES.ask)).toThrow("suspended");
+    expect(player.play(CHIMES.ask)).toBe(false);
     await press();
     expect(started).toEqual([]);
+    expect(player.play(CHIMES.news)).toBe(true);
+    expect(started).toHaveLength(1);
   });
 
   it("the first press wakes the audio, and later presses are left alone", async () => {
@@ -62,7 +64,7 @@ describe("web audio chimes", () => {
     await press();
     await press();
     expect(context.resumes).toBe(1);
-    player.play(CHIMES.news);
+    expect(player.play(CHIMES.news)).toBe(true);
     expect(started).toHaveLength(1);
   });
 });

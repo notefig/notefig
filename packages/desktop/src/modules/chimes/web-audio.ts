@@ -1,7 +1,7 @@
 /** Chimes played as sine tones through Web Audio: no sound file to ship. */
 import type { Chime } from "./chimes";
 
-export function webAudioPlayer(deps: {
+export function createWebAudioPlayer(deps: {
   /** Where the user's presses and keys land: the window. */
   events: Pick<EventTarget, "addEventListener" | "removeEventListener">;
   createContext: () => AudioContext;
@@ -30,13 +30,13 @@ export function webAudioPlayer(deps: {
   deps.events.addEventListener("keydown", wake, options);
 
   return {
-    play(chime: Chime) {
+    play(chime: Chime): boolean {
       const audio = open();
       // Notes scheduled on a stopped clock, or after a resume() that waits
       // for a press, would sound long after the news: this one is dropped.
       if (audio.state !== "running") {
         void audio.resume().catch(() => {});
-        throw new Error(`audio is ${audio.state}`);
+        return false;
       }
       const start = audio.currentTime + 0.01;
       for (const note of chime.notes) {
@@ -53,6 +53,7 @@ export function webAudioPlayer(deps: {
         oscillator.start(at);
         oscillator.stop(end);
       }
+      return true;
     },
     dispose() {
       unlisten();

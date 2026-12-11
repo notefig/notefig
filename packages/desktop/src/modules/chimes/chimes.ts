@@ -16,7 +16,7 @@ import {
   notificationsModule,
   type NotificationUrgency,
 } from "@/modules/notifications";
-import { webAudioPlayer } from "./web-audio";
+import { createWebAudioPlayer } from "./web-audio";
 
 /** Sine notes, each swelling in over `attack` ms and fading out over
  *  `decay` ms; `at` is when a note starts, in ms. */
@@ -56,7 +56,8 @@ const morePressing = (a: NotificationUrgency | null, b: NotificationUrgency) =>
   a !== null && PRESSING.indexOf(a) > PRESSING.indexOf(b) ? a : b;
 
 export function createChimes(deps: {
-  play: (chime: Chime) => void;
+  /** False when it can't sound now: dropped, and not counted as rung. */
+  play: (chime: Chime) => boolean;
   mutedUntil: () => Promise<ChimesMutedUntil>;
   now?: () => number;
 }) {
@@ -77,8 +78,7 @@ export function createChimes(deps: {
         waiting = null;
       });
       if (isMuted(until, now()) || now() - lastRang < CHIME_QUIET_MS) return;
-      deps.play(CHIMES[chime]);
-      lastRang = now();
+      if (deps.play(CHIMES[chime])) lastRang = now();
     },
   };
 }
@@ -88,7 +88,7 @@ export const chimesModule = defineModule({
   needs: [notificationsModule, kvModule],
   boot: (_, ctx) => {
     const kv = ctx.use("kv");
-    const player = webAudioPlayer({ events: window, createContext: () => new AudioContext() });
+    const player = createWebAudioPlayer({ events: window, createContext: () => new AudioContext() });
     const chimes = createChimes({
       play: player.play,
       mutedUntil: async () => (await kv.read<ChimesMutedUntil>(SETTINGS, CHIMES_MUTED_KEY)) ?? null,
