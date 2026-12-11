@@ -56,7 +56,7 @@ const morePressing = (a: NotificationUrgency | null, b: NotificationUrgency) =>
   a !== null && PRESSING.indexOf(a) > PRESSING.indexOf(b) ? a : b;
 
 export function createChimes(deps: {
-  play: (chime: Chime) => void | Promise<void>;
+  play: (chime: Chime) => void;
   mutedUntil: () => Promise<ChimesMutedUntil>;
   now?: () => number;
 }) {
@@ -77,8 +77,8 @@ export function createChimes(deps: {
         waiting = null;
       });
       if (isMuted(until, now()) || now() - lastRang < CHIME_QUIET_MS) return;
+      deps.play(CHIMES[chime]);
       lastRang = now();
-      await deps.play(CHIMES[chime]);
     },
   };
 }

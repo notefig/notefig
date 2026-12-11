@@ -7,10 +7,11 @@ export function webAudioPlayer(deps: {
   createContext: () => AudioContext;
 }) {
   // The release build's WKWebView holds a context silent ("suspended") until
-  // the page has had a press or a key, whatever wry's `autoplay` says, and a
-  // resume() from a notification (no gesture) is refused. So the context is
-  // made and woken by the first press or key; once woken in a gesture,
-  // WebKit lets it resume without one (`play`, after a system suspend).
+  // the page has had a press or a key, whatever wry's `autoplay` says: a
+  // resume() from a notification (no gesture) waits for one. So the context
+  // is made and woken by the first press or key, and then left running, as
+  // a chime may come at any moment; once woken in a gesture, WebKit lets it
+  // resume without one (`play`, after a system suspend).
   let context: AudioContext | null = null;
   const open = () => (context ??= deps.createContext());
   const options = { capture: true, passive: true } as const;
@@ -29,13 +30,13 @@ export function webAudioPlayer(deps: {
   deps.events.addEventListener("keydown", wake, options);
 
   return {
-    async play(chime: Chime) {
+    play(chime: Chime) {
       const audio = open();
-      if (audio.state !== "running") await audio.resume().catch(() => {});
-      // Notes scheduled on a stopped clock would all sound at once whenever
-      // it next runs, long after the news: no chime is better than a late one.
+      // Notes scheduled on a stopped clock, or after a resume() that waits
+      // for a press, would sound long after the news: this one is dropped.
       if (audio.state !== "running") {
-        throw new Error(`audio is ${audio.state} (no press or key yet)`);
+        void audio.resume().catch(() => {});
+        throw new Error(`audio is ${audio.state}`);
       }
       const start = audio.currentTime + 0.01;
       for (const note of chime.notes) {
