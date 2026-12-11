@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
-import { createMockAgentTransport, mockPrompts } from "../mock-harness";
+import { configureMockAgent, createMockAgentTransport, mockPrompts } from "../mock-harness";
 import type { AgentRuntime } from "../agent-service";
 import { createAgentStore, type AgentStore } from "../agent-collections";
 import { createNodeTestDb } from "@/testing/node-db";
@@ -133,20 +133,41 @@ describe("a retry after signing in outside the session (MET-304)", () => {
     expect(userEntries(taskId).map((entry) => entry.text)).toEqual(["hello", "/auth"]);
   });
 
-  it("starts a new session when the sign-in stopped its first turn: none was saved to load", async () => {
-    const taskId = await startSession();
-    const first = store.tasks.get(taskId)!.sessionId;
-    const since = mockPrompts().length;
-    await runtime.task(taskId)!.prompt("/auth").completed;
+  it("starts a new session, on the chosen model, when the harness never saved this one", async () => {
+    configureMockAgent({
+      scenario: "echo",
+      session: {
+        configOptions: [{
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: "sonnet",
+          options: [{ value: "sonnet", name: "Sonnet" }, { value: "opus", name: "Opus" }],
+        }],
+      },
+    });
+    try {
+      const taskId = await startSession();
+      const first = store.tasks.get(taskId)!.sessionId;
+      expect(await runtime.setConfigOption(taskId, "model", "opus")).toEqual({ ok: true });
+      // Claude Code saves a session with its first answer: this one has none.
+      await runtime.task(taskId)!.prompt("/evict").completed;
+      const since = mockPrompts().length;
+      const { turnId, completed } = runtime.task(taskId)!.prompt("/auth");
+      await completed;
 
-    runtime.retryAfterSignIn(taskId);
-    await expect.poll(() => sentSince(since).length).toBe(2);
+      runtime.retryAfterSignIn(taskId);
+      await settled(turnId, ["completed"]);
 
-    const [, retried] = sentSince(since);
-    expect(retried.text).toBe("/auth");
-    expect(retried.sessionId).not.toBe(first);
-    expect(store.tasks.get(taskId)?.sessionId).toBe(retried.sessionId);
-    expect(spawns).toBe(2);
+      const [, retried] = sentSince(since);
+      expect(retried.text).toBe("/auth");
+      expect(retried.sessionId).not.toBe(first);
+      expect(store.tasks.get(taskId)?.sessionId).toBe(retried.sessionId);
+      expect(store.tasks.get(taskId)?.configOptions?.[0].currentValue).toBe("opus");
+    } finally {
+      configureMockAgent({ scenario: "echo" });
+    }
   });
 
   it("the login button signs in, then restarts and retries the same way", async () => {
@@ -260,6 +281,30 @@ describe("a restart while the harness rows still load", () => {
     expect(await behind.completed).toMatchObject({ status: "completed" });
     expect(store.turns.get(crashed.turnId)?.status).toBe("completed");
     expect(mockPrompts().slice(-2).map((p) => p.text)).toEqual(["/crash", "after the crash"]);
+  });
+
+  it("keeps the turn a sign-in interrupted, ahead of the prompts behind it", async () => {
+    store = createAgentStore(createNodeTestDb().get());
+    ({ runtime } = testAgents({
+      store,
+      proc: {
+        runShellCommand: noShell,
+        createMcpEndpoint: () => fakeMcpEndpoint(),
+        createAgentTransport: ({ taskId }) => createMockAgentTransport({ taskId }),
+      },
+    }));
+    await store.tasks.preload();
+    const { taskId, started } = runtime.start("/ws", BUILT_IN_HARNESSES[0]);
+    await started;
+    const task = runtime.task(taskId)!;
+    const blocked = task.prompt("/auth");
+    const behind = task.prompt("after the sign-in");
+    await blocked.completed;
+
+    runtime.retryAfterSignIn(taskId);
+    expect(await behind.completed).toMatchObject({ status: "completed" });
+    expect(store.turns.get(blocked.turnId)?.status).toBe("completed");
+    expect(mockPrompts().slice(-2).map((p) => p.text)).toEqual(["/auth", "after the sign-in"]);
   });
 });
 
