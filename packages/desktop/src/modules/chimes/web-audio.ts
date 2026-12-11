@@ -14,9 +14,11 @@ export function createWebAudioPlayer(deps: {
   // resume() from a notification (no gesture) waits for one. So the first
   // press or key resumes it, and then it is left running, as a chime may come
   // at any moment; once woken in a gesture, WebKit lets it resume without one
-  // (`play`, after a system suspend). It is made after boot's first frame,
-  // not in that press: the first context in a process takes ~100 ms to make
-  // (measured in Chromium), and made outside a gesture it starts suspended.
+  // (`play`, after a system suspend). It is made after boot's first frame
+  // (a press before that makes it), not in the press: the first context in a
+  // process takes ~100 ms to make in Chromium (WebView2, the perf SLOs), 1 ms
+  // in WebKit, whose first resume() takes 14 ms instead. Made outside a
+  // gesture, it starts suspended.
   let context: AudioContext | null = null;
   const open = () => (context ??= deps.createContext());
   const cancelOpen = deps.afterPaint(open);
@@ -37,11 +39,11 @@ export function createWebAudioPlayer(deps: {
 
   return {
     play(chime: Chime): boolean {
-      const audio = open();
+      const audio = context;
       // Notes scheduled on a stopped clock, or after a resume() that waits
       // for a press, would sound long after the news: this one is dropped.
-      if (audio.state !== "running") {
-        void audio.resume().catch(() => {});
+      if (audio?.state !== "running") {
+        void audio?.resume().catch(() => {});
         return false;
       }
       const start = audio.currentTime + 0.01;

@@ -79,6 +79,14 @@ describe("web audio chimes", () => {
     expect(context.resumes).toBe(1);
   });
 
+  it("disposed, it makes nothing and stops listening", async () => {
+    const { player, context, press, made } = fakeWebKit();
+    player.dispose();
+    await press();
+    expect(made()).toBe(0);
+    expect(context.resumes).toBe(0);
+  });
+
   it("a key that isn't a gesture leaves it listening for one that is", async () => {
     const { player, press } = fakeWebKit();
     await press("Escape");
