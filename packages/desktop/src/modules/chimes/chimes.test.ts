@@ -8,7 +8,7 @@ import {
 
 function setup(muted: ChimesMutedUntil = null) {
   let now = 1_000_000;
-  const play = vi.fn();
+  const play = vi.fn(() => true);
   const chimes = createChimes({ play, mutedUntil: async () => muted, now: () => now });
   return { chimes, play, wait: (ms: number) => (now += ms) };
 }
@@ -33,8 +33,16 @@ describe("chimes", () => {
     expect(await rang(setup(1_000_000 - 1))).toBe(true);
   });
 
+  it("a chime that couldn't sound doesn't hold back the next", async () => {
+    const { chimes, play } = setup();
+    play.mockReturnValueOnce(false);
+    await chimes.ring("news");
+    await chimes.ring("ask");
+    expect(play.mock.calls).toEqual([[CHIMES.news], [CHIMES.ask]]);
+  });
+
   it("a failed mute read misses that chime only", async () => {
-    const play = vi.fn();
+    const play = vi.fn(() => true);
     const reads = [Promise.reject(new Error("db")), Promise.resolve(null)];
     const chimes = createChimes({ play, mutedUntil: () => reads.shift()! });
     await expect(chimes.ring("ask")).rejects.toThrow("db");
