@@ -50,7 +50,7 @@ function renderOn(
   (window as unknown as Record<string, unknown>).__NOTEFIG_DESKTOP_OS__ = os;
   const core = createTestCore({ platform: { ui: ui as PlatformUiSurface } });
   act(() => {
-    root.render(createElement(CoreProvider, { core }, createElement(Titlebar)));
+    root.render(createElement(CoreProvider, { core, children: createElement(Titlebar) }));
   });
 }
 
