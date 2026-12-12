@@ -93,6 +93,83 @@ describe("NotefigAcpClient", () => {
     expect(onUnsupportedProtocolVersion).toHaveBeenCalledWith(99);
   });
 
+  describe("steering", () => {
+    function steeringClient() {
+      const made = makeClient();
+      made.agent.steering = true;
+      return made;
+    }
+
+    it("reads the capability from initialize, off by default", async () => {
+      const plain = makeClient();
+      await plain.client.connect();
+      expect(plain.client.steeringCapability).toBe(false);
+
+      const steering = steeringClient();
+      await steering.client.connect();
+      expect(steering.client.steeringCapability).toBe(true);
+    });
+
+    it("sends _session/steering asking for promptRequired when idle", async () => {
+      const { client, agent } = steeringClient();
+      await client.connect();
+      let sent: Json | null = null;
+      agent.onSteer = async (params) => {
+        sent = params;
+        return { outcome: "injected" };
+      };
+      const blocks = [{ type: "text" as const, text: "also run the tests" }];
+      await expect(client.steer("sess_1", blocks)).resolves.toBe("injected");
+      expect(sent).toEqual({
+        sessionId: "sess_1",
+        prompt: blocks,
+        _meta: { steering: { idleBehavior: "promptRequired" } },
+      });
+    });
+
+    it("leaves the message to the caller unless it was injected", async () => {
+      const { client, agent } = steeringClient();
+      await client.connect();
+      for (const reply of [
+        { outcome: "promptRequired", reason: "noRunningTurn" },
+        { outcome: "startedNewTurn" },
+        {},
+      ]) {
+        agent.onSteer = async () => reply;
+        await expect(client.steer("sess_1", [])).resolves.toBe("promptRequired");
+      }
+    });
+
+    it("rejects when the harness answers with an error", async () => {
+      const { client, agent } = steeringClient();
+      await client.connect();
+      agent.onSteer = async () => {
+        throw new Error("session ended");
+      };
+      await expect(client.steer("sess_1", [])).rejects.toThrow("session ended");
+    });
+
+    it("the default fake injects only while a prompt runs", async () => {
+      const { client, agent } = steeringClient();
+      await client.connect();
+      await expect(
+        client.steer("sess_1", [{ type: "text", text: "idle" }]),
+      ).resolves.toBe("promptRequired");
+
+      agent.onPrompt = async (_params, a) => {
+        await a.nextSteer();
+        return { stopReason: "end_turn" };
+      };
+      const turn = client.prompt("sess_1", [{ type: "text", text: "go" }]);
+      await vi.waitFor(async () =>
+        expect(
+          await client.steer("sess_1", [{ type: "text", text: "steer" }]),
+        ).toBe("injected"),
+      );
+      await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    });
+  });
+
   describe("closeSession", () => {
     it("sends session/close through the library and carries the sessionId", async () => {
       const { client, agent, agentSide } = makeClient();
