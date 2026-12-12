@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
+import { CoreProvider } from "@notefig/core/react";
+import { createTestCore } from "@/testing/test-core";
+import type { PlatformUiSurface } from "@/adapters/platform-adapter.interface";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import {
@@ -40,10 +43,14 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__NOTEFIG_DESKTOP_OS__;
 });
 
-function renderOn(os: "macos" | "windows" | "linux") {
+function renderOn(
+  os: "macos" | "windows" | "linux",
+  ui: Partial<PlatformUiSurface> = {},
+) {
   (window as unknown as Record<string, unknown>).__NOTEFIG_DESKTOP_OS__ = os;
+  const core = createTestCore({ platform: { ui: ui as PlatformUiSurface } });
   act(() => {
-    root.render(createElement(Titlebar));
+    root.render(createElement(CoreProvider, { core }, createElement(Titlebar)));
   });
 }
 
@@ -59,6 +66,23 @@ describe("Titlebar", () => {
     renderOn("macos");
     expect(container.querySelector("[data-tauri-drag-region]")).not.toBeNull();
     expect(container.querySelector('[aria-label="Close"]')).toBeNull();
+  });
+
+  it("drags the window from the macos spacer through the platform", () => {
+    const windowFrame = {
+      startDragging: vi.fn(async () => {}),
+      titleBarDoubleClick: vi.fn(async () => {}),
+    };
+    renderOn("macos", { windowFrame });
+    const spacer = container.firstElementChild!;
+    // The page handles the press, not Tauri's drag script.
+    expect(spacer.hasAttribute("data-tauri-drag-region")).toBe(false);
+    act(() => {
+      spacer.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, detail: 1 }),
+      );
+    });
+    expect(windowFrame.startDragging).toHaveBeenCalledTimes(1);
   });
 
   it("renders nothing on linux", () => {

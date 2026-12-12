@@ -40,6 +40,8 @@ type TabViewProps = {
   orientation: "row" | "column";
   address: number[];
   atEnd?: boolean;
+  /** On the window's top row: the bar is part of its title bar. */
+  atTop?: boolean;
 };
 
 /** Either end of a drag (`active` or `over`) — only the shared shape. */
@@ -181,12 +183,18 @@ function TabView({
   orientation,
   address,
   atEnd = false,
+  atTop = false,
 }: TabViewProps) {
   const { active, over } = useDndContext();
   const { dispatch } = useDockable();
   const core = useCore();
-  const { tabBarLeading, tabBarTrailing, tabBarLeadingActive, endInset } =
-    useDockChrome();
+  const {
+    tabBarLeading,
+    tabBarTrailing,
+    tabBarLeadingActive,
+    endInset,
+    titleBar,
+  } = useDockChrome();
   const { isSameWindow, currentEdgeZoneSide, isOverAny } = deriveDragState(
     active,
     over,
@@ -217,6 +225,8 @@ function TabView({
             address,
           }}
           data-testid="tab-bar"
+          // A top-row bar is the window's title bar wherever it isn't a tab.
+          {...(atTop ? titleBar : null)}
           {...dropZoneProps({
             accepts: ["file"],
             onDrop: (payload) => openDroppedFile(core.tabs, payload, id),
@@ -269,7 +279,7 @@ function TabView({
           </ScrollArea>
           {endSpacer !== null && (
             <div
-              data-tauri-drag-region
+              {...titleBar}
               className="shrink-0"
               style={{ WebkitAppRegion: "drag", width: endSpacer } as React.CSSProperties}
             />

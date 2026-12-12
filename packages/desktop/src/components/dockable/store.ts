@@ -1,5 +1,6 @@
 import React, { createContext, useContext } from "react";
 import type { LayoutNode } from "./utils/serializeLayout";
+import type { TitleBarSurfaceProps } from "@/components/titlebar";
 
 type DockableState = {
   children: LayoutNode[];
@@ -40,6 +41,9 @@ export type DockChrome = {
    *  for the macOS lights when the layout is RTL — the sidebar sits on
    *  the right then, so the dock is what the lights overlap. */
   endInset: number | null;
+  /** Props that make the top row's bars part of the window's title bar,
+   *  wherever they aren't a tab (MET-305). */
+  titleBar: TitleBarSurfaceProps | null;
 };
 
 export const DEFAULT_DOCK_CHROME: DockChrome = {
@@ -47,6 +51,7 @@ export const DEFAULT_DOCK_CHROME: DockChrome = {
   tabBarTrailing: null,
   tabBarLeadingActive: false,
   endInset: null,
+  titleBar: null,
 };
 
 export const DockChromeContext = createContext<DockChrome>(DEFAULT_DOCK_CHROME);

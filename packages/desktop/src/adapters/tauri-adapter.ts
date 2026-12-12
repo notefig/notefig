@@ -181,6 +181,10 @@ export class TauriPlatformAdapter implements IPlatformAdapter {
     revealInFolder: (path) => revealItemInDir(path),
     toggleFullscreen: this.toggleFullscreen.bind(this),
     stepZoom: (direction) => invoke("step_zoom", { direction }),
+    windowFrame: {
+      startDragging: () => getCurrentWindow().startDragging(),
+      titleBarDoubleClick: () => invoke("title_bar_double_click"),
+    },
     publishAppStatus: this.publishAppStatus.bind(this),
     onQuit: this.onQuit.bind(this),
     addEventListener: this.addEventListener.bind(this),
