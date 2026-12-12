@@ -806,6 +806,87 @@ describe("AgentTask vertical slice", () => {
     expect(store.turns.get(q2.turnId)?.status).toBe("cancelled");
   });
 
+  describe("a prompt sent after a cancel (MET-319)", () => {
+    const CANCEL_GRACE_MS = 3_000; // mirrors the module-private constant
+    const chunk = (text: string) => ({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text },
+    });
+
+    /** A task whose first prompt runs `first`; every later one answers. */
+    async function startTask(
+      first: (sessionId: string, agent: FakeAgent) => Promise<{ stopReason: string }>,
+    ) {
+      const [client, agentSide] = createLoopbackPair();
+      const agent = new FakeAgent(agentSide);
+      const sent: string[] = [];
+      agent.onPrompt = (params, a) => {
+        sent.push(lastPromptText(params));
+        return sent.length === 1
+          ? first(params.sessionId, a)
+          : Promise.resolve({ stopReason: "end_turn" });
+      };
+      const task = new TaskManager(deps, "/ws").createTask(harness);
+      await task.start(() => client);
+      task.prompt("first");
+      await vi.waitFor(() => expect(turnFor(task.taskId)[0]?.status).toBe("running"));
+      return { task, sent };
+    }
+
+    it("waits for the cancelled turn's answer, so its last updates stay out of the next turn", async () => {
+      let answer!: () => void;
+      const { task, sent } = await startTask(
+        (sessionId, a) =>
+          new Promise((resolve) => {
+            answer = () => {
+              a.update(sessionId, chunk("tail of the first"));
+              resolve({ stopReason: "cancelled" });
+            };
+          }),
+      );
+      await task.cancel();
+      const next = task.prompt("second");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sent).toEqual(["first"]);
+
+      answer();
+
+      expect(await next.completed).toMatchObject({ status: "completed" });
+      expect(sent).toEqual(["first", "second"]);
+      const tail = entriesFor(task.taskId).filter((e) => e.text?.includes("tail of the first"));
+      expect(tail.every((e) => e.turnId !== next.turnId)).toBe(true);
+    });
+
+    it("runs once the grace is up when the harness never answers the cancelled turn", async () => {
+      const { task, sent } = await startTask(() => new Promise(() => {}));
+      vi.useFakeTimers();
+      await task.cancel();
+      expect(turnFor(task.taskId)[0].status).toBe("cancelled");
+      const next = task.prompt("second");
+
+      await vi.advanceTimersByTimeAsync(CANCEL_GRACE_MS - 10);
+      expect(sent).toEqual(["first"]);
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(await next.completed).toMatchObject({ status: "completed" });
+      expect(sent).toEqual(["first", "second"]);
+    });
+
+    it("runs when the harness answers the cancel with an error", async () => {
+      let fail!: () => void;
+      const { task, sent } = await startTask(
+        () => new Promise((_, reject) => (fail = () => reject(new Error("aborted")))),
+      );
+      await task.cancel();
+      const next = task.prompt("second");
+      fail();
+
+      expect(await next.completed).toMatchObject({ status: "completed" });
+      expect(sent).toEqual(["first", "second"]);
+      expect(turnFor(task.taskId)[0].status).toBe("cancelled");
+    });
+  });
+
   it("removeQueuedPrompt removes exactly one queued prompt, its rows, and announces the settle", async () => {
     const [client, agentSide] = createLoopbackPair();
     const agent = new FakeAgent(agentSide);
@@ -2784,6 +2865,27 @@ describe("usage (token & cost)", () => {
     expect(turnFor(task.taskId)[0].usage).toBeNull();
     expect(store.tasks.get(task.taskId)?.usage).toBeUndefined();
     expect(emitted).toHaveLength(0);
+  });
+
+  it("a turn cut off by its process exiting still counts what it spent", async () => {
+    const [client, agentSide] = createLoopbackPair();
+    const agent = new FakeAgent(agentSide);
+    agent.onPrompt = (params, a) => {
+      a.update(params.sessionId, usageUpdate(1000, 0.4));
+      return new Promise(() => {}); // the process dies before it answers
+    };
+    const emitted = captureUsage();
+
+    const task = new TaskManager(deps, "/ws").createTask(harness);
+    await task.start(() => client);
+    task.prompt("hang");
+    await vi.waitFor(() => expect(store.tasks.get(task.taskId)?.usage?.context?.used).toBe(1000));
+    await client.close();
+
+    await vi.waitFor(() => expect(emitted).toHaveLength(1));
+    const [turn] = turnFor(task.taskId);
+    expect(turn.status).toBe("error");
+    expect(turn.usage?.total.cost?.amount).toBe(0.4);
   });
 
   it("a cancelled turn still counts what its late response reports", async () => {

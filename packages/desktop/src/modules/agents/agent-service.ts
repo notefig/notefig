@@ -128,6 +128,18 @@ export interface AgentRuntimeDeps {
  */
 const STARTUP_STEP_TIMEOUT_MS = 60_000;
 
+/**
+ * After a stop, how long the next queued prompt waits for the harness to
+ * answer the stopped one (MET-319). A harness answers a cancel once the
+ * stopped turn's last updates are out:
+ * - it answers within this: the next prompt goes the moment it does, and
+ *   none of the stopped turn's output lands in the next turn;
+ * - it never answers (it hung on the turn): the next prompt goes once this
+ *   is up, and anything the stopped turn sends after that lands in the
+ *   turn then running.
+ */
+const CANCEL_GRACE_MS = 3_000;
+
 /** How long a sign-in may wait on the browser before it is given up. */
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 
@@ -207,9 +219,37 @@ type TurnState = {
    * rides the turn so the streaming pipeline never branches on task mode.
    */
   entries: AgentEntryWriter;
+  /** Fired by `finishTurn`: the turn is settled, whether or not the harness
+   *  has answered its prompt. Absent on a replay, which sends none. */
+  settled?: ReleaseSignal;
 };
 
 type SessionUpdate = SessionNotification["update"];
+
+/** A promise that resolves null when `release` is called. */
+type ReleaseSignal = { release: () => void; released: Promise<null> };
+
+function releaseSignal(): ReleaseSignal {
+  let release!: () => void;
+  const released = new Promise<null>((resolve) => {
+    release = () => resolve(null);
+  });
+  return { release, released };
+}
+
+/** Wait for `promise` to settle, either way, but no longer than `ms`. */
+function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.then(
+      () => {},
+      () => {},
+    ),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 function isToolCallUpdate(
   update: SessionUpdate,
@@ -443,7 +483,8 @@ export class AgentTask {
   private readonly compactionEventIds = new Map<string, string>();
   /**
    * FIFO prompt queue. Prompts arriving while a turn runs stack in send
-   * order and run one per turn — nothing is displaced or dropped. Queued
+   * order and run one per turn — nothing is displaced or dropped. Behind a
+   * stopped turn they wait for its answer, `CANCEL_GRACE_MS` at most. Queued
    * prompts are transcript state, not private task state: `prompt()` inserts
    * their user entry + a `"queued"` turn row immediately, and `runTurn`
    * promotes those rows to `"running"` when the queue reaches them.
@@ -1141,6 +1182,7 @@ export class AgentTask {
       draft.sessionId = sessionId;
     });
 
+    const settled = releaseSignal();
     this.currentTurn = {
       turnId,
       joiner: new MarkdownJoiner(),
@@ -1149,6 +1191,7 @@ export class AgentTask {
       userText: text,
       prompt: queued,
       entries: this.store.liveEntryWriter,
+      settled,
     };
     this.turnUsageUpdates = [];
     this.setStatus("running");
@@ -1164,45 +1207,53 @@ export class AgentTask {
       // Its own status stands — an error stops the drain, so the prompts
       // behind it stay queued instead of failing on a closed connection.
       if (!blocks) return this.settledStatus(turnId);
-      const response = await this.client.prompt(sessionId, blocks);
+      const response = await this.answerUnlessSettled(
+        turnId,
+        this.client.prompt(sessionId, blocks),
+        settled.released,
+      );
+      if (!response) return this.settledStatus(turnId);
       // A turn that reached the model clears any auth block and marks this
       // harness signed in on this machine (the only reliable signal — there
       // is no ahead-of-time probe, per the auth spike). Written through the
       // KV collection so the harness
       // picker's indicator updates live.
       this.clearAuthBlock();
-      if (!this.signedInMarked) {
-        this.signedInMarked = true;
-        const kv = this.deps.kv.collection(AGENT_KV_NAMESPACE);
-        const key = `auth:${this.harness.id}`;
-        if (kv.get(key)) {
-          kv.update(key, (draft) => {
-            draft.value = true;
-          });
-        } else {
-          kv.insert({ key, value: true });
-        }
-      }
-      // A cancel settles the turn before its response lands; what the
-      // response says the turn spent still counts.
+      this.markSignedIn();
+      // Settled while the answer was landing (the same tick): its status
+      // stands, and what the answer says the turn spent still counts.
       const status =
         this.currentTurn?.turnId !== turnId
-          ? "cancelled"
+          ? this.settledStatus(turnId)
           : this.finishTurn(response.stopReason, "completed");
-      this.recordTurnUsage(turnId, response);
+      this.recordTurnUsage(turnId, response, this.takeTurnUsageUpdates());
       return status;
     } catch (error) {
-      const message = errorMessage(error);
-      // Auth-blocked state is task-row state: methods + hint land on the
-      // row, the failed prompt's text is held for a retry after sign-in.
-      if (needsSignIn(this.adapter, message)) {
-        this.enterAuthBlock(queued);
-      }
-      this.warn("turn error", message);
-      const status = this.finishTurn(undefined, "error", message);
-      this.recordTurnUsage(turnId, null);
-      return status;
+      return this.failTurn(queued, error);
     }
+  }
+
+  /**
+   * A turn whose prompt failed. One settled already (a cancel the harness
+   * answered with an error, the process exiting) keeps its status: the
+   * failure is only the harness's answer to that.
+   */
+  private failTurn(queued: QueuedPrompt, error: unknown): AgentTurnStatus {
+    const { turnId } = queued;
+    if (this.currentTurn?.turnId !== turnId) {
+      this.recordTurnUsage(turnId, null, this.takeTurnUsageUpdates());
+      return this.settledStatus(turnId);
+    }
+    const message = errorMessage(error);
+    // Auth-blocked state is task-row state: methods + hint land on the
+    // row, the failed prompt's text is held for a retry after sign-in.
+    if (needsSignIn(this.adapter, message)) {
+      this.enterAuthBlock(queued);
+    }
+    this.warn("turn error", message);
+    const status = this.finishTurn(undefined, "error", message);
+    this.recordTurnUsage(turnId, null, this.takeTurnUsageUpdates());
+    return status;
   }
 
   /**
@@ -1350,6 +1401,46 @@ export class AgentTask {
       draft.updatedAt = Date.now();
     });
     return { ok: true };
+  }
+
+  /** Mark this harness signed in on this machine, once per task. */
+  private markSignedIn(): void {
+    if (this.signedInMarked) return;
+    this.signedInMarked = true;
+    const kv = this.deps.kv.collection(AGENT_KV_NAMESPACE);
+    const key = `auth:${this.harness.id}`;
+    if (kv.get(key)) {
+      kv.update(key, (draft) => {
+        draft.value = true;
+      });
+    } else {
+      kv.insert({ key, value: true });
+    }
+  }
+
+  /**
+   * The harness's answer to a turn's prompt, or null once the turn is
+   * settled without it (a cancel). The prompts behind a cancelled turn wait
+   * for its answer, which comes after the turn's last updates, so those
+   * don't land in the next turn; but no longer than `CANCEL_GRACE_MS`, for
+   * a harness that hung on the turn never answers (MET-319). Whenever the
+   * answer lands, or fails, it counts what the turn spent, with the usage
+   * updates the turn streamed.
+   */
+  private async answerUnlessSettled(
+    turnId: string,
+    answer: Promise<PromptResponse>,
+    released: Promise<null>,
+  ): Promise<PromptResponse | null> {
+    const response = await Promise.race([answer, released]);
+    if (response) return response;
+    const updates = this.takeTurnUsageUpdates();
+    const counted = answer.then(
+      (late) => this.recordTurnUsage(turnId, late, updates),
+      () => this.recordTurnUsage(turnId, null, updates),
+    );
+    await settleWithin(counted, CANCEL_GRACE_MS);
+    return null;
   }
 
   /** How a turn was settled — by a cancel, or by the harness exiting. */
@@ -1713,6 +1804,7 @@ export class AgentTask {
     );
 
     this.currentTurn = null;
+    turn.settled?.release();
     this.setStatus(this.settleTurnCompaction(turnStatus));
     if (turnStatus === "completed") {
       this.deps.hooks.emit("agent:turn-completed", {
@@ -1733,10 +1825,12 @@ export class AgentTask {
    * difference is resolved in `normalizeTurnUsage`; nothing past this point
    * knows which harness reported it.
    */
-  private recordTurnUsage(turnId: string, response: PromptResponse | null): void {
+  private recordTurnUsage(
+    turnId: string,
+    response: PromptResponse | null,
+    turnUpdates: UsageUpdate[],
+  ): void {
     const row = this.store.tasks.get(this.taskId);
-    const turnUpdates = this.turnUsageUpdates;
-    this.turnUsageUpdates = [];
     const { usage, costTotal } = normalizeTurnUsage({
       usage: this.adapter.usage,
       response,
@@ -1774,6 +1868,13 @@ export class AgentTask {
       at: Date.now(),
       usage,
     });
+  }
+
+  /** The usage updates the running turn has streamed, handed over once. */
+  private takeTurnUsageUpdates(): UsageUpdate[] {
+    const updates = this.turnUsageUpdates;
+    this.turnUsageUpdates = [];
+    return updates;
   }
 
   /** A `usage_update`: the live context fill, and the running cost the next
