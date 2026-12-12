@@ -81,8 +81,8 @@ export async function sendAndSettle(page: Page, text: string): Promise<void> {
 }
 
 /** The composer's morphing action button, by its current mode. */
-export function composerButton(page: Page, mode: "send" | "queue" | "stop") {
-  const name = { send: "Send (⏎)", queue: "Queue (⏎)", stop: "Stop" }[mode];
+export function composerButton(page: Page, mode: "send" | "stop") {
+  const name = { send: "Send (⏎)", stop: "Stop" }[mode];
   return page.getByRole("button", { name, exact: true });
 }
 
