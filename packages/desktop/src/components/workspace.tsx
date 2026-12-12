@@ -9,7 +9,9 @@ import {
   SHELL_CARD_CLASS,
   Titlebar,
   WindowsControlsInline,
+  ShellTitleBarBand,
   useShellChromeMetrics,
+  useTitleBarSurface,
 } from "@/components/titlebar";
 import { cn } from "@notefig/ui/utils";
 import { SettingsModal } from "@/components/editor/settings-modal";
@@ -199,6 +201,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
   const lightsInset = direction === "rtl" ? undefined : chrome.insetStart;
   const sidebarWidth = sidebarResize.sidebarWidth;
   const endInset = direction === "rtl" ? (chrome.insetStart ?? null) : null;
+  const titleBar = useTitleBarSurface();
   // One object per change of what it shows: every dock window reads it
   // through context, and a fresh one each render re-rendered them all.
   const dockChrome = useMemo<Partial<DockChrome>>(
@@ -215,6 +218,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
       tabBarTrailing: <WindowsControlsInline />,
       tabBarLeadingActive: isSidebarCollapsed,
       endInset,
+      titleBar,
     }),
     [
       workspacePath,
@@ -223,6 +227,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
       lightsInset,
       toggleSidebarCollapsed,
       endInset,
+      titleBar,
     ],
   );
 
@@ -239,6 +244,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
         )}
         style={chrome.rootStyle}
       >
+        <ShellTitleBarBand />
         <Sidebar
           workspacePath={workspacePath}
           searchWorkspacePath={searchWorkspacePath}

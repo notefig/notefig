@@ -20,6 +20,7 @@ pub mod mcp_bridge;
 pub mod quit;
 pub mod search;
 pub mod traffic_lights;
+pub mod title_bar;
 pub mod walkdir_utils;
 pub mod zoom;
 
@@ -79,6 +80,8 @@ pub fn register_handlers<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         credentials::credentials_delete,
         // macOS traffic-light pinning (errors-as-values pattern)
         traffic_lights::place_traffic_lights,
+        // A double click on the page's title bar, as the user set it
+        title_bar::title_bar_double_click,
         // The menu-bar item, drawn from the frontend's status
         app_status::publish_app_status,
         // A quit that waits for sync's goodbye

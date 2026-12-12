@@ -557,6 +557,15 @@ export interface AppStatus {
   actions: AppStatusAction[];
 }
 
+/** The window's own moves, for a title bar the page draws. */
+export interface PlatformWindowFrame {
+  /** Drag the window with the press in progress. */
+  startDragging(): Promise<void>;
+  /** A double click on the title bar: zoom, minimize or nothing, as the
+   *  user's macOS setting says. */
+  titleBarDoubleClick(): Promise<void>;
+}
+
 /** Window/OS-level shell: dialogs, external links, chrome, platform events. */
 export interface PlatformUiSurface {
   /**
@@ -595,6 +604,13 @@ export interface PlatformUiSurface {
    * the platform doesn't own the zoom (the web: the browser does).
    */
   stepZoom?(direction: 1 | -1): Promise<void>;
+
+  /**
+   * Move the window, and answer a double click, from a press the page
+   * decides is on its title bar (`useTitleBarSurface`). Absent where the
+   * page has no window to move (the web).
+   */
+  windowFrame?: PlatformWindowFrame;
 
   /**
    * Show `status` outside the window (see `AppStatus`). Fire-and-forget: a

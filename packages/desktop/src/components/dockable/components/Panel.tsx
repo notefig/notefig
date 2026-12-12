@@ -21,6 +21,9 @@ type PanelProps = {
    *  (top-right in LTR, top-left in RTL): last child of every row, first
    *  child of every column. Root defaults to true. */
   atEnd?: boolean;
+  /** On the window's top row, where the tab bars are its title bar: first
+   *  child of every column. Root defaults to true. */
+  atTop?: boolean;
   gap?: number;
   panels: LayoutNode[];
   rootPanels?: LayoutNode[];
@@ -50,6 +53,7 @@ function PanelView({
   panels,
   rootPanels,
   atEnd = true,
+  atTop = true,
 }: PanelProps) {
   const { dispatch } = useDockable();
   const layoutRoot = rootPanels ?? panels;
@@ -65,6 +69,8 @@ function PanelView({
   const childAtEnd = (index: number) =>
     atEnd &&
     (orientation === "row" ? index === panels.length - 1 : index === 0);
+  const childAtTop = (index: number) =>
+    atTop && (orientation === "row" || index === 0);
 
   function handleResizeEnd(sizes: number[]) {
     dispatch({ type: "resize", sizes, address });
@@ -112,6 +118,7 @@ function PanelView({
                 orientation={orientation}
                 address={address.concat(index)}
                 atEnd={childAtEnd(index)}
+                atTop={childAtTop(index)}
               />
             );
           } else {
@@ -132,6 +139,7 @@ function PanelView({
                 gap={gap}
                 rootPanels={layoutRoot}
                 atEnd={childAtEnd(index)}
+                atTop={childAtTop(index)}
               />
             );
           }

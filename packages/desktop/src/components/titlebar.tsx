@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
   type CSSProperties,
@@ -12,6 +13,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, X } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
+import { useCore } from "@notefig/core/react";
+import { createTitleBarPress, type TitleBarPressHandlers } from "@/utils/title-bar-press";
 import { getDesktopOs, isTauri } from "@/utils/platform";
 import { useAppSettings } from "@/hooks/use-app-settings";
 
@@ -233,6 +236,48 @@ export function useShellChromeMetrics(): ShellChromeMetrics {
   };
 }
 
+/** What makes an element a stretch of the window's title bar. */
+export type TitleBarSurfaceProps = TitleBarPressHandlers | { "data-tauri-drag-region": true };
+
+const TAURI_DRAG_REGION = { "data-tauri-drag-region": true } as const;
+
+/**
+ * Props that make an element part of the window's title bar. On macOS the
+ * whole element is (MET-305): a press anywhere on it that isn't on a
+ * control drags the window, and a double click does what the user's
+ * setting says (utils/title-bar-press.ts). Elsewhere it is Tauri's drag
+ * region, which takes only presses on the element itself.
+ */
+export function useTitleBarSurface(): TitleBarSurfaceProps {
+  const { windowFrame } = useCore().platform.ui;
+  const macos = getDesktopOs() === "macos";
+  return useMemo(
+    () => (macos && windowFrame ? createTitleBarPress(windowFrame) : TAURI_DRAG_REGION),
+    [macos, windowFrame],
+  );
+}
+
+/**
+ * The shell's top padding and the gaps between its top row's cards: the
+ * title bar too (macOS). An empty band behind the cards — they are
+ * positioned and come after it, so they paint over it — reached only by a
+ * press that lands on none of them. Laid first in the shell's root.
+ */
+export function ShellTitleBarBand() {
+  const titleBar = useTitleBarSurface();
+  if (getDesktopOs() !== "macos") return null;
+  return (
+    <div
+      aria-hidden="true"
+      {...titleBar}
+      className="absolute inset-x-0 top-0"
+      style={{
+        height: `calc(var(${GAP_VAR}) + var(${HEADER_HEIGHT_VAR}) + 2px)`,
+      }}
+    />
+  );
+}
+
 /** The floating-card surface every piece of shell chrome shares. */
 export const SHELL_CARD_CLASS =
   "rounded-lg border border-border bg-card shadow-sm";
@@ -248,9 +293,10 @@ export function ShellHeaderCard({
   children,
   ...rest
 }: HTMLAttributes<HTMLDivElement>) {
+  const titleBar = useTitleBarSurface();
   return (
     <div
-      data-tauri-drag-region
+      {...titleBar}
       {...rest}
       className={cn(
         SHELL_CARD_CLASS,
@@ -341,6 +387,7 @@ function MacTitlebarSpacer() {
   const { settings } = useAppSettings();
   const ref = useTitlebarHeightVar<HTMLDivElement>();
   const lights = useTrafficLights();
+  const titleBar = useTitleBarSurface();
 
   // Native webview zoom scales CSS pixels but not the traffic lights, so
   // the clearance floor must be divided by the zoom factor.
@@ -349,7 +396,7 @@ function MacTitlebarSpacer() {
   return (
     <div
       ref={ref}
-      data-tauri-drag-region
+      {...titleBar}
       // -m-1/w-[calc(100%+1rem)] used to do this bleed, but both are
       // rem-based and silently grew (4px -> 6px pull-up) when the root
       // font-size moved to a 150% baseline, eating into

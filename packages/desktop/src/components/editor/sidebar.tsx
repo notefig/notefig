@@ -18,6 +18,7 @@ import {
   SHELL_HEADER_HEIGHT_CLASS,
   SHELL_CHROME_WASH_CLASS,
   ShellHeaderCard,
+  useTitleBarSurface,
 } from "@/components/titlebar";
 import type { SidebarResize } from "@/hooks/use-sidebar-resize";
 import type { SidebarCollapseTween } from "@/hooks/use-sidebar-collapse-tween";
@@ -399,11 +400,12 @@ function SidebarHeader({
   onToggleCollapse: () => void;
 }) {
   const { t } = useTranslation();
+  const titleBar = useTitleBarSurface();
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-stretch">
       <div
-        data-tauri-drag-region
+        {...titleBar}
         className="shrink-0"
         style={
           { WebkitAppRegion: "drag", width: lightsInset ?? 0 } as CSSProperties
