@@ -191,6 +191,9 @@ type StreamRun = {
   kind: "assistant" | "thought";
   entryId: string;
   text: string;
+  /** The ACP message the run's chunks belong to, when the harness says
+   *  (`messageId`): a chunk of another message opens a run of its own. */
+  messageId?: string;
 };
 
 /** In-flight turn bookkeeping (chunk coalescing into transcript entries). */
@@ -1959,10 +1962,13 @@ export class AgentTask {
         // A reply after a thought closes the thought run (order-preserving);
         // assistant text additionally rides the markdown joiner.
         if (turn.run?.kind === "thought") this.closeRun(turn);
+        this.closeRunOfAnotherMessage(turn, update.messageId);
         const flushable = turn.joiner.processText(
           contentBlockText(update.content),
         );
-        if (flushable) this.appendToRun(turn, "assistant", flushable);
+        if (flushable) {
+          this.appendToRun(turn, "assistant", flushable, update.messageId);
+        }
         break;
       }
       case "agent_thought_chunk": {
@@ -1971,7 +1977,8 @@ export class AgentTask {
         // A thought after visible text closes the text run (and flushes any
         // markdown the joiner was still buffering, keeping order).
         if (turn.run?.kind !== "thought") this.closeRun(turn);
-        this.appendToRun(turn, "thought", chunk);
+        this.closeRunOfAnotherMessage(turn, update.messageId);
+        this.appendToRun(turn, "thought", chunk, update.messageId);
         break;
       }
       case "plan":
@@ -2169,9 +2176,10 @@ export class AgentTask {
     turn: TurnState,
     kind: StreamRun["kind"],
     text: string,
+    messageId?: string | null,
   ): void {
     if (!turn.run || turn.run.kind !== kind) {
-      turn.run = { kind, entryId: newEventId(), text };
+      turn.run = { kind, entryId: newEventId(), text, messageId: messageId ?? undefined };
       turn.entries.insert({
         id: turn.run.entryId,
         taskId: this.taskId,
@@ -2186,6 +2194,22 @@ export class AgentTask {
     turn.entries.update(entryId, (draft) => {
       draft.text = runText;
     });
+  }
+
+  /**
+   * A chunk of another ACP message than the open run's (ACP: "a change in
+   * `messageId` indicates a new message has started") closes the run, so
+   * each message is an entry of its own — two replies in one turn, as a
+   * steered turn sends, never run together. A chunk that names no message
+   * keeps today's coalescing.
+   */
+  private closeRunOfAnotherMessage(
+    turn: TurnState,
+    messageId: string | null | undefined,
+  ): void {
+    if (messageId && turn.run && turn.run.messageId !== messageId) {
+      this.closeRun(turn);
+    }
   }
 
   /**

@@ -185,6 +185,34 @@ describe("AgentTask vertical slice", () => {
     });
   });
 
+  it("gives each ACP message of a turn its own entry, and coalesces chunks that name none", async () => {
+    const [client, agentSide] = createLoopbackPair();
+    const agent = new FakeAgent(agentSide);
+    const say = (a: FakeAgent, text: string, messageId?: string) =>
+      a.update("sess_test", {
+        sessionUpdate: "agent_message_chunk",
+        ...(messageId ? { messageId } : {}),
+        content: { type: "text", text },
+      });
+    agent.onPrompt = async (_params, a) => {
+      say(a, "First ", "m1");
+      say(a, "reply.\n\n", "m1");
+      say(a, "Second reply.\n\n", "m2");
+      say(a, "Then a ");
+      say(a, "plain one.\n\n");
+      return { stopReason: "end_turn" };
+    };
+
+    const task = new TaskManager(deps, "/ws").createTask(harness);
+    await task.start(() => client);
+    await runPrompt(task, "hi");
+
+    const replies = entriesFor(task.taskId)
+      .filter((e) => e.type === "assistant")
+      .map((e) => e.text?.trim());
+    expect(replies).toEqual(["First reply.", "Second reply.\n\nThen a plain one."]);
+  });
+
   it("records unknown session updates as a catch-all entry (D4)", async () => {
     const [client, agentSide] = createLoopbackPair();
     const agent = new FakeAgent(agentSide);
