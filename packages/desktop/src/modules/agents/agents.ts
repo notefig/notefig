@@ -39,6 +39,13 @@ export interface AgentTaskHandle {
    */
   prompt(text: string, options?: PromptExtras & { front?: boolean }): PromptHandle;
   /**
+   * The chat's send: into the running turn when the harness can take it
+   * there (ACP steering, MET-311), otherwise exactly `prompt`. A steered
+   * message is an ordinary user entry of that turn, and the handle follows
+   * that turn. Infallible like `prompt`.
+   */
+  steerOrPrompt(text: string, options?: PromptExtras): PromptHandle;
+  /**
    * The in-document widget's send path (MET-68): callers hand over plain
    * editor-derived facts (document path, ProseMirror position, whether the
    * doc is empty) — this method owns turning that into either an embedded
@@ -358,6 +365,11 @@ export function createAgents({
     return {
       taskId,
       prompt: promptImpl,
+      steerOrPrompt(text, options) {
+        // A task still reviving has no turn running to steer into.
+        const task = runtime.getOrRevive(taskId);
+        return task ? task.steerOrPrompt(text, options) : promptImpl(text, options);
+      },
       promptFromWidget: (text, widget, extras = {}) =>
         sendFromWidget(text, widget, extras),
       compact() {
