@@ -121,6 +121,22 @@ describe("createPromptWidgets", () => {
     expect(t.prompts.findByTask("task_other")).toBeNull();
   });
 
+  it("moves a widget with its document, round and all", async () => {
+    const t = testPrompts();
+    await t.send("blob_a", "a", { taskId: "task_x", turnId: "trn_a" });
+    t.setTurn("trn_a", "task_x", "running");
+    t.prompts.setDocument("blob_a", "/ws/untitled.md");
+    t.prompts.setDocument("blob_b", "/ws/other.md");
+    const before = t.prompts.get("blob_a");
+
+    t.prompts.moveDocuments([{ from: "/ws/untitled.md", to: "/ws/notes/plan.md" }]);
+
+    expect(t.prompts.get("blob_a")).toEqual({ ...before, documentPath: "/ws/notes/plan.md" });
+    expect(t.prompts.get("blob_a").state).toEqual({ name: "working", turn: "running" });
+    expect(t.prompts.findByTask("task_x")?.documentPath).toBe("/ws/notes/plan.md");
+    expect(t.prompts.get("blob_b").documentPath).toBe("/ws/other.md");
+  });
+
   it("is silent when nothing changed, and keeps a stable snapshot", () => {
     const t = testPrompts();
     const listener = vi.fn();

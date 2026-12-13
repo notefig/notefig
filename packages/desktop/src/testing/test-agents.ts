@@ -78,6 +78,8 @@ export function testAgents(
       succeeded: files.map((file) => file.path),
       failed: [],
     }),
+    moveFile: async () => ({ ok: true, value: undefined }),
+    getMetadata: async () => ({ succeeded: [], failed: [] }),
   };
   const editors = createEditors();
   const documents = createDocuments({ fs, openFiles: () => [], editors });

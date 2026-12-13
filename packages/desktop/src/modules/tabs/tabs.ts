@@ -72,9 +72,10 @@ import {
 } from "@/modules/editors";
 import type { DocumentsApi } from "@/modules/documents";
 import type { AgentsApi, AgentTaskHandle } from "@/modules/agents/agents";
-import { type WorkspaceFiles } from "@/modules/files";
+import { type FileMove, type WorkspaceFiles } from "@/modules/files";
 import {
   flushDocumentSync,
+  retargetDocumentSync,
   whenDocumentSyncClean,
 } from "@/utils/markdown-conversion";
 import { layoutModule } from "@/modules/layout";
@@ -278,6 +279,15 @@ export interface TabsApi {
     oldPath: string;
     newPath: string;
   }): Promise<void>;
+  /**
+   * Files moved by something other than `renameOpenFile` — an agent's
+   * `mv` the watcher saw, another app: a tab open on a moved path follows
+   * its file the way a rename does (edits still being saved land at the
+   * new path, then the editor remounts there), instead of closing on a
+   * path that no longer exists. Moves `renameOpenFile` is making are its
+   * own. Resolves once every tab has followed.
+   */
+  followMoves(moves: readonly FileMove[]): Promise<void>;
   /**
    * Tab ids mid-rename (old → new). Between the collection row re-key and
    * the layout id-swap commit, the layout briefly holds an id with no
@@ -584,6 +594,34 @@ export function createTabs({
       // URL-driven layout commit — a prune render holding the pre-swap
       // layout could clobber the swap.
     },
+    async followMoves(moves) {
+      const open = layout.openTabIds();
+      // A move onto a path already open in a tab isn't followed: the old
+      // tab closes as any tab on a vanished path does.
+      const following = moves.filter(
+        ({ from, to }) => open.includes(from) && !open.includes(to) && !renaming.has(from),
+      );
+      // Held against the stale-tab pruning before anything awaits: the old
+      // path's row goes as soon as this returns.
+      for (const { from, to } of following) beginRename(from, to);
+      await Promise.all(
+        following.map(async ({ from, to }) => {
+          try {
+            retargetDocumentSync(from, to);
+            // Frozen until it remounts, as a rename freezes it: an edit
+            // after the flush would be lost with the editor.
+            editors.markdownEditor(from)?.setEditable(false);
+            flushDocumentSync(from);
+            await whenDocumentSyncClean(from);
+            disposeTab(from);
+            tabs.rename(from, to);
+          } catch (error) {
+            endRename(from);
+            throw error;
+          }
+        }),
+      );
+    },
     renaming: () => renaming,
     applyLayout(next) {
       const nextIds = extractTabIds(next);
@@ -710,8 +748,21 @@ export const tabsModule = defineModule({
       editors: ctx.use("editors"),
       documents: ctx.use("documents"),
     }),
-  boot: (tabs, ctx) =>
-    followActiveTab(tabs, ctx.use("workspaceRegistry"), ctx.use("agentStore").tasks, (workspacePath) =>
-      ctx.workspaceHandle(workspacePath).focus(),
-    ),
+  boot: (tabs, ctx) => {
+    const stopFollowing = followActiveTab(
+      tabs,
+      ctx.use("workspaceRegistry"),
+      ctx.use("agentStore").tasks,
+      (workspacePath) => ctx.workspaceHandle(workspacePath).focus(),
+    );
+    const offMoved = ctx.hooks.on("files:moved", ({ moves }) => {
+      void tabs.followMoves(moves).catch((error) => {
+        console.error("Failed to move a tab with its file:", error);
+      });
+    });
+    return () => {
+      stopFollowing();
+      offMoved();
+    };
+  },
 });

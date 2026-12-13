@@ -110,4 +110,7 @@ export const promptWidgetsModule = defineModule({
       reviewRanges: rounds.reviewRanges,
     });
   },
+  // A widget's document follows its file wherever it moves.
+  boot: (prompts, ctx) =>
+    ctx.hooks.on("files:moved", ({ moves }) => prompts.moveDocuments(moves)),
 });

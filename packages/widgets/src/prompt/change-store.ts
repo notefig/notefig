@@ -70,6 +70,9 @@ const EMPTY: readonly PromptChange[] = Object.freeze([]);
 
 type Entry = { changes: readonly PromptChange[]; unchecked: string | null };
 
+/** A document's move: its path before and after. */
+export type DocumentMove = { from: string; to: string };
+
 export function createPromptReview(saved: ReviewRangeStore) {
   const byDocument = new Map<string, Entry>();
   const listeners = new Set<() => void>();
@@ -78,6 +81,13 @@ export function createPromptReview(saved: ReviewRangeStore) {
   let reviewing: string | null = null;
   /** The color slot of the session the widget under review belongs to. */
   let reviewingSlot: number | null = null;
+  /**
+   * Documents moved while an editor still held them at the old path: what
+   * that editor reads and says about the old path until it lets go
+   * (`release`, its last word) is about the new one.
+   */
+  const forwards = new Map<string, string>();
+  const current = (documentPath: string) => forwards.get(documentPath) ?? documentPath;
 
   const emit = () => {
     for (const listener of [...listeners]) listener();
@@ -100,15 +110,16 @@ export function createPromptReview(saved: ReviewRangeStore) {
   return {
     /** A document's changes. Stable: the same array until they change. */
     changes: (documentPath: string): readonly PromptChange[] =>
-      byDocument.get(documentPath)?.changes ?? EMPTY,
+      byDocument.get(current(documentPath))?.changes ?? EMPTY,
     /** The fingerprint of the document saved changes were mapped onto,
      *  while no editor has checked them; null once one has. */
     unchecked: (documentPath: string): string | null =>
-      byDocument.get(documentPath)?.unchecked ?? null,
+      byDocument.get(current(documentPath))?.unchecked ?? null,
     /** The editor holding the document wrote its changes: checked. */
-    set(documentPath: string, changes: readonly PromptChange[]): void {
-      const current = byDocument.get(documentPath);
-      if (current?.changes === changes && current.unchecked === null) return;
+    set(path: string, changes: readonly PromptChange[]): void {
+      const documentPath = current(path);
+      const held = byDocument.get(documentPath);
+      if (held?.changes === changes && held.unchecked === null) return;
       // Kept even when empty: an editor has said what this document's
       // changes are, and that outranks anything saved for it.
       byDocument.set(documentPath, { changes, unchecked: null });
@@ -116,12 +127,36 @@ export function createPromptReview(saved: ReviewRangeStore) {
     },
     /** No editor holds the document any more: its changes wait unchecked
      *  against `fingerprint` until one does. */
-    release(documentPath: string, fingerprint: string): void {
-      const current = byDocument.get(documentPath);
-      if (current) byDocument.set(documentPath, { ...current, unchecked: fingerprint });
+    release(path: string, fingerprint: string): void {
+      const documentPath = current(path);
+      forwards.delete(path);
+      const held = byDocument.get(documentPath);
+      if (held) byDocument.set(documentPath, { ...held, unchecked: fingerprint });
+    },
+    /** Documents moved: their changes are the new path's, and an editor
+     *  still open at an old path speaks for the new one until it closes.
+     *  What was saved follows through the app's own record of the move. */
+    move(moves: readonly DocumentMove[]): void {
+      let changed = false;
+      for (const { from, to } of moves) {
+        const entry = byDocument.get(from);
+        for (const [old, target] of forwards) if (target === from) forwards.set(old, to);
+        // Held (checked, not yet released): an editor is open at `from`.
+        if (entry?.unchecked === null) forwards.set(from, to);
+        const saved = lastSaved.get(from);
+        byDocument.delete(from);
+        lastSaved.delete(from);
+        if (saved !== undefined) lastSaved.set(to, saved);
+        if (entry) {
+          byDocument.set(to, entry);
+          changed = true;
+        }
+      }
+      if (changed) emit();
     },
     /** Keep a document's changes past this run. */
-    save(documentPath: string, ranges: SavedReviewRanges): void {
+    save(path: string, ranges: SavedReviewRanges): void {
+      const documentPath = current(path);
       const key = JSON.stringify(ranges);
       if (lastSaved.get(documentPath) === key) return;
       lastSaved.set(documentPath, key);

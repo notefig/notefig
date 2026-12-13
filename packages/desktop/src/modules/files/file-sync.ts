@@ -103,6 +103,10 @@ async function applyMetadataRenamed(
   const metadata = metadataResult.succeeded[0];
   if (!metadata) return;
 
+  // Announced before the rows are re-keyed, in the same tick: an open tab
+  // on the old path must hear of its move before a render can find its row
+  // gone and prune it.
+  files.moved([{ from: change.oldPath, to: change.path }]);
   collections.metadata.utils.writeDelete(change.oldPath);
   collections.metadata.utils.writeInsert({
     path: change.path,

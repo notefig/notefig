@@ -104,7 +104,7 @@ export interface AgentRuntimeDeps {
     IPlatformAdapter["proc"],
     "createMcpEndpoint" | "createAgentTransport" | "runShellCommand"
   >;
-  fs: Pick<FileSystemSurface, "readFiles" | "writeFiles">;
+  fs: Pick<FileSystemSurface, "readFiles" | "writeFiles" | "moveFile" | "getMetadata">;
   /** What a task's tools get for its workspace. Read when a tool asks —
    *  the workspace is open while its tasks run. */
   services(workspacePath: string): ToolServices;
