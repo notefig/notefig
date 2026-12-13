@@ -367,8 +367,7 @@ export function createAgents({
       prompt: promptImpl,
       steerOrPrompt(text, options) {
         // A task still reviving has no turn running to steer into.
-        const task = runtime.getOrRevive(taskId);
-        return task ? task.steerOrPrompt(text, options) : promptImpl(text, options);
+        return runtime.steerOrPrompt(taskId, text, options) ?? promptImpl(text, options);
       },
       promptFromWidget: (text, widget, extras = {}) =>
         sendFromWidget(text, widget, extras),

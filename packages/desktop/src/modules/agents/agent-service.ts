@@ -2860,6 +2860,13 @@ export interface AgentRuntime {
     optionId: string,
     value: string,
   ): Promise<ActionResult>;
+  /** The chat's send (`AgentTask.steerOrPrompt`), reviving a restored
+   *  session as `getOrRevive` does. Undefined = no live task to send to. */
+  steerOrPrompt(
+    taskId: string,
+    text: string,
+    options?: PromptExtras,
+  ): { turnId: string; completed: Promise<TurnOutcome> } | undefined;
   /** The agent names a live task's session, once (`session_rename`). */
   rename(taskId: string, title: string): ActionResult;
   /** Sign a live task's harness in with its own login command, then retry
@@ -3273,6 +3280,12 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       const task = live.get(taskId);
       if (!task) return { ok: false, error: "agent task is not started" };
       return task.setConfigOption(optionId, value);
+    },
+    steerOrPrompt(taskId, text, options) {
+      // Annotated: dead-code analysis (Fallow) can't follow the method to
+      // AgentTask through `AgentRuntime["getOrRevive"]`.
+      const task: AgentTask | undefined = getOrRevive(taskId);
+      return task?.steerOrPrompt(text, options);
     },
     rename(taskId, title) {
       const task = live.get(taskId);
