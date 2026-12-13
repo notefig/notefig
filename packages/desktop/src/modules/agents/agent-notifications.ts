@@ -221,7 +221,8 @@ export const agentNotificationsModule = defineModule({
         ?.turnId ?? null;
     const stopPermissions = register({
       id: "agent:permission",
-      watch: [store.permissionRequests, store.turns],
+      // Rounds too: a widget's ask names its document, which can move.
+      watch: [store.permissionRequests, store.turns, rounds],
       ready,
       current: () =>
         permissionNotifications({

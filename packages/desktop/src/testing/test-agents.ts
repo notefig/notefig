@@ -105,6 +105,8 @@ export function testAgents(
       editors,
       // Not syncing: nothing is claimed, nothing refused.
       sync: { state: () => INITIAL_SYNC_STATE, claimWrite: async () => null },
+      // No widget mounted: a context link resolves its send-time path.
+      promptWidgets: { get: () => ({ documentPath: null }) },
     }),
     agents: () => agents!,
     hooks,

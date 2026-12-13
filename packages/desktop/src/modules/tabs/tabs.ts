@@ -439,6 +439,9 @@ export function createTabs({
   documents,
 }: TabsDeps): TabsApi {
   const renaming = new Map<string, string>();
+  /** Tabs following a file `followMoves` saw move (old id → where the file
+   *  is now), while their saves drain. */
+  const following = new Map<string, string>();
   /** Watching the layout for the moment a renamed-away id leaves it; only
    *  while a rename is pending. */
   let stopWatchingRenames: (() => void) | null = null;
@@ -596,28 +599,47 @@ export function createTabs({
     },
     async followMoves(moves) {
       const open = layout.openTabIds();
-      // A move onto a path already open in a tab isn't followed: the old
-      // tab closes as any tab on a vanished path does.
-      const following = moves.filter(
-        ({ from, to }) => open.includes(from) && !open.includes(to) && !renaming.has(from),
-      );
-      // Held against the stale-tab pruning before anything awaits: the old
-      // path's row goes as soon as this returns.
-      for (const { from, to } of following) beginRename(from, to);
+      const started: string[] = [];
+      for (const { from, to } of moves) {
+        // Moved again while an earlier follow drains its saves: that follow
+        // ends at the newest path.
+        const chained = [...following].find(([, target]) => target === from)?.[0];
+        if (chained !== undefined) {
+          following.set(chained, to);
+          beginRename(chained, to);
+          retargetDocumentSync(chained, to);
+          continue;
+        }
+        if (!open.includes(from) || renaming.has(from)) continue;
+        // Saves still in its pipeline land where the file went, whether the
+        // tab follows or not: the old path is never written again.
+        retargetDocumentSync(from, to);
+        // A move onto a path already open in a tab isn't followed: the old
+        // tab closes as any tab on a vanished path does.
+        if (open.includes(to)) continue;
+        // Held against the stale-tab pruning before anything awaits: the
+        // old path's row goes as soon as this returns.
+        following.set(from, to);
+        beginRename(from, to);
+        started.push(from);
+      }
       await Promise.all(
-        following.map(async ({ from, to }) => {
+        started.map(async (from) => {
           try {
-            retargetDocumentSync(from, to);
             // Frozen until it remounts, as a rename freezes it: an edit
             // after the flush would be lost with the editor.
             editors.markdownEditor(from)?.setEditable(false);
             flushDocumentSync(from);
             await whenDocumentSyncClean(from);
             disposeTab(from);
-            tabs.rename(from, to);
+            tabs.rename(from, following.get(from)!);
           } catch (error) {
+            const editor = editors.markdownEditor(from);
+            if (editor && !editor.isDestroyed) editor.setEditable(true);
             endRename(from);
             throw error;
+          } finally {
+            following.delete(from);
           }
         }),
       );

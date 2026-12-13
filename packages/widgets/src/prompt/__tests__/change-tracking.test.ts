@@ -173,6 +173,22 @@ describe("prompt change tracking", () => {
     }
   });
 
+  it("a document moved over one an editor holds leaves that editor's changes alone", () => {
+    const target = openAt("/ws/target.md", docOf("other text"));
+    target.dispatch(asRound(target.state.tr.insertText("x", 1)));
+    const moving = openAt(DOC_PATH);
+    moving.dispatch(asRound(moving.state.tr.insertText("big ", 7)));
+    const held = review.changes("/ws/target.md");
+    review.move([{ from: DOC_PATH, to: "/ws/target.md" }]);
+    expect(review.changes("/ws/target.md")).toBe(held);
+    // The editor left at the old path speaks only for itself.
+    moving.dispatch(moving.state.tr.insertText(">", 1));
+    moving.destroy();
+    expect(review.changes("/ws/target.md")).toBe(held);
+    expect(review.unchecked("/ws/target.md")).toBeNull();
+    target.destroy();
+  });
+
   it("takes a closed document's changes back only onto the document they were mapped on", () => {
     const view = openAt(DOC_PATH);
     view.dispatch(asRound(view.state.tr.insertText("big ", 7)));

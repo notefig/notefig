@@ -140,17 +140,18 @@ export function createPromptReview(saved: ReviewRangeStore) {
       let changed = false;
       for (const { from, to } of moves) {
         const entry = byDocument.get(from);
-        for (const [old, target] of forwards) if (target === from) forwards.set(old, to);
-        // Held (checked, not yet released): an editor is open at `from`.
-        if (entry?.unchecked === null) forwards.set(from, to);
         const saved = lastSaved.get(from);
         byDocument.delete(from);
         lastSaved.delete(from);
+        changed ||= entry !== undefined;
+        // Moved over a document an editor holds: that editor's changes
+        // stand, and what was mapped onto the other document goes.
+        if (byDocument.get(to)?.unchecked === null) continue;
+        for (const [old, target] of forwards) if (target === from) forwards.set(old, to);
+        // Held (checked, not yet released): an editor is open at `from`.
+        if (entry?.unchecked === null) forwards.set(from, to);
         if (saved !== undefined) lastSaved.set(to, saved);
-        if (entry) {
-          byDocument.set(to, entry);
-          changed = true;
-        }
+        if (entry) byDocument.set(to, entry);
       }
       if (changed) emit();
     },

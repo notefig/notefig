@@ -263,6 +263,27 @@ describe("tabs.followMoves", () => {
     expect(live.renaming().size).toBe(0);
   });
 
+  it("a file moved again while its tab drains saves ends up at the newest path", async () => {
+    const { layout, live } = withOpenTab();
+    let drained!: () => void;
+    cleanPromise = new Promise((resolve) => (drained = resolve));
+    const first = live.followMoves([{ from: OLD, to: NEW }]);
+    await live.followMoves([{ from: NEW, to: "/ws/notes/final.md" }]);
+    expect(live.renaming().get(OLD)).toBe("/ws/notes/final.md");
+    drained();
+    await first;
+    expect(calls).toContain(`retarget ${OLD} -> /ws/notes/final.md`);
+    expect(layout.openTabIds()).toEqual(["/ws/notes/final.md", "/ws/other.md"]);
+  });
+
+  it("a move onto an open tab isn't followed, but its saves still land at the new path", async () => {
+    const { layout, live } = withOpenTab();
+    await live.followMoves([{ from: OLD, to: "/ws/other.md" }]);
+    expect(calls).toEqual([`retarget ${OLD} -> /ws/other.md`]);
+    expect(live.renaming().size).toBe(0);
+    expect(layout.openTabIds()).toEqual([OLD, "/ws/other.md"]);
+  });
+
   it("leaves a move renameOpenFile is making to it", async () => {
     const { layout, live } = withOpenTab();
     let finish!: () => void;

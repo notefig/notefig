@@ -93,16 +93,14 @@ describe("files:moved", () => {
     ]);
   });
 
-  it("a move over a file it holds keeps the destination's row", async () => {
+  it("a rename onto a file it holds is no move: the destination keeps its row", async () => {
     await created(`${WS}/a.md`);
     await created(`${WS}/b.md`);
     await handleMetadataFileSystemChange(files, fs, {
       watchId: "w",
       changes: [{ type: "renamed", path: `${WS}/b.md`, oldPath: `${WS}/a.md`, isDirectory: false }],
     });
-    expect(heard).toEqual([
-      { moves: [{ from: `${WS}/a.md`, to: `${WS}/b.md` }], oldRowsThere: [true] },
-    ]);
+    expect(heard).toEqual([]);
     expect(files.collections.metadata.get(`${WS}/a.md`)).toBeUndefined();
     expect(files.collections.metadata.get(`${WS}/b.md`)).toBeDefined();
   });

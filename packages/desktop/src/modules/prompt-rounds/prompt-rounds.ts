@@ -385,9 +385,16 @@ export function createPromptRounds({
       await rounds.update(touched, (drafts) => {
         for (const draft of drafts) {
           draft.documentPath = moved.get(draft.documentPath) ?? draft.documentPath;
-          for (const change of draft.changes ?? []) {
-            change.documentPath = moved.get(change.documentPath) ?? change.documentPath;
-          }
+          if (!draft.changes) continue;
+          // Ranges already saved under the new path (an editor still open
+          // at the old one saves there) are newer than the moved ones.
+          const saved = new Set(draft.changes.map((change) => change.documentPath));
+          draft.changes = draft.changes
+            .filter((change) => !saved.has(moved.get(change.documentPath) ?? ""))
+            .map((change) => ({
+              ...change,
+              documentPath: moved.get(change.documentPath) ?? change.documentPath,
+            }));
         }
       }).isPersisted.promise;
     },

@@ -21,7 +21,10 @@ const services = {
     get: vi.fn(),
   },
   layout: { read: () => [] },
+  promptWidgets: { get: (blobId: string) => ({ documentPath: widgetPaths.get(blobId) ?? null }) },
 };
+/** Where each prompt widget's document is now (blobId → absolute path). */
+const widgetPaths = new Map<string, string>();
 
 import { buildWidgetContextPayload } from "../widget-context-resource";
 
@@ -111,6 +114,22 @@ describe("buildWidgetContextPayload", () => {
       selectedRange: { from: 9, to: 27 },
     });
     expect(payload.selectedRange).toEqual({ from: 9, to: 27 });
+  });
+
+  it("reads the widget's document where it is now, after a rename since the send", async () => {
+    const editor = makeEditor("# Plan\n\nRenamed body.");
+    getMarkdownEditor.mockImplementation((path: string) =>
+      path === "/ws/plan.md" ? editor : undefined,
+    );
+    widgetPaths.set("blob_1", "/ws/plan.md");
+    const payload = await buildWidgetContextPayload(services, "/ws", {
+      blobId: "blob_1",
+      path: "silky-quokka.md",
+      pos: 3,
+    });
+    widgetPaths.clear();
+    expect(payload.documentPath).toBe("plan.md");
+    expect(payload.documentTitle).toBe("Plan");
   });
 
   it("returns null selectedRange when the ref carries no range", async () => {

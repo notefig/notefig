@@ -113,12 +113,15 @@ export function createRecentDocuments({
     },
     async move(moves) {
       await recent.preload();
-      // A path already listed (moved over another listed file) keeps its row.
-      const moved = moves.filter(({ from, to }) => recent.get(from) && !recent.get(to));
+      const moved = moves.filter(({ from }) => recent.get(from));
       if (moved.length === 0) return;
-      const added = recent.insert(moved.map(({ from, to }) => ({ ...recent.get(from)!, path: to })));
-      const removed = recent.delete(moved.map(({ from }) => from));
-      await Promise.all([added.isPersisted.promise, removed.isPersisted.promise]);
+      // A path already listed (moved over another listed file) keeps its row.
+      const rows = moved
+        .filter(({ to }) => !recent.get(to))
+        .map(({ from, to }) => ({ ...recent.get(from)!, path: to }));
+      const writes = [recent.delete(moved.map(({ from }) => from))];
+      if (rows.length > 0) writes.push(recent.insert(rows));
+      await Promise.all(writes.map((write) => write.isPersisted.promise));
     },
   };
 }

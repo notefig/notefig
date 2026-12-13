@@ -99,10 +99,13 @@ async function applyMetadataRenamed(
     return;
   }
 
-  // Moved over a file we hold (or a temp file renamed over its target): the
-  // destination keeps its row, and its content change brings the bytes.
+  // Landed on a file we hold: a temp file renamed over its target, or a
+  // pairing of two unrelated changes (the watcher pairs macOS's rename
+  // halves by order alone). The source is gone and the destination keeps
+  // its row; its content change brings the bytes. No move is announced:
+  // re-pointing the source's tab, widgets and rounds at a file that was
+  // already something else would be worse than leaving them.
   if (collections.metadata.get(change.path)) {
-    files.moved([{ from: change.oldPath, to: change.path }]);
     applyMetadataDeleted(files, { ...change, path: change.oldPath });
     return;
   }

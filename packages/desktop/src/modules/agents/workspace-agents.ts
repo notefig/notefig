@@ -8,6 +8,7 @@
  * rows with a session demote to "restored" so the next open can revive them
  * (MET-54).
  */
+import { promptWidgetsModule } from "@/modules/prompt-widgets";
 import { defineModule } from "@notefig/core";
 import { createAgentRuntime } from "./agent-service";
 import {
@@ -48,6 +49,7 @@ export const workspaceAgentsModule = defineModule({
     editorsModule,
     harnessAdaptersModule,
     harnessesModule,
+    promptWidgetsModule,
   ],
   register: (ctx) => {
     const store = ctx.use("agentStore");
@@ -56,6 +58,7 @@ export const workspaceAgentsModule = defineModule({
     const documents = ctx.use("documents");
     const layout = ctx.use("layout");
     const editors = ctx.use("editors");
+    const promptWidgets = ctx.use("promptWidgets");
     let agents: AgentsApi | null = null;
     const runtime = createAgentRuntime({
       store,
@@ -74,6 +77,7 @@ export const workspaceAgentsModule = defineModule({
           documents,
           layout,
           editors,
+          promptWidgets,
         };
       },
       agents: () => agents!,

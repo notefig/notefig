@@ -1,3 +1,4 @@
+import type { PromptWidget } from "@notefig/widgets";
 import "./agent-events";
 import type { EditorsApi } from "@/modules/editors";
 import type { CoreHookMap, Hooks } from "@notefig/core";
@@ -2690,6 +2691,9 @@ declare module "@notefig/agent" {
     /** The workspace's sync (`core.workspace(ws).sync`): its claims gate
      *  every agent write while someone else is here. */
     sync: Pick<WorkspaceSync, "state" | "claimWrite">;
+    /** The prompt widgets (`core.promptWidgets`): where a widget's
+     *  document is now, for the context its prompts link to. */
+    promptWidgets: { get(blobId: string): Pick<PromptWidget, "documentPath"> };
   }
 }
 
