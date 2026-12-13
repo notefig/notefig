@@ -93,6 +93,20 @@ describe("files:moved", () => {
     ]);
   });
 
+  it("a move over a file it holds keeps the destination's row", async () => {
+    await created(`${WS}/a.md`);
+    await created(`${WS}/b.md`);
+    await handleMetadataFileSystemChange(files, fs, {
+      watchId: "w",
+      changes: [{ type: "renamed", path: `${WS}/b.md`, oldPath: `${WS}/a.md`, isDirectory: false }],
+    });
+    expect(heard).toEqual([
+      { moves: [{ from: `${WS}/a.md`, to: `${WS}/b.md` }], oldRowsThere: [true] },
+    ]);
+    expect(files.collections.metadata.get(`${WS}/a.md`)).toBeUndefined();
+    expect(files.collections.metadata.get(`${WS}/b.md`)).toBeDefined();
+  });
+
   it("announces no move into ignored space, or of a path it never tracked", async () => {
     await created(`${WS}/a.md`);
     await handleMetadataFileSystemChange(files, fs, {

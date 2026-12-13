@@ -99,6 +99,14 @@ async function applyMetadataRenamed(
     return;
   }
 
+  // Moved over a file we hold (or a temp file renamed over its target): the
+  // destination keeps its row, and its content change brings the bytes.
+  if (collections.metadata.get(change.path)) {
+    files.moved([{ from: change.oldPath, to: change.path }]);
+    applyMetadataDeleted(files, { ...change, path: change.oldPath });
+    return;
+  }
+
   const metadataResult = await fs.getMetadata([change.path]);
   const metadata = metadataResult.succeeded[0];
   if (!metadata) return;
