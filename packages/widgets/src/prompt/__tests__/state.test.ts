@@ -419,14 +419,14 @@ describe("deriveComposerButton", () => {
     ).toEqual({ mode: "stop", enabled: true });
   });
 
-  it("flips to a queueing Send when text is typed mid-turn", () => {
+  it("flips to Send when text is typed mid-turn", () => {
     expect(
       deriveComposerButton({
         isRunning: true,
         draftEmpty: false,
         inputsDisabled: false,
       }),
-    ).toEqual({ mode: "queue", enabled: true });
+    ).toEqual({ mode: "send", enabled: true });
   });
 
   it("is a plain Send when idle, disabled until there is a draft", () => {

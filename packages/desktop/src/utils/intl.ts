@@ -625,7 +625,6 @@ i18n
           agentCopySessionId: "Copy session ID",
           agentCopyResumeCommand: "Copy resume command",
           agentSend: "Send (⏎)",
-          agentQueue: "Queue (⏎)",
           agentStop: "Stop",
           // A permission request's options, by kind (the harness names the rest).
           permissionAllow: "Allow",

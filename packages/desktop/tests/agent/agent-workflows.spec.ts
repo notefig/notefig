@@ -379,7 +379,7 @@ test.describe("agent workflows", () => {
       await waitForRunning(page);
 
       await composer(page).fill(promptTextOf(recording, 1));
-      await expect(composerButton(page, "queue")).toBeEnabled();
+      await expect(composerButton(page, "send")).toBeEnabled();
       await composer(page).press("Enter");
       const badge = page.getByRole("button", { name: "Remove from queue" });
       await expect(badge).toBeVisible();

@@ -101,6 +101,10 @@ export function claudeLimits(meta: Meta): UsageLimits | null {
 // fuller figure, counting subagents, side calls (titles) and compaction — and
 // reports cost only in total, as ACP's running `usage_update.cost`. The update
 // names the main model in `_claude/model`.
+//
+// A steered turn (MET-311) runs as two cycles under one prompt; its response
+// counts both, except when the turn is then cancelled: that response counts
+// only the last cycle. The running cost still counts everything.
 
 type QuotaTokenCount = {
   inputTokens?: number;

@@ -191,6 +191,9 @@ type StreamRun = {
   kind: "assistant" | "thought";
   entryId: string;
   text: string;
+  /** The ACP message the run's chunks belong to, when the harness says
+   *  (`messageId`): a chunk of another message opens a run of its own. */
+  messageId?: string;
 };
 
 /** In-flight turn bookkeeping (chunk coalescing into transcript entries). */
@@ -337,6 +340,12 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
+
+/** Whether a prompt carries what only the start of a turn can apply: a
+ *  setting to switch, an approval, a command or a compaction. */
+function startsATurn({ config, approval, commands, compact }: PromptExtras): boolean {
+  return Boolean(config?.length || approval || commands?.length || compact);
+}
 
 type PromptOptions = PromptExtras & {
   /** Enqueue ahead of already-queued prompts (held-prompt retry). */
@@ -1000,6 +1009,97 @@ export class AgentTask {
       text,
     });
     return this.enqueuePrompt(turnId, text, options);
+  }
+
+  /**
+   * Send a message the way the chat does: into the running turn when the
+   * harness takes it there (ACP steering), and otherwise exactly as
+   * `prompt` — a turn of its own, queued. A steered message is an ordinary
+   * user entry of the running turn and counts as a prompt like any other;
+   * the handle follows that turn. What only a turn's start can carry (a
+   * setting, an approval, a command, a compaction) can't steer: a message
+   * with one queues. Never lost, never sent twice: whatever the harness
+   * doesn't take into the turn becomes a prompt of its own.
+   */
+  steerOrPrompt(
+    text: string,
+    options: PromptExtras = {},
+  ): { turnId: string; completed: Promise<TurnOutcome> } {
+    const turn = this.currentTurn;
+    const { client, sessionId } = this;
+    if (
+      !turn?.settled ||
+      !client?.steeringCapability ||
+      !sessionId ||
+      this.compacting() ||
+      this.authBlocked ||
+      startsATurn(options)
+    ) {
+      return this.prompt(text, options);
+    }
+    // The open run's message has no id to tell it from the reply's: close
+    // it, so the reply opens an entry below the message. A named one stays
+    // open, so the interrupted message's last chunks still land above.
+    if (turn.run && !turn.run.messageId) this.closeRun(turn);
+    const entryId = newEventId();
+    turn.entries.insert({
+      id: entryId,
+      taskId: this.taskId,
+      turnId: turn.turnId,
+      type: "user",
+      text,
+    });
+    const blocks = composePrompt({
+      text,
+      contextParts: options.contextParts,
+      capabilities: { embeddedContext: client.embeddedContextCapability },
+    });
+    const completed = client
+      .steer(sessionId, blocks)
+      .catch((error: unknown) => {
+        this.warn("steer failed", errorMessage(error));
+        return "promptRequired" as const;
+      })
+      .then((outcome): Promise<TurnOutcome> => {
+        if (outcome === "injected") {
+          this.countPrompt();
+          return this.outcomeOf(turn.turnId);
+        }
+        turn.entries.delete(entryId);
+        return this.prompt(text, options).completed;
+      });
+    return { turnId: turn.turnId, completed };
+  }
+
+  /** One more prompt sent to the session, outside a turn of its own. */
+  private countPrompt(): void {
+    if (!this.store.tasks.get(this.taskId)) return;
+    const now = Date.now();
+    this.store.tasks.update(this.taskId, (draft) => {
+      draft.updatedAt = now;
+      draft.promptCount = (draft.promptCount ?? 0) + 1;
+    });
+  }
+
+  /** How a turn ends: when it does, or as it did. */
+  private outcomeOf(turnId: string): Promise<TurnOutcome> {
+    const pending = this.turnResolvers.get(turnId);
+    if (pending) {
+      return new Promise((resolve) => {
+        this.turnResolvers.set(turnId, (outcome) => {
+          pending(outcome);
+          resolve(outcome);
+        });
+      });
+    }
+    const row = this.store.turns.get(turnId);
+    if (row?.status === "completed") {
+      return Promise.resolve({ status: "completed", stopReason: row.stopReason });
+    }
+    if (row?.status === "error") {
+      return Promise.resolve({ status: "error", error: row.error ?? "unknown error" });
+    }
+    return Promise.resolve({ status: "cancelled" });
   }
 
   /**
@@ -1959,10 +2059,13 @@ export class AgentTask {
         // A reply after a thought closes the thought run (order-preserving);
         // assistant text additionally rides the markdown joiner.
         if (turn.run?.kind === "thought") this.closeRun(turn);
+        this.closeRunOfAnotherMessage(turn, update.messageId);
         const flushable = turn.joiner.processText(
           contentBlockText(update.content),
         );
-        if (flushable) this.appendToRun(turn, "assistant", flushable);
+        if (flushable) {
+          this.appendToRun(turn, "assistant", flushable, update.messageId);
+        }
         break;
       }
       case "agent_thought_chunk": {
@@ -1971,7 +2074,8 @@ export class AgentTask {
         // A thought after visible text closes the text run (and flushes any
         // markdown the joiner was still buffering, keeping order).
         if (turn.run?.kind !== "thought") this.closeRun(turn);
-        this.appendToRun(turn, "thought", chunk);
+        this.closeRunOfAnotherMessage(turn, update.messageId);
+        this.appendToRun(turn, "thought", chunk, update.messageId);
         break;
       }
       case "plan":
@@ -2169,9 +2273,10 @@ export class AgentTask {
     turn: TurnState,
     kind: StreamRun["kind"],
     text: string,
+    messageId?: string | null,
   ): void {
     if (!turn.run || turn.run.kind !== kind) {
-      turn.run = { kind, entryId: newEventId(), text };
+      turn.run = { kind, entryId: newEventId(), text, messageId: messageId ?? undefined };
       turn.entries.insert({
         id: turn.run.entryId,
         taskId: this.taskId,
@@ -2186,6 +2291,22 @@ export class AgentTask {
     turn.entries.update(entryId, (draft) => {
       draft.text = runText;
     });
+  }
+
+  /**
+   * A chunk of another ACP message than the open run's (ACP: "a change in
+   * `messageId` indicates a new message has started") closes the run, so
+   * each message is an entry of its own — two replies in one turn, as a
+   * steered turn sends, never run together. A chunk that names no message
+   * keeps today's coalescing.
+   */
+  private closeRunOfAnotherMessage(
+    turn: TurnState,
+    messageId: string | null | undefined,
+  ): void {
+    if (messageId && turn.run && turn.run.messageId !== messageId) {
+      this.closeRun(turn);
+    }
   }
 
   /**
@@ -2739,6 +2860,13 @@ export interface AgentRuntime {
     optionId: string,
     value: string,
   ): Promise<ActionResult>;
+  /** The chat's send (`AgentTask.steerOrPrompt`), reviving a restored
+   *  session as `getOrRevive` does. Undefined = no live task to send to. */
+  steerOrPrompt(
+    taskId: string,
+    text: string,
+    options?: PromptExtras,
+  ): { turnId: string; completed: Promise<TurnOutcome> } | undefined;
   /** The agent names a live task's session, once (`session_rename`). */
   rename(taskId: string, title: string): ActionResult;
   /** Sign a live task's harness in with its own login command, then retry
@@ -3152,6 +3280,12 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
       const task = live.get(taskId);
       if (!task) return { ok: false, error: "agent task is not started" };
       return task.setConfigOption(optionId, value);
+    },
+    steerOrPrompt(taskId, text, options) {
+      // Annotated: dead-code analysis (Fallow) can't follow the method to
+      // AgentTask through `AgentRuntime["getOrRevive"]`.
+      const task: AgentTask | undefined = getOrRevive(taskId);
+      return task?.steerOrPrompt(text, options);
     },
     rename(taskId, title) {
       const task = live.get(taskId);

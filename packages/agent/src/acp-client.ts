@@ -37,6 +37,33 @@ export const SUPPORTED_ACP_PROTOCOL_VERSIONS: readonly number[] = [1];
 const PROTOCOL_VERSION = Math.max(...SUPPORTED_ACP_PROTOCOL_VERSIONS);
 
 /**
+ * The request that steers a running turn: a message delivered into the
+ * turn in flight instead of queued as a `session/prompt` of its own.
+ * Published ACP has no steering yet; this is the shared extension
+ * convention (claude-agent-acp, codex-acp, Emacs agent-shell), advertised
+ * as `initialize`'s top-level `_meta.steering.supported`. ACP RFD #1261
+ * (a `delivery: "steer"` field on `session/prompt`) is its successor: when
+ * it ships, only `readsSteering` and `steer` change.
+ */
+export const STEERING_METHOD = "_session/steering";
+
+/** What became of a steer: delivered into the running turn, or not (no
+ *  turn was running, or the harness declined) — the caller sends it as a
+ *  prompt of its own. */
+export type SteerOutcome = "injected" | "promptRequired";
+
+/** Whether an `initialize` answer advertises the steering convention. */
+export function readsSteering(response: InitializeResponse): boolean {
+  const steering = (response._meta as Record<string, unknown> | null | undefined)
+    ?.steering;
+  return (
+    typeof steering === "object" &&
+    steering !== null &&
+    (steering as Record<string, unknown>).supported === true
+  );
+}
+
+/**
  * Capabilities are a function of where the agent process runs relative to
  * the files. Desktop: the app and the files share a machine, so we mediate
  * reads/writes through the workspace file-sync helpers. Remote (web): the
@@ -239,6 +266,8 @@ export class NotefigAcpClient implements Client {
   private authMethods: AuthMethod[] = [];
   private agentCapabilities: InitializeResponse["agentCapabilities"] =
     undefined;
+  /** From the initialize response: the harness takes `STEERING_METHOD`. */
+  private steering = false;
   /** Per-session normalized config options + where each one came from. */
   private readonly sessionConfigs = new Map<string, SessionConfigState>();
 
@@ -275,6 +304,7 @@ export class NotefigAcpClient implements Client {
     }
     this.authMethods = response.authMethods ?? [];
     this.agentCapabilities = response.agentCapabilities;
+    this.steering = readsSteering(response);
     return response;
   }
 
@@ -439,6 +469,22 @@ export class NotefigAcpClient implements Client {
     return this.requireConnection().prompt({ sessionId, prompt: blocks });
   }
 
+  /**
+   * Deliver a message into the session's running turn. Always asks for
+   * `promptRequired` when nothing is running: without it the harness would
+   * start a turn of its own that no `session/prompt` of ours answers.
+   * Anything but `injected` — including an answer that names no outcome —
+   * leaves the message to the caller. A JSON-RPC error rejects.
+   */
+  async steer(sessionId: string, blocks: ContentBlock[]): Promise<SteerOutcome> {
+    const reply = await this.requireConnection().extMethod(STEERING_METHOD, {
+      sessionId,
+      prompt: blocks,
+      _meta: { steering: { idleBehavior: "promptRequired" } },
+    });
+    return reply?.outcome === "injected" ? "injected" : "promptRequired";
+  }
+
   async cancel(sessionId: string): Promise<void> {
     await this.requireConnection().cancel({ sessionId });
   }
@@ -502,6 +548,11 @@ export class NotefigAcpClient implements Client {
   /** Whether the adapter advertised `promptCapabilities.embeddedContext` (drives PromptComposer's degrade path). */
   get embeddedContextCapability(): boolean {
     return this.agentCapabilities?.promptCapabilities?.embeddedContext ?? false;
+  }
+
+  /** Whether the harness can take a message into a running turn (`steer`). */
+  get steeringCapability(): boolean {
+    return this.steering;
   }
 
   // fs/* are only reachable on desktop (remote advertises fs:false; a

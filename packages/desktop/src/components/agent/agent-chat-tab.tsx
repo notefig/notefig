@@ -309,7 +309,7 @@ function ComposerOverlay({
       { workspacePath: taskRow.workspacePath, taskId, harnessId: taskRow.harnessId },
       text,
     );
-    agents.task(taskId).prompt(sent.text, sent.extras);
+    agents.task(taskId).steerOrPrompt(sent.text, sent.extras);
     setLastSentPrompt(taskId, text);
     setDraftState("");
     clearComposerDraft(taskId);
@@ -1147,8 +1147,9 @@ function rawInputPreview(rawInput: unknown): string {
 /**
  * The floating composer: a rounded card pinned to the bottom of the tab with
  * the prompt input above a toolbar row. One action button (MET-104): Stop
- * while a turn runs and the input is empty; typing flips it to Send, which
- * queues the prompt while running (FIFO, lossless). ⏎ sends, ⇧⏎ inserts a
+ * while a turn runs and the input is empty; typing flips it to Send. Mid-turn
+ * the message goes into the running turn where the harness steers, and
+ * waits for its own turn otherwise (FIFO, lossless). ⏎ sends, ⇧⏎ inserts a
  * newline. The left affordances mirror the target design; they are visual
  * placeholders until wired to real actions.
  */
@@ -1257,7 +1258,7 @@ export function PromptBox({
 
 /**
  * The composer's single morphing action button (MET-104): Stop while a turn
- * runs and nothing is typed, Send otherwise — which queues while running.
+ * runs and nothing is typed, Send otherwise — the same Send mid-turn.
  * The mode/enabled decision lives in the pure deriveComposerButton.
  */
 function ComposerActionButton({
@@ -1280,12 +1281,7 @@ function ComposerActionButton({
     draftEmpty,
     inputsDisabled,
   });
-  const label =
-    button.mode === "stop"
-      ? t("agentStop")
-      : button.mode === "queue"
-        ? t("agentQueue")
-        : t("agentSend");
+  const label = button.mode === "stop" ? t("agentStop") : t("agentSend");
   return (
     <Button
       size="icon"

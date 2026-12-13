@@ -63,6 +63,53 @@ describe("mock harness", () => {
     expect(terminal.length).toBe(3);
   });
 
+  it("plays a steerable turn: a late chunk of the first message, then the reply as a new one", async () => {
+    configureMockAgent({
+      scenario: "steerable",
+      options: { chunks: 2, delayMs: 0, waitMs: 5_000 },
+      steering: true,
+    });
+    const chunks: { messageId?: string | null; text: string }[] = [];
+    const { client, sessionId } = await connectedClient((n) => {
+      const update = n.update as {
+        sessionUpdate: string;
+        messageId?: string | null;
+        content?: { text?: string };
+      };
+      if (update.sessionUpdate === "agent_message_chunk") {
+        chunks.push({ messageId: update.messageId, text: update.content?.text ?? "" });
+      }
+    });
+    expect(client.steeringCapability).toBe(true);
+
+    const turn = client.prompt(sessionId, [{ type: "text", text: "go" }]);
+    await vi.waitFor(() => expect(chunks.length).toBe(2));
+    await expect(
+      client.steer(sessionId, [{ type: "text", text: "turn left" }]),
+    ).resolves.toBe("injected");
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+
+    const [first, , late, reply] = chunks;
+    expect(late).toEqual({ messageId: first.messageId, text: "(interrupted)" });
+    expect(reply.messageId).not.toBe(first.messageId);
+    expect(reply.text).toBe("Steered: turn left");
+    configureMockAgent({ scenario: "echo" });
+  });
+
+  it("ends a steerable turn on its own when nothing steers it, and says no to steering when off", async () => {
+    configureMockAgent({
+      scenario: "steerable",
+      options: { chunks: 1, delayMs: 0, waitMs: 10 },
+    });
+    const { client, sessionId } = await connectedClient(() => {});
+    expect(client.steeringCapability).toBe(false);
+    await expect(
+      client.prompt(sessionId, [{ type: "text", text: "go" }]),
+    ).resolves.toMatchObject({ stopReason: "end_turn" });
+    await expect(client.steer(sessionId, [])).rejects.toThrow();
+    configureMockAgent({ scenario: "echo" });
+  });
+
   it("honors the @@mock: prompt directive for a single turn", async () => {
     const updates: SessionNotification[] = [];
     const { client, sessionId } = await connectedClient((n) => updates.push(n));

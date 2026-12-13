@@ -141,6 +141,29 @@ export class FakeAgent {
   deleteSessionParams: Json | null = null;
   /** `session/cancel` notification hook (the harness aborts its scenario). */
   onCancel: (params: Json, agent: FakeAgent) => void = () => {};
+  /** Advertise the steering convention (`_session/steering`) at
+   *  initialize, and take it. Off, the method is unknown, as on a harness
+   *  without it. */
+  steering = false;
+  /** `session/prompt` calls not yet answered: a steer lands only while one
+   *  runs. */
+  private promptsInFlight = 0;
+  /** Steers delivered but not yet read by the running turn (`nextSteer`). */
+  private steerBacklog: Json[] = [];
+  private steerWaiters: ((params: Json) => void)[] = [];
+  /** Scripted `_session/steering`: by default, delivered into the running
+   *  turn (read with `nextSteer`) while a prompt runs, and turned back as
+   *  `promptRequired` when none does — claude-agent-acp's behaviour under
+   *  `idleBehavior: "promptRequired"`. Throwing rejects the call. */
+  onSteer: (params: Json, agent: FakeAgent) => Promise<Json> = async (params) => {
+    if (this.promptsInFlight === 0) {
+      return { outcome: "promptRequired", reason: "noRunningTurn" };
+    }
+    const waiter = this.steerWaiters.shift();
+    if (waiter) waiter(params);
+    else this.steerBacklog.push(params);
+    return { outcome: "injected" };
+  };
   /** Captured params of the last `session/set_mode` / `session/set_model`
    *  / `session/set_config_option` call, keyed by method (MET-81). */
   setParams = new Map<string, Json>();
@@ -195,6 +218,27 @@ export class FakeAgent {
   /** Emit a session/update notification to the client. */
   update(sessionId: string, update: Json): void {
     this.notify("session/update", { sessionId, update });
+  }
+
+  /** The next message steered into the running turn (its `_session/steering`
+   *  params), or null when none arrives within `timeoutMs`. */
+  nextSteer(timeoutMs = Infinity): Promise<Json | null> {
+    const ready = this.steerBacklog.shift();
+    if (ready) return Promise.resolve(ready);
+    return new Promise((resolve) => {
+      const waiter = (params: Json) => {
+        clearTimeout(timer);
+        resolve(params);
+      };
+      const timer =
+        timeoutMs === Infinity
+          ? undefined
+          : setTimeout(() => {
+              this.steerWaiters = this.steerWaiters.filter((w) => w !== waiter);
+              resolve(null);
+            }, timeoutMs);
+      this.steerWaiters.push(waiter);
+    });
   }
 
   /** Send a request to the client (fs/*, request_permission) and await its reply. */
@@ -257,7 +301,7 @@ export class FakeAgent {
     switch (method) {
       case "initialize":
         this.initializeParams = params;
-        return this.respond(id, this.initializeResult);
+        return this.respond(id, this.initializeAnswer());
       case "session/new":
         return this.newSession(id, params);
       case "session/load":
@@ -269,7 +313,9 @@ export class FakeAgent {
       case "authenticate":
         return this.answer(id, -32000, () => this.onAuthenticate(params, this));
       case "session/prompt":
-        return this.answer(id, -32000, () => this.onPrompt(params, this));
+        return this.runPrompt(id, params);
+      case "_session/steering":
+        return this.steer(id, params);
       case "session/cancel":
         this.onCancel(params, this);
         return; // notification, no response
@@ -277,6 +323,32 @@ export class FakeAgent {
         if (this.handleSessionSetting(id, method, params)) return;
         if (id !== undefined) this.respondError(id, -32601, "not implemented");
     }
+  }
+
+  /** What `initialize` answers: the scripted result, steering advertised
+   *  on top when on. */
+  private initializeAnswer(): Json {
+    if (!this.steering) return this.initializeResult;
+    return {
+      ...this.initializeResult,
+      _meta: { ...this.initializeResult._meta, steering: { supported: true } },
+    };
+  }
+
+  /** `session/prompt`: the scripted turn, counted while it runs. */
+  private async runPrompt(id: number, params: Json): Promise<void> {
+    this.promptsInFlight++;
+    try {
+      await this.answer(id, -32000, () => this.onPrompt(params, this));
+    } finally {
+      this.promptsInFlight--;
+    }
+  }
+
+  /** `_session/steering`: scripted when steering is on, unknown when off. */
+  private steer(id: number, params: Json): Promise<void> | void {
+    if (!this.steering) return this.respondError(id, -32601, "not implemented");
+    return this.answer(id, -32603, () => this.onSteer(params, this));
   }
 
   /** `session/close` (scripted) and `session/delete` (always succeeds):
@@ -346,6 +418,9 @@ export type MockTurnContext = {
   notifyWatcher: (path: string) => Promise<void>;
   /** Fires on `session/cancel`; scenarios should return promptly after. */
   signal: AbortSignal;
+  /** The next message steered into this turn (its text), or null when none
+   *  arrives within `timeoutMs` or the turn is cancelled first. */
+  nextSteer: (timeoutMs: number) => Promise<string | null>;
   /** End the agent's "process": the transport closes with this reason, as
    *  a harness that crashed or was killed closes its pipe. */
   exit: (reason: string) => void;
@@ -549,6 +624,47 @@ export function longTranscript(
         markdownMessage(section, blocksPerMessage, seedLabel),
       );
     }
+    return { stopReason: "end_turn" };
+  };
+}
+
+export type SteerableOptions = {
+  /** Chunks of the first message streamed before waiting for a steer. */
+  chunks?: number;
+  /** Delay between chunks. */
+  delayMs?: number;
+  /** How long the turn waits for a steer before it ends on its own. */
+  waitMs?: number;
+};
+
+let steerableMessages = 0;
+
+/**
+ * A turn that can be steered, shaped after claude-agent-acp (MET-311
+ * probe): one message streams; a steer that lands is followed by a late
+ * chunk of that same message (the interrupted generation's tail, under its
+ * `messageId`), then the reply to the steer as a new message. Without a
+ * steer within `waitMs`, the turn ends after its first message.
+ */
+export function steerable(options: SteerableOptions = {}): MockScenario {
+  const { chunks = 4, delayMs = 40, waitMs = 3_000 } = options;
+  return async ({ emit, sleep, signal, nextSteer }) => {
+    const first = `mock_msg_${++steerableMessages}`;
+    const say = (messageId: string, text: string) =>
+      emit({
+        sessionUpdate: "agent_message_chunk",
+        messageId,
+        content: { type: "text", text },
+      });
+    for (let part = 1; part <= chunks && !signal.aborted; part++) {
+      say(first, `Working on part ${part}. `);
+      await sleep(delayMs);
+    }
+    const steered = await nextSteer(waitMs);
+    if (steered === null || signal.aborted) return;
+    say(first, "(interrupted)");
+    await sleep(delayMs);
+    say(`mock_msg_${++steerableMessages}`, `Steered: ${steered}`);
     return { stopReason: "end_turn" };
   };
 }
@@ -1103,6 +1219,9 @@ export type MockAgentConfig = {
   /** Commands and skills every mock session reports right after
    *  `session/new`, as Claude does. Default: none. */
   commands?: Json[];
+  /** Mock agents spawned from now on advertise steering
+   *  (`_session/steering`), as claude-agent-acp does. Default: off. */
+  steering?: boolean;
 };
 
 let registry: Map<string, MockScenarioFactory> | null = null;
@@ -1113,6 +1232,7 @@ function scenarioRegistry(): Map<string, MockScenarioFactory> {
     ["echo", () => echo()],
     ["longTranscript", (options) => longTranscript(options ?? {})],
     ["replay", (options) => replay(options)],
+    ["steerable", (options) => steerable(options ?? {})],
     ...Object.entries(MISBEHAVIOURS).map(
       ([name, { play }]): [string, MockScenarioFactory] => [name, play],
     ),
@@ -1309,6 +1429,22 @@ function attachScenarioAgent(
 
   agent.onCancel = () => currentAbort?.abort();
 
+  // Steering is advertised per spawn, as a real harness advertises it at
+  // initialize. A steered message joins the history the way a harness
+  // keeps it: as one more user message of the session.
+  agent.steering = activeConfig.steering === true;
+  const steerByDefault = agent.onSteer;
+  agent.onSteer = async (params, self) => {
+    const answer = await steerByDefault(params, self);
+    if (answer?.outcome === "injected") {
+      recordMockUpdate(params.sessionId, {
+        sessionUpdate: "user_message_chunk",
+        content: { type: "text", text: promptText(params) },
+      });
+    }
+    return answer;
+  };
+
   agent.onPrompt = async (params) => {
     lastMockPromptParams = params;
     const text = promptText(params);
@@ -1359,6 +1495,16 @@ function attachScenarioAgent(
         writeNatively: (path, content) =>
           writeNatively(needHost(), path, content),
         notifyWatcher: (path) => notifyWatcher(needHost(), workspacePath, path),
+        nextSteer: async (timeoutMs) => {
+          if (abort.signal.aborted) return null;
+          const steered = await Promise.race([
+            agent.nextSteer(timeoutMs),
+            new Promise<null>((resolve) =>
+              abort.signal.addEventListener("abort", () => resolve(null), { once: true }),
+            ),
+          ]);
+          return steered ? promptText(steered) : null;
+        },
         exit: (reason) => void agentSide.close(new AgentTransportError("closed", reason)),
       });
       return (

@@ -27,16 +27,24 @@ export async function startMockSession(
   session?: Record<string, unknown>,
   /** Commands and skills the mock agent reports right after `session/new`. */
   commands?: Record<string, unknown>[],
+  /** The rest of the mock's config, set before the harness spawns: what it
+   *  advertises at `initialize` (`steering`) is read then. */
+  config?: Record<string, unknown>,
 ): Promise<void> {
   await openWorkspace(page, workspacePath);
   // The open set is persisted, so a reload with the sessions view in the
   // URL comes back into the same workspace.
   await page.goto("/?sidebarView=sessions");
-  if (session || commands) {
+  if (session || commands || config) {
     await page.evaluate(
-      ({ session, commands }) =>
-        (window as any).__mockAgent.configure({ scenario: "echo", session, commands }),
-      { session, commands },
+      ({ session, commands, config }) =>
+        (window as any).__mockAgent.configure({
+          scenario: "echo",
+          session,
+          commands,
+          ...config,
+        }),
+      { session, commands, config },
     );
   }
   await page
@@ -81,8 +89,8 @@ export async function sendAndSettle(page: Page, text: string): Promise<void> {
 }
 
 /** The composer's morphing action button, by its current mode. */
-export function composerButton(page: Page, mode: "send" | "queue" | "stop") {
-  const name = { send: "Send (⏎)", queue: "Queue (⏎)", stop: "Stop" }[mode];
+export function composerButton(page: Page, mode: "send" | "stop") {
+  const name = { send: "Send (⏎)", stop: "Stop" }[mode];
   return page.getByRole("button", { name, exact: true });
 }
 
