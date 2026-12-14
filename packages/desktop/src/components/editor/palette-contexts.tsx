@@ -5,7 +5,10 @@
  */
 import { CommandGroup } from "@notefig/ui/command";
 import { useSessionMenuActions } from "@/components/agent/session-actions";
-import { useFileActions } from "@/components/editor/file-actions";
+import {
+  useFileActions,
+  type FileActionOptions,
+} from "@/components/editor/file-actions";
 import type { FileTreeMode } from "@/components/editor/file-tree";
 import {
   CommandActionItems,
@@ -15,21 +18,22 @@ import type { AgentTaskRow } from "@/modules/agents/agent-collections";
 import { useTaskRow } from "@/modules/agents/react";
 import { parseTabId } from "@/modules/tabs/tab-id";
 import { getFileName } from "@/utils/fs";
+import { deriveProjectName } from "@/hooks/use-recent-projects";
 
 type OnRun = (run: () => void) => void;
-type Tree = { root: string; edit: (mode: FileTreeMode) => void };
+type Tree = NonNullable<FileActionOptions["tree"]>;
 
 export function PaletteContexts({
   activeTabId,
   workspacePath,
-  workspaceContext,
+  workspaceActions,
   editFileTree,
   onRun,
 }: {
   activeTabId: string | null;
   /** The sidebar's workspace, whose tree renames and deletes in place. */
   workspacePath: string;
-  workspaceContext: { name: string; actions: MenuActions };
+  workspaceActions: MenuActions;
   editFileTree?: (mode: FileTreeMode) => void;
   onRun: OnRun;
 }) {
@@ -44,8 +48,8 @@ export function PaletteContexts({
         />
       )}
       <CommandActionItems
-        context={workspaceContext.name}
-        actions={workspaceContext.actions}
+        context={deriveProjectName(workspacePath)}
+        actions={workspaceActions}
         onRun={onRun}
       />
     </CommandGroup>

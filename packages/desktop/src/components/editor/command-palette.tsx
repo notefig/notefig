@@ -68,7 +68,6 @@ import { FEEDBACK_HOTKEY } from "@/modules/feedback/react";
 import type { FileTreeMode } from "./file-tree";
 import { PaletteContexts } from "./palette-contexts";
 import { useWorkspaceActions } from "./workspace-actions";
-import { deriveProjectName } from "@/hooks/use-recent-projects";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -680,10 +679,7 @@ export function CommandPalette(props: CommandPaletteProps) {
               <PaletteContexts
                 activeTabId={activeTabId}
                 workspacePath={workspacePath}
-                workspaceContext={{
-                  name: deriveProjectName(workspacePath),
-                  actions: workspace.actionsOf(workspacePath),
-                }}
+                workspaceActions={workspace.actionsOf(workspacePath)}
                 // A tree edit hands the focus to the tree's name field or
                 // its delete confirmation, not back to the tab.
                 editFileTree={
