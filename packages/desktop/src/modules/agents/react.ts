@@ -10,14 +10,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useLiveQuery, eq, and, inArray } from "@tanstack/react-db";
 import {
-  buildHarnessResumeCommand,
   transcriptRows,
   type HarnessDefinition,
   type ProbedHarness,
   type TranscriptRow,
 } from "@notefig/shared/agent";
 import { workspaceKey } from "@/utils/path";
-import { getDesktopOs } from "@/utils/platform";
 import i18n from "@/utils/intl";
 import {
   type AgentStore,
@@ -28,7 +26,6 @@ import {
 } from "@/modules/agents/agent-collections";
 import type { AgentsApi } from "@/modules/agents/agents";
 import {
-  harnessDefinition,
   harnessLabel,
   harnessSettingsRows,
   pickableHarnesses,
@@ -48,7 +45,6 @@ export type {
   AgentEntryType,
   AgentPermissionRequestRow,
 } from "@/modules/agents/agent-collections";
-import { APP_BUILT_IN_HARNESSES } from "./mock-mode";
 import { COMPACT_SUGGESTED_AT, contextFill } from "./compaction";
 
 /** The task's collection row; undefined until it exists (or after deletion). */
@@ -294,89 +290,6 @@ function toTaskMeta(
     isError: task.status === "error",
     isUnavailable: task.status === "unavailable",
   };
-}
-
-function isWorking(task: AgentTaskRow): boolean {
-  return task.status === "running" || task.status === "starting";
-}
-
-/**
- * The actions a session row can offer, derived from the task in one place —
- * consumers never join task rows with harness config or interpret status
- * enums themselves.
- */
-export type AgentSessionActions = {
-  /** The raw ACP session id (harness-minted, NOT taskId); null until the
-   *  session handshake has completed. */
-  sessionId: string | null;
-  /** Refresh is a between-turns action only: mid-turn the session can't be
-   *  reloaded (and the fork hazard says it must not be); "starting" is
-   *  already a load in flight, and error/unavailable have no live session
-   *  worth re-reading. */
-  canRefresh: boolean;
-  /** Terminal resume command from the harness's `resumeCommand` template
-   *  (per-machine overrides included). `supported: false` — the harness
-   *  declares no template: hide the control. `command: null` while
-   *  supported — no session id yet: disable it. */
-  resume: { supported: boolean; command: string | null };
-};
-
-export function useSessionActions(task: AgentTaskRow): AgentSessionActions {
-  // As configured, whether or not the pickers offer it now (disabled or
-  // undiscovered), so its sessions keep their affordances.
-  const rows = useHarnessRows();
-  const harness = useMemo(
-    () =>
-      harnessDefinition(rows, task.harnessId) ??
-      APP_BUILT_IN_HARNESSES.find((builtIn) => builtIn.id === task.harnessId),
-    [rows, task.harnessId],
-  );
-  const sessionId = task.sessionId ?? null;
-  return {
-    sessionId,
-    canRefresh:
-      task.status === "idle" ||
-      task.status === "cancelled" ||
-      task.status === "restored",
-    resume:
-      harness?.resumeCommand === undefined
-        ? { supported: false, command: null }
-        : {
-            supported: true,
-            command: sessionId
-              ? buildHarnessResumeCommand(
-                  harness,
-                  {
-                    sessionId,
-                    workspacePath: task.workspacePath,
-                  },
-                  // The copy target is the user's default terminal:
-                  // PowerShell on Windows, a POSIX shell elsewhere.
-                  getDesktopOs() === "windows" ? "powershell" : "posix",
-                )
-              : null,
-          },
-  };
-}
-
-/**
- * Running/starting task counts per workspaceKey — the close-workspace
- * confirmation reads this.
- */
-export function useRunningTaskCounts(): Map<string, number> {
-  const { agentStore: store } = useCore();
-  const { data: tasks = [] } = useLiveQuery((q) =>
-    q.from({ task: store.tasks }),
-  );
-  return useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const task of tasks) {
-      if (!isWorking(task)) continue;
-      const key = workspaceKey(task.workspacePath);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return counts;
-  }, [tasks]);
 }
 
 /**

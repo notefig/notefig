@@ -4,16 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { CoreProvider } from "@notefig/core/react";
 import type { AgentTaskRow } from "@/modules/agents/agent-collections";
 
-// The row's menu reads its harness's actions; what they are is
-// useSessionActions' own business (and its own tests').
 vi.mock("@/modules/agents/react", () => ({
   describeTaskMeta: () => null,
   useAgentTaskList: () => [],
-  useSessionActions: () => ({
-    sessionId: null,
-    canRefresh: false,
-    resume: { supported: false, command: null },
-  }),
 }));
 
 import { SessionRow } from "@/components/agent/sessions-panel";
@@ -47,7 +40,11 @@ function renderRow() {
   act(() =>
     root!.render(
       createElement(CoreProvider, {
-        core: { agents: { task: () => ({}) } } as never,
+        // No harness rows: the menu reads the built-in harness's actions.
+        core: {
+          agents: { task: () => ({}) },
+          harnesses: { collection: new Map() },
+        } as never,
         children: createElement(SessionRow, {
           task,
           meta: "now",

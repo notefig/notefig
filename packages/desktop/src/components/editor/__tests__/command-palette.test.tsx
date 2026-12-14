@@ -12,7 +12,11 @@ import type { WorkspaceFiles } from "@/modules/files";
 import { kvModule } from "@/modules/kv";
 import { createFeedback, type FeedbackApi } from "@/modules/feedback";
 import { workspacesModule } from "@/modules/workspaces";
+import { editorsModule } from "@/modules/editors";
+import { actionContextsModule } from "@/modules/action-contexts";
+import { fileActions } from "../file-actions";
 import { path as pathutil } from "@/utils/path";
+import type { IPlatformAdapter } from "@/adapters/platform-adapter.interface";
 
 // Real TanStack DB collections over a listing handed to them — file
 // results come from the actual metadata collection through useFileSearch.
@@ -41,7 +45,17 @@ let root: Root | null = null;
 const openFile = vi.fn().mockReturnValue(true);
 const openUsageSettings = vi.fn();
 
-function renderPalette() {
+/** `core` with some of its members swapped (its getters kept). */
+function withStubs(core: Core, stubs: Record<string, unknown>): Core {
+  return new Proxy(core, {
+    get: (target, key) =>
+      typeof key === "string" && key in stubs
+        ? stubs[key]
+        : Reflect.get(target, key),
+  });
+}
+
+function renderPalette(props: { activeTabId?: string } = {}) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -54,12 +68,16 @@ function renderPalette() {
           defaultTheme: "light",
           children: createElement(CoreProvider, {
             // A real test core, with tab opens recorded instead of applied.
-            core: { ...testCore, tabs: { open: openFile } } as never,
+            core: withStubs(testCore, {
+              tabs: { open: openFile },
+            }),
             children: createElement(CommandPalette, {
               open: true,
               workspacePath: WS,
               onOpenChange: vi.fn(),
               onOpenUsageSettings: openUsageSettings,
+              onNewFile: vi.fn(),
+              ...props,
             }),
           }),
         }),
@@ -123,9 +141,15 @@ beforeEach(async () => {
       kvModule,
       filesModuleOf([files, files2]),
       workspacesModule,
+      editorsModule,
+      actionContextsModule,
       defineModule({ name: "feedback", register: () => feedback }),
     ],
-    platform: { gitHttp: { supported: false, request: vi.fn() } },
+    platform: {
+      gitHttp: { supported: false, request: vi.fn() },
+      // The web's: no file manager to reveal in.
+      ui: {} as IPlatformAdapter["ui"],
+    },
   });
   testCore.boot();
   await testCore.workspace(WS).open();
@@ -185,7 +209,7 @@ describe("CommandPalette file search", () => {
     await typeQuery("create");
     const labels = itemLabels().join("\n");
     expect(labels).toContain("New file");
-    expect(labels).not.toContain("Toggle Theme");
+    expect(labels).not.toContain("Toggle theme");
   });
 
   it("lists matching commands above file results (Linear-style quick results)", async () => {
@@ -193,7 +217,7 @@ describe("CommandPalette file search", () => {
     await act(async () => {});
     await typeQuery("theme");
     const labels = itemLabels();
-    const commandIndex = labels.findIndex((l) => l.includes("Toggle Theme"));
+    const commandIndex = labels.findIndex((l) => l.includes("Toggle theme"));
     const fileIndex = labels.findIndex((l) => l.includes("theme.md"));
     expect(commandIndex).toBeGreaterThanOrEqual(0);
     expect(fileIndex).toBeGreaterThan(commandIndex);
@@ -260,17 +284,93 @@ describe("CommandPalette help commands", () => {
 });
 
 describe("CommandPalette settings commands", () => {
-  it("opens usage settings from the Open Usage command", async () => {
+  it("opens usage settings from the Open usage command", async () => {
     renderPalette();
     await act(async () => {});
     await typeQuery("usage");
     const item = [...document.querySelectorAll("[cmdk-item]")].find((el) =>
-      (el.textContent ?? "").includes("Open Usage"),
+      (el.textContent ?? "").includes("Open usage"),
     ) as HTMLElement;
     expect(item).toBeTruthy();
     await act(async () => {
       item.click();
     });
     expect(openUsageSettings).toHaveBeenCalled();
+  });
+});
+
+describe("CommandPalette contexts", () => {
+  const NOTES = `${WS}/notes.md`;
+  const edit = vi.fn();
+
+  /** What a file tab registers while it is up (`tab-types.tsx`). */
+  function registerFileTab(path: string) {
+    testCore.actionContexts.register(path, {
+      name: pathutil.basename(path),
+      actions: () => fileActions(testCore, path, { tree: { root: WS, edit } }),
+    });
+  }
+
+  function item(label: string) {
+    return [...document.querySelectorAll("[cmdk-item]")].find(
+      (el) => el.textContent === label,
+    ) as HTMLElement | undefined;
+  }
+
+  beforeEach(() => {
+    registerFileTab(NOTES);
+    registerFileTab(`${WS}/theme.md`);
+  });
+
+  it("leads with the tab in front's actions, and no other tab's", async () => {
+    renderPalette({ activeTabId: NOTES });
+    await act(async () => {});
+    const labels = itemLabels();
+    expect(labels[0]).toBe("notes.mdCopy path");
+    expect(
+      labels.findIndex((label) => label.includes("New file")),
+    ).toBeGreaterThan(0);
+    expect(labels.join("\n")).not.toContain("theme.mdCopy path");
+  });
+
+  it("finds a context's action by the context's name and the action's", async () => {
+    renderPalette({ activeTabId: NOTES });
+    await act(async () => {});
+    await typeQuery("notes copy");
+    expect(itemLabels()).toContain("notes.mdCopy path");
+    expect(itemLabels().join("\n")).not.toContain("New file");
+  });
+
+  it("copies the tab's path", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderPalette({ activeTabId: NOTES });
+    await act(async () => {});
+    await act(async () => item("notes.mdCopy path")!.click());
+    expect(writeText).toHaveBeenCalledWith(NOTES);
+  });
+
+  it("renames and deletes through the file tree, where it can", async () => {
+    renderPalette({ activeTabId: NOTES });
+    await act(async () => {});
+    await act(async () => item("notes.mdRename")!.click());
+    expect(edit).toHaveBeenLastCalledWith({ type: "renaming", path: NOTES });
+    await act(async () => item("notes.mdDelete")!.click());
+    expect(edit).toHaveBeenLastCalledWith({
+      type: "deleting",
+      path: NOTES,
+      itemType: "file",
+    });
+  });
+
+  it("offers no tree edits for a file outside the sidebar's workspace", async () => {
+    registerFileTab(`${WS2}/shared.md`);
+    renderPalette({ activeTabId: `${WS2}/shared.md` });
+    await act(async () => {});
+    expect(item("shared.mdCopy path")).toBeTruthy();
+    expect(item("shared.mdRename")).toBeUndefined();
   });
 });

@@ -54,6 +54,7 @@ import { projectSettingsModule } from "@/modules/project-settings";
 import { lastToolModule, sidebarViewModule } from "@/modules/sidebar-view";
 import { pinchZoomModule } from "@/modules/pinch-zoom";
 import { contextMenuModule } from "@/modules/context-menu";
+import { actionContextsModule } from "@/modules/action-contexts";
 import { workspaceKey } from "@/utils/path";
 
 /** What every root that renders a workspace needs running. */
@@ -106,6 +107,8 @@ export function runtimeModules(): AnyModule[] {
     roundNotificationsModule,
     // "Send Feedback": `available` only in builds given a support URL.
     feedbackModule,
+    // What the tab in front and the workspace offer the command palette.
+    actionContextsModule,
   ];
 }
 

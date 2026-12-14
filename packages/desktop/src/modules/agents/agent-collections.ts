@@ -411,6 +411,11 @@ export const agentStoreModule = defineModule({
   register: (ctx) => createAgentStore(ctx.use("platform").db.get()),
 });
 
+/** A task mid-run: closing its workspace would interrupt it. */
+export function isWorking(task: Pick<AgentTaskRow, "status">): boolean {
+  return task.status === "running" || task.status === "starting";
+}
+
 /**
  * Whether a session with no runtime can be brought back by session/load:
  * one put to sleep ("restored", a workspace closed or the app restarted),

@@ -1,18 +1,29 @@
 /**
  * Tab types — the render registry. One entry per `TabKind` says what a tab
- * of that kind is called and what goes inside it; `useTabElements` turns the
- * open tab ids into `<Dockable.Tab>` elements from those entries.
+ * of that kind is called, what goes inside it, and what it offers the
+ * command palette while it is up (`useActionContext`); `useTabElements`
+ * turns the open tab ids into `<Dockable.Tab>` elements from those entries.
  *
  * The pairing with `tab-controllers.ts` is deliberate: that module is what a
  * tab type exposes to the app, this one is what it shows. Adding a tab type
  * means an id scheme (`tab-id.ts`), a controller, and an entry here — no
  * edits to the workspace shell, the hotkeys, or the focus layer.
  */
-import { useMemo, useRef, type ReactElement, type ReactNode } from "react";
+import {
+  useContext,
+  useMemo,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Dockable } from "@/components/dockable";
 import type { TabProps } from "@/components/dockable";
+import { useCore } from "@notefig/core/react";
 import { AgentChatTab } from "@/components/agent/agent-chat-tab";
+import { sessionMenuActions } from "@/components/agent/session-actions";
+import { FileTreeContext, fileActions } from "@/components/editor/file-actions";
+import { useActionContext } from "@/modules/action-contexts/react";
 import { ReleaseNotesTab } from "@/components/release-notes-tab";
 import { PolymorphicEditor } from "@/components/editor/polymorphic-editor";
 import { useOpenFileRows } from "@/modules/files/react";
@@ -22,7 +33,12 @@ import { useProjectSettings } from "@/modules/project-settings/react";
 import type { FileEntry } from "@/utils/fs";
 import { getFileName } from "@/utils/fs";
 import { latestReleaseTitle } from "@/utils/release-notes";
-import { parseTabId, type TabKind, type TabRef } from "@/modules/tabs/tab-id";
+import {
+  agentTabId,
+  parseTabId,
+  type TabKind,
+  type TabRef,
+} from "@/modules/tabs/tab-id";
 
 /** Everything the open tabs need in order to render, gathered once. */
 export interface TabRenderContext {
@@ -81,6 +97,11 @@ function FileTabInWorkspace({
 }) {
   const [row] = useOpenFileRows(workspacePath, [path]);
   const { settings } = useProjectSettings(workspacePath);
+  const core = useCore();
+  const tree = useContext(FileTreeContext);
+  useActionContext(path, getFileName(path), () =>
+    fileActions(core, path, { tree }),
+  );
   if (!row) return null;
   return (
     <div dir={settings.direction} className="contents">
@@ -108,6 +129,15 @@ const fileTab: TabTypeDefinition<"file"> = {
   },
 };
 
+function AgentTab({ taskId, title }: { taskId: string; title: string }) {
+  const core = useCore();
+  useActionContext(agentTabId(taskId), title, () => {
+    const task = core.agentStore.tasks.get(taskId);
+    return task ? sessionMenuActions(core, task) : [];
+  });
+  return <AgentChatTab taskId={taskId} />;
+}
+
 const agentTab: TabTypeDefinition<"agent"> = {
   build(ref, { agentTaskRows }) {
     const task = agentTaskRows.find(
@@ -125,7 +155,7 @@ const agentTab: TabTypeDefinition<"agent"> = {
       // Only the title is read here; the tab subscribes to everything else
       // about the session itself.
       deps: [ref.taskId, task.title],
-      content: <AgentChatTab taskId={ref.taskId} />,
+      content: <AgentTab taskId={ref.taskId} title={task.title} />,
     };
   },
 };

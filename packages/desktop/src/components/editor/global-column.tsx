@@ -6,7 +6,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@notefig/ui/tooltip";
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
   ContextMenuTrigger,
 } from "@notefig/ui/context-menu";
 import {
@@ -18,7 +17,8 @@ import {
   DropdownMenuTrigger,
 } from "@notefig/ui/dropdown-menu";
 import { cn } from "@notefig/ui/utils";
-import { useCloseWorkspace } from "@/components/editor/close-workspace-dialog";
+import { useWorkspaceActions } from "@/components/editor/workspace-actions";
+import { MenuActionItems } from "@/components/menu-actions";
 import { useAttention } from "@/hooks/use-attention";
 import { useOpenWorkspaces } from "@/modules/workspaces/react";
 import {
@@ -60,7 +60,7 @@ export function GlobalColumn({
   const { t } = useTranslation();
   const rows = useOpenWorkspaces();
   const { overall, items } = useAttention();
-  const { requestClose, dialog } = useCloseWorkspace();
+  const { actionsOf, dialog } = useWorkspaceActions();
   const focusedKey = workspaceKey(workspacePath);
 
   return (
@@ -116,9 +116,7 @@ export function GlobalColumn({
                 </div>
               </ContextMenuTrigger>
               <ContextMenuContent>
-                <ContextMenuItem onSelect={() => requestClose(row.path)}>
-                  {t("closeWorkspaceAction")}
-                </ContextMenuItem>
+                <MenuActionItems actions={actionsOf(row.path)} />
               </ContextMenuContent>
             </ContextMenu>
           );
