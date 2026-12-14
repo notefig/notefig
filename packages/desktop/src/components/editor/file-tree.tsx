@@ -1,22 +1,11 @@
-import { FilePlus, FolderOpen, FolderPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   FileTree as TreesFileTree,
   type FileTreeProps as TreesFileTreeProps,
 } from "@pierre/trees/react";
-// Pierre's set, matching the rows @pierre/trees draws beside this menu.
-// The menu's items size them ([&_svg]:size-3.5) and they default to
-// `currentcolor`, so nothing is passed at the call sites.
-import { IconBin, IconPencil } from "@pierre/icons";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@notefig/ui/context-menu";
-import { OpenInNewTabIcon, openIntentOf } from "@notefig/ui/open-intent";
+import { ContextMenu, ContextMenuTrigger } from "@notefig/ui/context-menu";
+import { openIntentOf } from "@notefig/ui/open-intent";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +36,7 @@ import {
 } from "@/modules/scratchpads";
 import { moveIntoFolder } from "@/utils/drop-actions";
 import { attachTreeStatHydration } from "./tree-stat-hydration";
-import { reveal, revealLabel } from "./reveal-in-folder";
+import { FileMenu } from "./file-actions";
 import type { ExpansionMemory } from "@/modules/tree-expansion";
 import { resetTree, type WorkspaceTreeModel } from "@/modules/tree-model";
 
@@ -55,7 +44,8 @@ import { resetTree, type WorkspaceTreeModel } from "@/modules/tree-model";
 export type FileTreeMode =
   | { type: "idle" }
   | { type: "renaming"; path: string }
-  | { type: "creating"; parentPath: string; itemType: "file" | "directory" };
+  | { type: "creating"; parentPath: string; itemType: "file" | "directory" }
+  | { type: "deleting"; path: string; itemType: "file" | "directory" };
 
 export const FILE_TREE_IDLE: FileTreeMode = { type: "idle" };
 
@@ -153,7 +143,6 @@ function FileTreeInner({
 }) {
   const { t } = useTranslation();
   const core = useCore();
-  const { ui } = core.platform;
   const { metadata } = files.collections;
 
   const toAbs = useCallback(
@@ -608,6 +597,9 @@ function FileTreeInner({
       model.scrollToPath(candidate);
       model.startRenaming(candidate, { removeIfCanceled: true });
       onModeChange(FILE_TREE_IDLE);
+    } else if (mode.type === "deleting") {
+      setPendingDelete({ path: mode.path, type: mode.itemType });
+      onModeChange(FILE_TREE_IDLE);
     }
   }, [mode, entry, model, basePath, toRel, onModeChange]);
 
@@ -634,87 +626,16 @@ function FileTreeInner({
     [findRowInComposedPath, model],
   );
 
-  const renderRowMenu = (item: MenuRow) => {
-    const abs = toAbs(item.path);
-    // App-owned paths (.notefig and its scratchpads folder) can't be
-    // renamed or deleted; creating files inside them stays allowed.
-    const isProtected = isProtectedTreePath(item.path.replace(/\/+$/, ""));
-    return (
-      <ContextMenuContent
-        onCloseAutoFocus={(event) => {
-          // Back to the row, as the tree's keyboard expects; not when the
-          // menu started a rename, whose input has the focus.
-          event.preventDefault();
-          if (!renamingFromMenuRef.current) model.getItem(item.path)?.focus();
-        }}
-      >
-        {item.kind === "file" && (
-          <ContextMenuItem
-            onSelect={() => openFileAtPath(item.path, { intent: "new-tab" })}
-          >
-            <OpenInNewTabIcon />
-            {t("openInNewTab")}
-          </ContextMenuItem>
-        )}
-        {ui.revealInFolder && (
-          <ContextMenuItem onSelect={() => reveal(ui, abs)}>
-            <FolderOpen />
-            {t(revealLabel())}
-          </ContextMenuItem>
-        )}
-        {item.kind === "directory" && (
-          <>
-            <ContextMenuItem
-              onSelect={() =>
-                onModeChange({
-                  type: "creating",
-                  parentPath: abs,
-                  itemType: "file",
-                })
-              }
-            >
-              <FilePlus />
-              {t("newFile", "New File")}
-            </ContextMenuItem>
-            <ContextMenuItem
-              onSelect={() =>
-                onModeChange({
-                  type: "creating",
-                  parentPath: abs,
-                  itemType: "directory",
-                })
-              }
-            >
-              <FolderPlus />
-              {t("newFolder", "New Folder")}
-            </ContextMenuItem>
-          </>
-        )}
-        {!isProtected && (
-          <>
-            <ContextMenuItem
-              disabled={containsOpenTab(abs)}
-              onSelect={() => {
-                renamingFromMenuRef.current = true;
-                model.startRenaming(item.path);
-              }}
-            >
-              <IconPencil />
-              {t("rename", "Rename")}
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem
-              className="text-destructive focus:text-destructive"
-              onSelect={() => setPendingDelete({ path: abs, type: item.kind })}
-            >
-              <IconBin />
-              {t("delete", "Delete")}
-            </ContextMenuItem>
-          </>
-        )}
-      </ContextMenuContent>
-    );
-  };
+  // The row's menu edits through the tree's own mode, as the palette does.
+  // A rename or create hands the focus to its name field, so closing the
+  // menu doesn't put it back on the row.
+  const editFromMenu = useCallback(
+    (next: FileTreeMode) => {
+      renamingFromMenuRef.current = next.type !== "deleting";
+      onModeChange(next);
+    },
+    [onModeChange],
+  );
 
   // The keyboard's way to a row's menu (Shift+F10, the menu key): the
   // same right-click, at the focused row, so it opens there.
@@ -893,7 +814,27 @@ function FileTreeInner({
           )}
         </div>
       </ContextMenuTrigger>
-      {menuRow && renderRowMenu(menuRow)}
+      {menuRow && (
+        <FileMenu
+          path={toAbs(menuRow.path)}
+          kind={menuRow.kind}
+          tree={{ root: basePath, edit: editFromMenu }}
+          renameBlocked={containsOpenTab(toAbs(menuRow.path))}
+          onOpenInNewTab={
+            menuRow.kind === "file"
+              ? () => openFileAtPath(menuRow.path, { intent: "new-tab" })
+              : undefined
+          }
+          onCloseAutoFocus={(event) => {
+            // Back to the row, as the tree's keyboard expects; not when the
+            // menu started a rename, whose input has the focus.
+            event.preventDefault();
+            if (!renamingFromMenuRef.current) {
+              model.getItem(menuRow.path)?.focus();
+            }
+          }}
+        />
+      )}
     </ContextMenu>
   );
 }

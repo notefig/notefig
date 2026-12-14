@@ -24,6 +24,8 @@ export interface WorkspaceCommandsOptions {
 
 export interface WorkspaceCommands {
   handleNewScratchpad: () => void;
+  /** Rename, delete or create in the file tree, showing it first. */
+  editFileTree: (mode: FileTreeMode) => void;
   handleNewFile: () => void;
   handleNewDirectory: () => void;
   /** Undo/redo inside the focused tab, if its type keeps a history. */
@@ -66,23 +68,35 @@ export function useWorkspaceCommands({
     core.workspace(workspacePath).scratchpads.createAndOpen();
   }, [core, workspacePath]);
 
-  const handleNewFile = useCallback(() => {
-    showFileTree();
-    setFileTreeMode({
-      type: "creating",
-      parentPath: workspacePath,
-      itemType: "file",
-    });
-  }, [workspacePath, showFileTree, setFileTreeMode]);
+  // File tree edits land in the tree's inline name input or its delete
+  // confirmation, so the tree comes into view first.
+  const editFileTree = useCallback(
+    (mode: FileTreeMode) => {
+      showFileTree();
+      setFileTreeMode(mode);
+    },
+    [showFileTree, setFileTreeMode],
+  );
 
-  const handleNewDirectory = useCallback(() => {
-    showFileTree();
-    setFileTreeMode({
-      type: "creating",
-      parentPath: workspacePath,
-      itemType: "directory",
-    });
-  }, [workspacePath, showFileTree, setFileTreeMode]);
+  const handleNewFile = useCallback(
+    () =>
+      editFileTree({
+        type: "creating",
+        parentPath: workspacePath,
+        itemType: "file",
+      }),
+    [workspacePath, editFileTree],
+  );
+
+  const handleNewDirectory = useCallback(
+    () =>
+      editFileTree({
+        type: "creating",
+        parentPath: workspacePath,
+        itemType: "directory",
+      }),
+    [workspacePath, editFileTree],
+  );
 
   const runHistoryAction = useCallback(
     (action: "undo" | "redo") => {
@@ -144,6 +158,7 @@ export function useWorkspaceCommands({
 
   return {
     handleNewScratchpad,
+    editFileTree,
     handleNewFile,
     handleNewDirectory,
     runHistoryAction,

@@ -7,28 +7,14 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Check,
-  ChevronDown,
-  Copy,
-  Plus,
-  RefreshCw,
-  Square,
-  Terminal,
-  Trash2,
-} from "lucide-react";
+import { Check, ChevronDown, Plus, Square } from "lucide-react";
 import type { HarnessDefinition } from "@notefig/shared/agent";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
 import { SessionGlyph } from "@/components/agent/session-glyph";
+import { SessionRowMenu } from "@/components/agent/session-menu";
 import { Button } from "@notefig/ui/button";
 import { ButtonGroup } from "@notefig/ui/button-group";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@notefig/ui/context-menu";
+import { ContextMenu, ContextMenuTrigger } from "@notefig/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,15 +32,12 @@ import {
   AlertDialogTitle,
 } from "@notefig/ui/alert-dialog";
 import { cn } from "@notefig/ui/utils";
-import { OpenInNewTabMenuItem } from "@notefig/ui/open-in-new-tab-item";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
-import { copyTextToClipboard } from "@notefig/ui/clipboard";
 import type { AgentTaskRow } from "@/modules/agents/agent-collections";
 import {
   describeTaskMeta,
   useAgentTaskList,
   type AgentTaskMeta,
-  useSessionActions,
 } from "@/modules/agents/react";
 import { useCore } from "@notefig/core/react";
 import { agentTabId } from "@/modules/tabs";
@@ -301,80 +284,6 @@ export function SessionRow({
       </ContextMenuTrigger>
       <SessionRowMenu task={task} onOpenInNewTab={() => onOpen("new-tab")} />
     </ContextMenu>
-  );
-}
-
-/**
- * The session row's context menu: open its chat in a new tab (the item
- * every openable row's menu leads with), refresh from the harness store,
- * copy the session id / terminal resume command, delete. The right-click-then-click
- * gesture is deliberate enough that delete needs no extra confirm step (it
- * replaced the MET-91 two-step inline trash button).
- */
-export function SessionRowMenu(props: {
-  task: AgentTaskRow;
-  onOpenInNewTab: () => void;
-}) {
-  // The content mounts only while the menu is open, so a list of rows
-  // doesn't each read the harnesses (`useSessionActions`) until one opens.
-  return (
-    <ContextMenuContent>
-      <SessionRowMenuItems {...props} />
-    </ContextMenuContent>
-  );
-}
-
-function SessionRowMenuItems({
-  task,
-  onOpenInNewTab,
-}: {
-  task: AgentTaskRow;
-  onOpenInNewTab: () => void;
-}) {
-  const { t } = useTranslation();
-  const { agents } = useCore();
-  const actions = useSessionActions(task);
-  return (
-    <>
-      <OpenInNewTabMenuItem
-        label={t("openInNewTab")}
-        onSelect={onOpenInNewTab}
-      />
-      <ContextMenuSeparator />
-      <ContextMenuItem
-        disabled={!actions.canRefresh}
-        onSelect={() => agents.task(task.taskId).refresh()}
-      >
-        <RefreshCw />
-        {t("agentRefreshSession")}
-      </ContextMenuItem>
-      <ContextMenuItem
-        disabled={actions.sessionId === null}
-        onSelect={() => void copyTextToClipboard(actions.sessionId ?? "")}
-      >
-        <Copy />
-        {t("agentCopySessionId")}
-      </ContextMenuItem>
-      {actions.resume.supported && (
-        <ContextMenuItem
-          disabled={actions.resume.command === null}
-          onSelect={() =>
-            void copyTextToClipboard(actions.resume.command ?? "")
-          }
-        >
-          <Terminal />
-          {t("agentCopyResumeCommand")}
-        </ContextMenuItem>
-      )}
-      <ContextMenuSeparator />
-      <ContextMenuItem
-        className="text-destructive focus:text-destructive"
-        onSelect={() => void agents.task(task.taskId).delete()}
-      >
-        <Trash2 />
-        {t("agentDeleteSession")}
-      </ContextMenuItem>
-    </>
   );
 }
 

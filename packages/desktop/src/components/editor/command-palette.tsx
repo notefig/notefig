@@ -6,6 +6,7 @@ import {
   useState,
   type ElementType,
   type MutableRefObject,
+  type ReactNode,
 } from "react";
 import { remoteLabel } from "@notefig/git";
 import {
@@ -21,7 +22,6 @@ import {
   LayoutGrid,
   Maximize,
   X,
-  Home,
   MessageSquare,
   BarChart3,
   ArrowDownToLine,
@@ -65,10 +65,18 @@ import { useCore } from "@notefig/core/react";
 import { path as pathutil } from "@/utils/path";
 import type { FeedbackApi } from "@/modules/feedback";
 import { FEEDBACK_HOTKEY } from "@/modules/feedback/react";
+import type { FileTreeMode } from "./file-tree";
+import { PaletteContexts } from "./palette-contexts";
+import { useWorkspaceActions } from "./workspace-actions";
+import { deriveProjectName } from "@/hooks/use-recent-projects";
 
 interface CommandPaletteProps {
   open: boolean;
   workspacePath: string;
+  /** The tab in front, whose actions lead the list. */
+  activeTabId?: string | null;
+  /** Rename, delete or create in the sidebar's file tree. */
+  onEditFileTree?: (mode: FileTreeMode) => void;
   onOpenChange: (open: boolean) => void;
   onNewScratchpad?: () => void;
   onNewFile?: () => void;
@@ -203,12 +211,10 @@ function paletteFilter(value: string, search: string, keywords?: string[]) {
 function FileQuickResults({
   workspacePath,
   query,
-  showSeparator,
   onClose,
 }: {
   workspacePath: string;
   query: string;
-  showSeparator: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -233,7 +239,7 @@ function FileQuickResults({
 
   return (
     <div>
-      {showSeparator && <CommandSeparator />}
+      <CommandSeparator />
       <CommandGroup heading={t("quickResultsFor", { query })}>
         {fileResults.map((result) => {
           const workspaceName = pathutil.basename(result.workspacePath);
@@ -281,7 +287,7 @@ function FileQuickResults({
 
 type PaletteCommandProps = Omit<
   CommandPaletteProps,
-  "open" | "onOpenChange" | "onFocusTab" | "direction"
+  "open" | "onOpenChange" | "onFocusTab" | "direction" | "activeTabId" | "onEditFileTree"
 >;
 
 function usePaletteCommands(props: PaletteCommandProps): CommandType[] {
@@ -358,16 +364,6 @@ function usePaletteCommands(props: PaletteCommandProps): CommandType[] {
         keywordKey: "commandKeywords.openFolder",
         icon: FolderOpen,
         action: handleOpenFolder,
-      },
-      {
-        id: "close-workspace",
-        labelKey: "closeWorkspace",
-        groupKey: "file",
-        keywordKey: "commandKeywords.closeWorkspace",
-        icon: Home,
-        action: () => {
-          void core.workspace(workspacePath).close();
-        },
       },
       {
         id: "undo",
@@ -477,6 +473,8 @@ function usePaletteCommands(props: PaletteCommandProps): CommandType[] {
 }
 
 interface CommandPaletteGroupsProps {
+  /** What the tab in front and the workspace offer (PaletteContexts). */
+  contexts: ReactNode;
   commands: CommandType[];
   workspacePath: string;
   query: string;
@@ -485,6 +483,7 @@ interface CommandPaletteGroupsProps {
 }
 
 function CommandPaletteGroups({
+  contexts,
   commands,
   workspacePath,
   query,
@@ -542,14 +541,14 @@ function CommandPaletteGroups({
   return (
     <CommandList>
       <CommandEmpty>{t("noResults")}</CommandEmpty>
-      {groupOrder.map((groupName, index) => {
+      {contexts}
+      {groupOrder.map((groupName) => {
         if (groupName === "navigation") {
           return (
             <FileQuickResults
               key={groupName}
               workspacePath={workspacePath}
               query={trimmedQuery}
-              showSeparator={index > 0}
               onClose={() => onOpenChange(false)}
             />
           );
@@ -562,7 +561,7 @@ function CommandPaletteGroups({
 
         return (
           <div key={groupName}>
-            {index > 0 && <CommandSeparator />}
+            <CommandSeparator />
             <CommandGroup heading={groupLabel}>
               {groupCommands.map((command) => (
                 <CommandItem
@@ -593,6 +592,8 @@ export function CommandPalette(props: CommandPaletteProps) {
   const {
     open,
     workspacePath,
+    activeTabId = null,
+    onEditFileTree,
     onOpenChange,
     onFocusTab,
     direction = "ltr",
@@ -604,6 +605,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState("");
   const skipFocusRestoreRef = useRef(false);
+  const workspace = useWorkspaceActions();
 
   useHotkey("Mod+K", () => {
     onOpenChange(!open);
@@ -632,6 +634,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   );
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogHeader className="sr-only">
         <DialogTitle>{t("commandPaletteTitle")}</DialogTitle>
@@ -673,6 +676,29 @@ export function CommandPalette(props: CommandPaletteProps) {
             </button>
           </div>
           <CommandPaletteGroups
+            contexts={
+              <PaletteContexts
+                activeTabId={activeTabId}
+                workspacePath={workspacePath}
+                workspace={{
+                  name: deriveProjectName(workspacePath),
+                  actions: workspace.actionsOf(workspacePath),
+                }}
+                // A tree edit hands the focus to the tree's name field or
+                // its delete confirmation, not back to the tab.
+                editFileTree={
+                  onEditFileTree &&
+                  ((mode) => {
+                    skipFocusRestoreRef.current = true;
+                    onEditFileTree(mode);
+                  })
+                }
+                onRun={(run) => {
+                  run();
+                  onOpenChange(false);
+                }}
+              />
+            }
             commands={commands}
             workspacePath={workspacePath}
             query={query}
@@ -682,5 +708,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         </Command>
       </DialogContent>
     </Dialog>
+    {workspace.dialog}
+    </>
   );
 }

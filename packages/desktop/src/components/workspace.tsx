@@ -167,6 +167,7 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
     fileTreeMode,
     setFileTreeMode,
     handleNewScratchpad,
+    editFileTree,
     handleNewFile,
     handleNewDirectory,
     runHistoryAction,
@@ -322,6 +323,8 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
         <CommandPalette
           open={isCommandPaletteOpen}
           workspacePath={workspacePath}
+          activeTabId={activeTabId}
+          onEditFileTree={editFileTree}
           onOpenChange={setIsCommandPaletteOpen}
           onNewScratchpad={handleNewScratchpad}
           onNewFile={handleNewFile}

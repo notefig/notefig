@@ -72,6 +72,8 @@ i18n
           revealInFinder: "Reveal in Finder",
           showInExplorer: "Show in File Explorer",
           showInFolder: "Show in folder",
+          copyPath: "Copy path",
+          copyMarkdown: "Copy markdown",
 
           // File Controls
           newScratchpad: "New scratchpad",
@@ -281,7 +283,6 @@ i18n
           openFile: "Open File",
           saveFile: "Save File",
           closeFile: "Close File",
-          closeWorkspace: "Close Workspace",
 
           // Edit Commands
           undo: "Undo",
@@ -380,7 +381,6 @@ i18n
             closeFile: ["close", "file", "tab"],
             newFolder: ["new", "folder", "directory", "create"],
             openFolder: ["open", "folder", "workspace", "directory"],
-            closeWorkspace: ["close", "workspace", "home"],
             undo: ["undo", "revert", "back"],
             redo: ["redo", "forward", "again"],
             searchInFile: ["search", "find", "current", "file"],

@@ -11,11 +11,10 @@ import { useTranslation } from "react-i18next";
 import type { Core } from "@notefig/core";
 import { useCore } from "@notefig/core/react";
 import { ContextMenu, ContextMenuTrigger } from "@notefig/ui/context-menu";
-import { OpenInNewTabContextMenu } from "@notefig/ui/open-in-new-tab-item";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
 import { jumpToRound, jumpToTask } from "@/components/agent/jump-to-task";
-import { SessionRowMenu } from "@/components/agent/sessions-panel";
+import { SessionRowMenu } from "@/components/agent/session-menu";
 import { SessionGlyph } from "@/components/agent/session-glyph";
 import { SessionPermissionChips } from "@/components/agent/session-permission-chips";
 import {
@@ -23,7 +22,7 @@ import {
   type StatusGlyphState,
 } from "@/components/agent/status-glyph";
 import { FileTypeIcon } from "@/components/editor/file-type-icon";
-import { RevealInFolderMenuItem } from "@/components/editor/reveal-in-folder";
+import { FileMenu } from "@/components/editor/file-actions";
 import { ScratchpadIcon } from "@/components/editor/scratchpad-icon";
 import { describeTaskMeta } from "@/modules/agents/react";
 import { agentTabId } from "@/modules/tabs";
@@ -190,13 +189,15 @@ export function PlaceRow({
     );
   }
   return (
-    <OpenInNewTabContextMenu
-      label={t("openInNewTab")}
-      onOpenInNewTab={() => tabs.open(place.path, { intent: "new-tab" })}
-      items={<RevealInFolderMenuItem path={place.path} />}
-    >
-      <PlaceCard place={place} active={active} />
-    </OpenInNewTabContextMenu>
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <PlaceCard place={place} active={active} />
+      </ContextMenuTrigger>
+      <FileMenu
+        path={place.path}
+        onOpenInNewTab={() => tabs.open(place.path, { intent: "new-tab" })}
+      />
+    </ContextMenu>
   );
 }
 

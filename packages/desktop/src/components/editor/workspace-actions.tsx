@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { X } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,6 +15,7 @@ import { useCore } from "@notefig/core/react";
 import { useRunningTaskCounts } from "@/modules/agents/react";
 import { deriveProjectName } from "@/hooks/use-recent-projects";
 import { workspaceKey } from "@/utils/path";
+import type { MenuActions } from "@/components/menu-actions";
 
 interface PendingClose {
   path: string;
@@ -22,14 +24,17 @@ interface PendingClose {
 }
 
 /**
- * Closing a workspace, with the one interruption that matters: a workspace
+ * What a workspace offers, from its chip's right-click menu and the command
+ * palette: closing it, with the one interruption that matters: a workspace
  * with agent tasks mid-run asks first (closing demotes them to restorable
- * sessions); an idle one closes at once (MET-177).
+ * sessions); an idle one closes at once (MET-177). `dialog` is that
+ * question, for the caller to render.
  */
-export function useCloseWorkspace(): {
-  requestClose: (path: string) => void;
+export function useWorkspaceActions(): {
+  actionsOf: (path: string) => MenuActions;
   dialog: React.ReactNode;
 } {
+  const { t } = useTranslation();
   const core = useCore();
   const runningCounts = useRunningTaskCounts();
   const [pending, setPending] = useState<PendingClose | null>(null);
@@ -57,7 +62,18 @@ export function useCloseWorkspace(): {
     />
   );
 
-  return { requestClose, dialog };
+  const actionsOf = (path: string): MenuActions => [
+    [
+      {
+        id: "close-workspace",
+        label: t("closeWorkspaceAction"),
+        icon: X,
+        onSelect: () => requestClose(path),
+      },
+    ],
+  ];
+
+  return { actionsOf, dialog };
 }
 
 /** Confirmation shown only when closing would interrupt running tasks. */
