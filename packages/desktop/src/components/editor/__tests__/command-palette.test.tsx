@@ -13,6 +13,8 @@ import { kvModule } from "@/modules/kv";
 import { createFeedback, type FeedbackApi } from "@/modules/feedback";
 import { workspacesModule } from "@/modules/workspaces";
 import { editorsModule } from "@/modules/editors";
+import { actionContextsModule } from "@/modules/action-contexts";
+import { fileActions } from "../file-actions";
 import { path as pathutil } from "@/utils/path";
 import type { IPlatformAdapter } from "@/adapters/platform-adapter.interface";
 
@@ -53,9 +55,7 @@ function withStubs(core: Core, stubs: Record<string, unknown>): Core {
   });
 }
 
-function renderPalette(
-  props: { activeTabId?: string; onEditFileTree?: () => void } = {},
-) {
+function renderPalette(props: { activeTabId?: string } = {}) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -76,6 +76,7 @@ function renderPalette(
               workspacePath: WS,
               onOpenChange: vi.fn(),
               onOpenUsageSettings: openUsageSettings,
+              onNewFile: vi.fn(),
               ...props,
             }),
           }),
@@ -141,6 +142,7 @@ beforeEach(async () => {
       filesModuleOf([files, files2]),
       workspacesModule,
       editorsModule,
+      actionContextsModule,
       defineModule({ name: "feedback", register: () => feedback }),
     ],
     platform: {
@@ -207,7 +209,7 @@ describe("CommandPalette file search", () => {
     await typeQuery("create");
     const labels = itemLabels().join("\n");
     expect(labels).toContain("New file");
-    expect(labels).not.toContain("Toggle Theme");
+    expect(labels).not.toContain("Toggle theme");
   });
 
   it("lists matching commands above file results (Linear-style quick results)", async () => {
@@ -215,7 +217,7 @@ describe("CommandPalette file search", () => {
     await act(async () => {});
     await typeQuery("theme");
     const labels = itemLabels();
-    const commandIndex = labels.findIndex((l) => l.includes("Toggle Theme"));
+    const commandIndex = labels.findIndex((l) => l.includes("Toggle theme"));
     const fileIndex = labels.findIndex((l) => l.includes("theme.md"));
     expect(commandIndex).toBeGreaterThanOrEqual(0);
     expect(fileIndex).toBeGreaterThan(commandIndex);
@@ -282,12 +284,12 @@ describe("CommandPalette help commands", () => {
 });
 
 describe("CommandPalette settings commands", () => {
-  it("opens usage settings from the Open Usage command", async () => {
+  it("opens usage settings from the Open usage command", async () => {
     renderPalette();
     await act(async () => {});
     await typeQuery("usage");
     const item = [...document.querySelectorAll("[cmdk-item]")].find((el) =>
-      (el.textContent ?? "").includes("Open Usage"),
+      (el.textContent ?? "").includes("Open usage"),
     ) as HTMLElement;
     expect(item).toBeTruthy();
     await act(async () => {
@@ -299,7 +301,15 @@ describe("CommandPalette settings commands", () => {
 
 describe("CommandPalette contexts", () => {
   const NOTES = `${WS}/notes.md`;
-  const WS_NAME = pathutil.basename(WS);
+  const edit = vi.fn();
+
+  /** What a file tab registers while it is up (`tab-types.tsx`). */
+  function registerFileTab(path: string) {
+    testCore.actionContexts.register(path, {
+      name: pathutil.basename(path),
+      actions: () => fileActions(testCore, path, { tree: { root: WS, edit } }),
+    });
+  }
 
   function item(label: string) {
     return [...document.querySelectorAll("[cmdk-item]")].find(
@@ -307,22 +317,28 @@ describe("CommandPalette contexts", () => {
     ) as HTMLElement | undefined;
   }
 
-  it("leads with what the tab in front and the workspace offer", async () => {
+  beforeEach(() => {
+    registerFileTab(NOTES);
+    registerFileTab(`${WS}/theme.md`);
+  });
+
+  it("leads with the tab in front's actions, and no other tab's", async () => {
     renderPalette({ activeTabId: NOTES });
     await act(async () => {});
     const labels = itemLabels();
-    expect(labels.slice(0, 2)).toEqual([
-      "notes.md ›Copy path",
-      `${WS_NAME} ›Close workspace`,
-    ]);
-    expect(labels.indexOf("New file")).toBeGreaterThan(1);
+    expect(labels[0]).toBe("notes.mdCopy path");
+    expect(
+      labels.findIndex((label) => label.includes("New file")),
+    ).toBeGreaterThan(0);
+    expect(labels.join("\n")).not.toContain("theme.mdCopy path");
   });
 
   it("finds a context's action by the context's name and the action's", async () => {
     renderPalette({ activeTabId: NOTES });
     await act(async () => {});
     await typeQuery("notes copy");
-    expect(itemLabels()[0]).toBe("notes.md ›Copy path");
+    expect(itemLabels()).toContain("notes.mdCopy path");
+    expect(itemLabels().join("\n")).not.toContain("New file");
   });
 
   it("copies the tab's path", async () => {
@@ -333,21 +349,17 @@ describe("CommandPalette contexts", () => {
     });
     renderPalette({ activeTabId: NOTES });
     await act(async () => {});
-    await act(async () => item("notes.md ›Copy path")!.click());
+    await act(async () => item("notes.mdCopy path")!.click());
     expect(writeText).toHaveBeenCalledWith(NOTES);
   });
 
   it("renames and deletes through the file tree, where it can", async () => {
-    const onEditFileTree = vi.fn();
-    renderPalette({ activeTabId: NOTES, onEditFileTree });
+    renderPalette({ activeTabId: NOTES });
     await act(async () => {});
-    await act(async () => item("notes.md ›Rename")!.click());
-    expect(onEditFileTree).toHaveBeenLastCalledWith({
-      type: "renaming",
-      path: NOTES,
-    });
-    await act(async () => item("notes.md ›Delete")!.click());
-    expect(onEditFileTree).toHaveBeenLastCalledWith({
+    await act(async () => item("notes.mdRename")!.click());
+    expect(edit).toHaveBeenLastCalledWith({ type: "renaming", path: NOTES });
+    await act(async () => item("notes.mdDelete")!.click());
+    expect(edit).toHaveBeenLastCalledWith({
       type: "deleting",
       path: NOTES,
       itemType: "file",
@@ -355,9 +367,10 @@ describe("CommandPalette contexts", () => {
   });
 
   it("offers no tree edits for a file outside the sidebar's workspace", async () => {
-    renderPalette({ activeTabId: `${WS2}/shared.md`, onEditFileTree: vi.fn() });
+    registerFileTab(`${WS2}/shared.md`);
+    renderPalette({ activeTabId: `${WS2}/shared.md` });
     await act(async () => {});
-    expect(item("shared.md ›Copy path")).toBeTruthy();
-    expect(item("shared.md ›Rename")).toBeUndefined();
+    expect(item("shared.mdCopy path")).toBeTruthy();
+    expect(item("shared.mdRename")).toBeUndefined();
   });
 });

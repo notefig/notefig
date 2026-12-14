@@ -1,32 +1,23 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ElementType,
-  type MutableRefObject,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { remoteLabel } from "@notefig/git";
 import {
-  FileText,
-  Settings,
-  Search,
-  FilePlus,
-  FolderOpen,
-  FolderPlus,
-  Undo,
-  Redo,
-  Moon,
-  LayoutGrid,
-  Maximize,
-  X,
-  MessageSquare,
-  BarChart3,
   ArrowDownToLine,
   ArrowUpFromLine,
+  ChartColumn,
+  FilePlus,
+  FileX,
+  FolderOpen,
+  FolderPlus,
   KeyRound,
+  Maximize2,
+  MessageSquareText,
+  PanelLeft,
+  Redo2,
+  Search,
+  Settings,
+  SunMoon,
+  TextSearch,
+  Undo2,
 } from "lucide-react";
 import {
   Command,
@@ -36,7 +27,6 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-  CommandShortcut,
   defaultFilter,
 } from "@notefig/ui/command";
 import {
@@ -57,25 +47,22 @@ import type { CredentialStatus } from "@/adapters/platform-adapter.interface";
 import { ScratchpadIcon } from "@/components/editor/scratchpad-icon";
 import { getLocalizedCommandKeywords } from "@/utils/command-keywords";
 import { useOpenProjectFromPicker } from "@/hooks/use-open-project";
+import type { MenuAction } from "@/modules/action-contexts";
 import { canOpenFile } from "@/modules/editors";
 import type { WorkspaceFileSearchResult } from "@/modules/files";
 import { useFileSearch } from "@/modules/files/react";
+import { CommandActionItems, runAction } from "@/components/menu-actions";
 import { FileTypeIcon } from "./file-type-icon";
 import { useCore } from "@notefig/core/react";
 import { path as pathutil } from "@/utils/path";
 import type { FeedbackApi } from "@/modules/feedback";
 import { FEEDBACK_HOTKEY } from "@/modules/feedback/react";
-import type { FileTreeMode } from "./file-tree";
-import { PaletteContexts } from "./palette-contexts";
-import { useWorkspaceActions } from "./workspace-actions";
 
 interface CommandPaletteProps {
   open: boolean;
   workspacePath: string;
-  /** The tab in front, whose actions lead the list. */
+  /** The tab in front, whose actions the palette lists with the app's. */
   activeTabId?: string | null;
-  /** Rename, delete or create in the sidebar's file tree. */
-  onEditFileTree?: (mode: FileTreeMode) => void;
   onOpenChange: (open: boolean) => void;
   onNewScratchpad?: () => void;
   onNewFile?: () => void;
@@ -93,63 +80,82 @@ interface CommandPaletteProps {
   direction?: "ltr" | "rtl";
 }
 
-interface CommandType {
-  id: string;
-  labelKey: string;
-  groupKey: string;
-  keywordKey: string;
-  icon: ElementType;
-  shortcut?: string;
-  action?: () => void | Promise<void>;
+/** A palette command, labelled and found by its `utils/intl.ts` key; one
+ *  whose handler the shell didn't pass is left out. */
+function command(
+  t: TFunction,
+  id: string,
+  labelKey: string,
+  icon: MenuAction["icon"],
+  onSelect: MenuAction["onSelect"] | undefined,
+  { hotkey, movesFocus }: { hotkey?: string; movesFocus?: boolean } = {},
+): MenuAction {
+  return {
+    id,
+    label: t(labelKey),
+    icon,
+    keywords: getLocalizedCommandKeywords(t, `commandKeywords.${labelKey}`),
+    onSelect: onSelect ?? (() => {}),
+    disabled: !onSelect,
+    shortcut: hotkey && formatForDisplay(hotkey),
+    movesFocus,
+  };
 }
 
 /** Push, pull and the credential they use, for the workspace's remote. */
-function gitCommands(core: Core, workspacePath: string, t: TFunction): CommandType[] {
+function gitCommands(
+  core: Core,
+  workspacePath: string,
+  t: TFunction,
+): MenuAction[] {
   const { credentials, gitHttp, ui } = core.platform;
   if (!gitHttp.supported) return [];
   const remote = () => core.workspace(workspacePath).gitRemote;
-  const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  const errorText = (error: unknown) =>
+    error instanceof Error ? error.message : String(error);
 
   const showCredential = (status: CredentialStatus | null) => {
     if (!status) toast.error(t("gitCredentialNone"));
-    else toast.success(t(`gitCredential_${status.source.replace("-", "_")}`, { username: status.username }));
+    else
+      toast.success(
+        t(`gitCredential_${status.source.replace("-", "_")}`, {
+          username: status.username,
+        }),
+      );
   };
   /** Change the remote's credential, reporting what's in use after. */
-  const onCredential = (change: (url: string) => Promise<CredentialStatus | null | undefined>) => async () => {
-    try {
-      for (const url of await remote().urls()) {
-        const status = await change(url);
-        if (status !== undefined) showCredential(status);
+  const onCredential =
+    (change: (url: string) => Promise<CredentialStatus | null | undefined>) =>
+    async () => {
+      try {
+        for (const url of await remote().urls()) {
+          const status = await change(url);
+          if (status !== undefined) showCredential(status);
+        }
+      } catch (error) {
+        toast.error(errorText(error));
       }
-    } catch (error) {
-      toast.error(errorText(error));
-    }
-  };
+    };
 
-  const git = (id: string, labelKey: string, icon: ElementType, action: () => void | Promise<void>): CommandType => ({
-    id,
-    labelKey,
-    groupKey: "git",
-    keywordKey: `commandKeywords.${labelKey}`,
-    icon,
-    action,
-  });
   return [
-    git("git-push", "gitPush", ArrowUpFromLine, () => {
+    command(t, "git-push", "gitPush", ArrowUpFromLine, () => {
       toast.promise(remote().push(), {
         loading: t("gitPushing"),
-        success: ({ branch, pushed }) => (pushed ? t("gitPushed", { branch }) : t("gitUpToDate")),
+        success: ({ branch, pushed }) =>
+          pushed ? t("gitPushed", { branch }) : t("gitUpToDate"),
         error: errorText,
       });
     }),
-    git("git-pull", "gitPull", ArrowDownToLine, () => {
+    command(t, "git-pull", "gitPull", ArrowDownToLine, () => {
       toast.promise(remote().pull(), {
         loading: t("gitPulling"),
-        success: (count) => (count === 0 ? t("gitUpToDate") : t("gitPulled", { count })),
+        success: (count) =>
+          count === 0 ? t("gitUpToDate") : t("gitPulled", { count }),
         error: errorText,
       });
     }),
-    git(
+    command(
+      t,
       "git-use-token",
       "gitUseToken",
       KeyRound,
@@ -159,26 +165,35 @@ function gitCommands(core: Core, workspacePath: string, t: TFunction): CommandTy
           message: t("gitTokenMessage"),
           secret: true,
         });
-        return token?.trim() ? credentials.set(url, workspacePath, token) : undefined;
+        return token?.trim()
+          ? credentials.set(url, workspacePath, token)
+          : undefined;
       }),
     ),
-    git("git-use-credentials", "gitUseCredentials", KeyRound, onCredential((url) => credentials.delete(url, workspacePath))),
+    command(
+      t,
+      "git-use-credentials",
+      "gitUseCredentials",
+      KeyRound,
+      onCredential((url) => credentials.delete(url, workspacePath)),
+    ),
   ];
 }
 
 /** "Send Feedback", in builds that ship with a support URL. */
-function helpCommands(feedback: FeedbackApi): CommandType[] {
+function helpCommands(feedback: FeedbackApi, t: TFunction): MenuAction[] {
   if (!feedback.available) return [];
   return [
-    {
-      id: "send-feedback",
-      labelKey: "sendFeedback",
-      groupKey: "help",
-      keywordKey: "commandKeywords.sendFeedback",
-      icon: MessageSquare,
-      shortcut: formatForDisplay(FEEDBACK_HOTKEY),
-      action: feedback.open,
-    },
+    command(
+      t,
+      "send-feedback",
+      "sendFeedback",
+      MessageSquareText,
+      feedback.open,
+      {
+        hotkey: FEEDBACK_HOTKEY,
+      },
+    ),
   ];
 }
 
@@ -286,304 +301,198 @@ function FileQuickResults({
 
 type PaletteCommandProps = Omit<
   CommandPaletteProps,
-  "open" | "onOpenChange" | "onFocusTab" | "direction" | "activeTabId" | "onEditFileTree"
+  "open" | "onOpenChange" | "onFocusTab" | "direction" | "activeTabId"
 >;
 
-function usePaletteCommands(props: PaletteCommandProps): CommandType[] {
-  const {
-    workspacePath,
-    onNewScratchpad,
-    onNewFile,
-    onNewDirectory,
-    onCloseFile,
-    onUndo,
-    onRedo,
-    onOpenSettings,
-    onOpenUsageSettings,
-    onToggleSidebar,
-    onToggleFullscreen,
-    onSearchInFile,
-    onSearchInFiles,
-  } = props;
-
+/** The app's own commands, by the group that names them as a context
+ *  ("View › Toggle sidebar"). */
+function usePaletteCommands({
+  workspacePath,
+  onNewScratchpad,
+  onNewFile,
+  onNewDirectory,
+  onCloseFile,
+  onUndo,
+  onRedo,
+  onOpenSettings,
+  onOpenUsageSettings,
+  onToggleSidebar,
+  onToggleFullscreen,
+  onSearchInFile,
+  onSearchInFiles,
+}: PaletteCommandProps): [string, MenuAction[]][] {
   const { t } = useTranslation();
   const core = useCore();
   const { setTheme, theme } = useTheme();
   const { setTheme: persistTheme } = useAppSettings();
   const handleOpenFolder = useOpenProjectFromPicker();
 
-  const swapTheme = useCallback(() => {
+  const swapTheme = () => {
     const next = theme === "system" || theme === "dark" ? "light" : "dark";
     setTheme(next);
     persistTheme(next);
-  }, [theme, setTheme, persistTheme]);
-
-  return useMemo(() => {
-    const commands: CommandType[] = [
-      {
-        id: "new-scratchpad",
-        labelKey: "newScratchpad",
-        groupKey: "file",
-        keywordKey: "commandKeywords.newScratchpad",
-        icon: ScratchpadIcon,
-        shortcut: formatForDisplay("Mod+N"),
-        action: () => {
-          onNewScratchpad?.();
-        },
-      },
-      {
-        id: "new-file",
-        labelKey: "newFile",
-        groupKey: "file",
-        keywordKey: "commandKeywords.newFile",
-        icon: FilePlus,
-        action: () => onNewFile?.(),
-      },
-      {
-        id: "close-file",
-        labelKey: "closeFile",
-        groupKey: "file",
-        keywordKey: "commandKeywords.closeFile",
-        icon: FileText,
-        shortcut: formatForDisplay("Mod+W"),
-        action: onCloseFile,
-      },
-      {
-        id: "new-directory",
-        labelKey: "newFolder",
-        groupKey: "file",
-        keywordKey: "commandKeywords.newFolder",
-        icon: FolderPlus,
-        action: () => onNewDirectory?.(),
-      },
-      {
-        id: "open-folder",
-        labelKey: "openFolder",
-        groupKey: "file",
-        keywordKey: "commandKeywords.openFolder",
-        icon: FolderOpen,
-        action: handleOpenFolder,
-      },
-      {
-        id: "undo",
-        labelKey: "undo",
-        groupKey: "edit",
-        keywordKey: "commandKeywords.undo",
-        icon: Undo,
-        shortcut: formatForDisplay("Mod+Z"),
-        action: onUndo,
-      },
-      {
-        id: "redo",
-        labelKey: "redo",
-        groupKey: "edit",
-        keywordKey: "commandKeywords.redo",
-        icon: Redo,
-        shortcut: formatForDisplay("Mod+Shift+Z"),
-        action: onRedo,
-      },
-      {
-        id: "search-in-file",
-        labelKey: "searchInFile",
-        groupKey: "edit",
-        keywordKey: "commandKeywords.searchInFile",
-        icon: Search,
-        shortcut: formatForDisplay("Mod+F"),
-        action: onSearchInFile,
-      },
-      {
-        id: "search-in-files",
-        labelKey: "searchInAllFiles",
-        groupKey: "edit",
-        keywordKey: "commandKeywords.searchInAllFiles",
-        icon: Search,
-        shortcut: formatForDisplay("Mod+Shift+F"),
-        action: onSearchInFiles,
-      },
-      {
-        id: "toggle-sidebar",
-        labelKey: "toggleSidebar",
-        groupKey: "view",
-        keywordKey: "commandKeywords.toggleSidebar",
-        icon: LayoutGrid,
-        shortcut: formatForDisplay("Mod+\\"),
-        action: onToggleSidebar,
-      },
-      {
-        id: "toggle-fullscreen",
-        labelKey: "toggleFullscreen",
-        groupKey: "view",
-        keywordKey: "commandKeywords.toggleFullscreen",
-        icon: Maximize,
-        shortcut: "F11",
-        action: onToggleFullscreen,
-      },
-      {
-        id: "open-settings",
-        labelKey: "openSettings",
-        groupKey: "settings",
-        keywordKey: "commandKeywords.openSettings",
-        icon: Settings,
-        shortcut: formatForDisplay("Mod+Shift+,"),
-        action: onOpenSettings,
-      },
-      {
-        id: "open-usage",
-        labelKey: "openUsage",
-        groupKey: "settings",
-        keywordKey: "commandKeywords.openUsage",
-        icon: BarChart3,
-        shortcut: formatForDisplay("Mod+Shift+U"),
-        action: onOpenUsageSettings,
-      },
-      {
-        id: "toggle-theme",
-        labelKey: "toggleTheme",
-        groupKey: "settings",
-        keywordKey: "commandKeywords.toggleTheme",
-        icon: Moon,
-        action: swapTheme,
-      },
-      ...gitCommands(core, workspacePath, t),
-      ...helpCommands(core.feedback),
-    ];
-    return commands;
-  }, [
-    workspacePath,
-    onNewScratchpad,
-    onNewFile,
-    onNewDirectory,
-    onCloseFile,
-    onUndo,
-    onRedo,
-    onOpenSettings,
-    onOpenUsageSettings,
-    onToggleSidebar,
-    onToggleFullscreen,
-    onSearchInFile,
-    onSearchInFiles,
-    swapTheme,
-    handleOpenFolder,
-    core,
-    t,
-    core.feedback,
-    core.workspace,
-  ]);
-}
-
-interface CommandPaletteGroupsProps {
-  /** What the tab in front and the workspace offer (PaletteContexts). */
-  contexts: ReactNode;
-  commands: CommandType[];
-  workspacePath: string;
-  query: string;
-  skipFocusRestoreRef: MutableRefObject<boolean>;
-  onOpenChange: (open: boolean) => void;
-}
-
-function CommandPaletteGroups({
-  contexts,
-  commands,
-  workspacePath,
-  query,
-  skipFocusRestoreRef,
-  onOpenChange,
-}: CommandPaletteGroupsProps) {
-  const { t } = useTranslation();
-  const trimmedQuery = query.trim();
-
-  const handleSelect = useCallback(
-    (command: CommandType) => {
-      if (
-        command.id === "new-scratchpad" ||
-        command.id === "new-file" ||
-        command.id === "new-directory" ||
-        command.id === "search-in-file" ||
-        command.id === "search-in-files"
-      ) {
-        skipFocusRestoreRef.current = true;
-      }
-      if (command.action) {
-        Promise.resolve(command.action()).catch((error: unknown) => {
-          console.error(`Failed to run command: ${command.id}`, error);
-        });
-      }
-      onOpenChange(false);
-    },
-    [onOpenChange, skipFocusRestoreRef],
-  );
-
-  const groupedCommands = useMemo(() => {
-    return commands.reduce<Record<string, CommandType[]>>((acc, command) => {
-      if (!acc[command.groupKey]) {
-        acc[command.groupKey] = [];
-      }
-      acc[command.groupKey].push(command);
-      return acc;
-    }, {});
-  }, [commands]);
-
-  // "navigation" (file results) renders LAST, Linear-style: actions always
-  // outrank quick results — searching "theme" surfaces Toggle Theme above
-  // theme-related files.
-  const groupOrder = [
-    "file",
-    "edit",
-    "view",
-    "git",
-    "tools",
-    "settings",
-    "help",
-    "navigation",
+  };
+  // Each of these hands the focus to what it opens: a new document, a name
+  // field, a search box.
+  const movesFocus = true;
+  return [
+    [
+      "file",
+      [
+        command(
+          t,
+          "new-scratchpad",
+          "newScratchpad",
+          ScratchpadIcon,
+          onNewScratchpad,
+          { hotkey: "Mod+N", movesFocus },
+        ),
+        command(t, "new-file", "newFile", FilePlus, onNewFile, { movesFocus }),
+        command(t, "close-file", "closeFile", FileX, onCloseFile, {
+          hotkey: "Mod+W",
+        }),
+        command(t, "new-directory", "newFolder", FolderPlus, onNewDirectory, {
+          movesFocus,
+        }),
+        command(t, "open-folder", "openFolder", FolderOpen, handleOpenFolder),
+      ],
+    ],
+    [
+      "edit",
+      [
+        command(t, "undo", "undo", Undo2, onUndo, { hotkey: "Mod+Z" }),
+        command(t, "redo", "redo", Redo2, onRedo, { hotkey: "Mod+Shift+Z" }),
+        command(
+          t,
+          "search-in-file",
+          "searchInFile",
+          TextSearch,
+          onSearchInFile,
+          { hotkey: "Mod+F", movesFocus },
+        ),
+        command(
+          t,
+          "search-in-files",
+          "searchInAllFiles",
+          Search,
+          onSearchInFiles,
+          { hotkey: "Mod+Shift+F", movesFocus },
+        ),
+      ],
+    ],
+    [
+      "view",
+      [
+        command(
+          t,
+          "toggle-sidebar",
+          "toggleSidebar",
+          PanelLeft,
+          onToggleSidebar,
+          { hotkey: "Mod+\\" },
+        ),
+        command(
+          t,
+          "toggle-fullscreen",
+          "toggleFullscreen",
+          Maximize2,
+          onToggleFullscreen,
+          { hotkey: "F11" },
+        ),
+      ],
+    ],
+    ["git", gitCommands(core, workspacePath, t)],
+    [
+      "settings",
+      [
+        command(t, "open-settings", "openSettings", Settings, onOpenSettings, {
+          hotkey: "Mod+Shift+,",
+        }),
+        command(
+          t,
+          "open-usage",
+          "openUsage",
+          ChartColumn,
+          onOpenUsageSettings,
+          { hotkey: "Mod+Shift+U" },
+        ),
+        command(t, "toggle-theme", "toggleTheme", SunMoon, swapTheme),
+      ],
+    ],
+    ["help", helpCommands(core.feedback, t)],
   ];
+}
+
+/**
+ * The palette's list, mounted only while it is open. What the tab in front
+ * and the workspace registered (`core.actionContexts`) is read once, as it
+ * opens, and leads; then the app's commands by group; then files.
+ */
+function CommandPaletteGroups({
+  contextIds,
+  query,
+  onRun,
+  onClose,
+  ...props
+}: PaletteCommandProps & {
+  contextIds: (string | null)[];
+  query: string;
+  onRun: (action: MenuAction) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { actionContexts } = useCore();
+  const commands = usePaletteCommands(props);
+  const [contexts] = useState(() =>
+    contextIds.flatMap((id) => {
+      const context = id === null ? undefined : actionContexts.get(id);
+      return context
+        ? [{ id, name: context.name, actions: context.actions() }]
+        : [];
+    }),
+  );
 
   return (
     <CommandList>
       <CommandEmpty>{t("noResults")}</CommandEmpty>
-      {contexts}
-      {groupOrder.map((groupName) => {
-        if (groupName === "navigation") {
-          return (
-            <FileQuickResults
-              key={groupName}
-              workspacePath={workspacePath}
-              query={trimmedQuery}
-              onClose={() => onOpenChange(false)}
-            />
-          );
-        }
-
-        const groupCommands = groupedCommands[groupName];
-        if (!groupCommands) return null;
-
-        const groupLabel = t(groupName);
-
-        return (
-          <div key={groupName}>
-            <CommandSeparator />
-            <CommandGroup heading={groupLabel}>
-              {groupCommands.map((command) => (
-                <CommandItem
-                  key={command.id}
-                  value={t(command.labelKey)}
-                  keywords={getLocalizedCommandKeywords(t, command.keywordKey)}
-                  onSelect={() => handleSelect(command)}
-                  className="flex items-center gap-2 cursor-pointer"
-                >
-                  <command.icon className="w-4 h-4 text-muted-foreground shrink-0" />
-                  <span className="flex-1">{t(command.labelKey)}</span>
-                  {command.shortcut && (
-                    <CommandShortcut className="ms-auto">
-                      {command.shortcut}
-                    </CommandShortcut>
-                  )}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </div>
-        );
-      })}
+      <CommandGroup>
+        {contexts.map((context) => (
+          <CommandActionItems
+            key={context.id}
+            context={context.name}
+            actions={context.actions}
+            onRun={onRun}
+          />
+        ))}
+      </CommandGroup>
+      {commands.map(
+        ([group, actions]) =>
+          actions.length > 0 && (
+            // Its own wrapper, so cmdk never re-sorts the groups.
+            <div key={group}>
+              <CommandSeparator />
+              <CommandGroup heading={t(group)}>
+                <CommandActionItems actions={[actions]} onRun={onRun} />
+              </CommandGroup>
+            </div>
+          ),
+      )}
+      <FileQuickResults
+        workspacePath={props.workspacePath}
+        query={query.trim()}
+        onClose={onClose}
+      />
     </CommandList>
+  );
+}
+
+/** A key and what it does, in the palette's footer. */
+function KeyHint({ keys, label }: { keys: string; label: string }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <kbd className="font-sans text-muted-foreground/70">{keys}</kbd>
+      {label}
+    </span>
   );
 }
 
@@ -592,19 +501,16 @@ export function CommandPalette(props: CommandPaletteProps) {
     open,
     workspacePath,
     activeTabId = null,
-    onEditFileTree,
     onOpenChange,
     onFocusTab,
     direction = "ltr",
   } = props;
-  const commands = usePaletteCommands(props);
   const { t } = useTranslation();
   // cmdk's Command value/onValueChange track the *highlighted item*, not the
   // input — the query needs its own controlled state (it drives file search).
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState("");
   const skipFocusRestoreRef = useRef(false);
-  const workspace = useWorkspaceActions();
 
   useHotkey("Mod+K", () => {
     onOpenChange(!open);
@@ -632,8 +538,16 @@ export function CommandPalette(props: CommandPaletteProps) {
     [onFocusTab],
   );
 
+  const run = useCallback(
+    (action: MenuAction) => {
+      if (action.movesFocus) skipFocusRestoreRef.current = true;
+      runAction(action);
+      onOpenChange(false);
+    },
+    [onOpenChange],
+  );
+
   return (
-    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogHeader className="sr-only">
         <DialogTitle>{t("commandPaletteTitle")}</DialogTitle>
@@ -649,62 +563,38 @@ export function CommandPalette(props: CommandPaletteProps) {
           filter={paletteFilter}
           value={highlighted}
           onValueChange={setHighlighted}
-          className={`bg-transparent [&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-1.5 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4 ${
+          className={`bg-transparent [&_[cmdk-group-heading]]:text-muted-foreground **:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-1.5 ${
             highlighted.trim().length > 0
               ? "[&_[cmdk-item]]:opacity-60 [&_[cmdk-item][data-selected=true]]:opacity-100"
               : ""
           }`}
         >
-          <div className="relative">
-            <CommandInput
-              placeholder={t("typeCommand")}
-              className="pe-10"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              value={query}
-              onValueChange={setQuery}
-            />
-            <button
-              onClick={() => onOpenChange(false)}
-              className="absolute top-1/2 end-3 -translate-y-1/2 p-1 rounded hover:bg-accent transition-colors"
-              aria-label={t("closeCommandPalette")}
-            >
-              <X className="size-4 text-muted-foreground" />
-            </button>
-          </div>
-          <CommandPaletteGroups
-            contexts={
-              <PaletteContexts
-                activeTabId={activeTabId}
-                workspacePath={workspacePath}
-                workspaceActions={workspace.actionsOf(workspacePath)}
-                // A tree edit hands the focus to the tree's name field or
-                // its delete confirmation, not back to the tab.
-                editFileTree={
-                  onEditFileTree &&
-                  ((mode) => {
-                    skipFocusRestoreRef.current = true;
-                    onEditFileTree(mode);
-                  })
-                }
-                onRun={(run) => {
-                  run();
-                  onOpenChange(false);
-                }}
-              />
-            }
-            commands={commands}
-            workspacePath={workspacePath}
-            query={query}
-            skipFocusRestoreRef={skipFocusRestoreRef}
-            onOpenChange={onOpenChange}
+          <CommandInput
+            placeholder={t("typeCommand")}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={query}
+            onValueChange={setQuery}
           />
+          <CommandPaletteGroups
+            // Read afresh for another tab: a reopen during the close
+            // animation keeps the list mounted.
+            key={`${activeTabId}|${workspacePath}`}
+            {...props}
+            contextIds={[activeTabId, workspacePath]}
+            query={query}
+            onRun={run}
+            onClose={() => onOpenChange(false)}
+          />
+          <div className="flex items-center gap-4 border-t px-4 py-2 text-xs text-muted-foreground">
+            <KeyHint keys="↑↓" label={t("paletteNavigate")} />
+            <KeyHint keys="↵" label={t("paletteSelect")} />
+            <KeyHint keys="esc" label={t("paletteClose")} />
+          </div>
         </Command>
       </DialogContent>
     </Dialog>
-    {workspace.dialog}
-    </>
   );
 }

@@ -16,6 +16,8 @@ import {
 import { cn } from "@notefig/ui/utils";
 import { SettingsModal } from "@/components/editor/settings-modal";
 import { CommandPalette } from "@/components/editor/command-palette";
+import { FileTreeContext } from "@/components/editor/file-actions";
+import { WorkspaceActionContext } from "@/components/editor/workspace-actions";
 import { useTranslation } from "react-i18next";
 import { useContentWatches } from "@/modules/files/react";
 import {
@@ -184,6 +186,12 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
     openSessionsSidebar,
   });
 
+  // The sidebar's tree, whose renames and deletes the open files offer.
+  const fileTree = useMemo(
+    () => ({ root: workspacePath, edit: editFileTree }),
+    [workspacePath, editFileTree],
+  );
+
   // What the platform shows outside the window follows this shell.
   usePublishAppStatus({ workspacePath, tabs, openSettings });
 
@@ -289,14 +297,16 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
                 className="h-full min-w-0 flex-1 overflow-clip"
                 tabIndex={-1}
               >
-                <DockArea
-                  hasTabs={openTabs.length > 0}
-                  layout={layout}
-                  onLayoutChange={handleLayoutChange}
-                  chrome={dockChrome}
-                >
-                  {allDockableTabs}
-                </DockArea>
+                <FileTreeContext.Provider value={fileTree}>
+                  <DockArea
+                    hasTabs={openTabs.length > 0}
+                    layout={layout}
+                    onLayoutChange={handleLayoutChange}
+                    chrome={dockChrome}
+                  >
+                    {allDockableTabs}
+                  </DockArea>
+                </FileTreeContext.Provider>
               </div>
             </div>
           </div>
@@ -320,11 +330,11 @@ function WorkspaceShell({ workspacePath }: { workspacePath: string }) {
           onFocusTab={focusActiveTab}
         />
 
+        <WorkspaceActionContext path={workspacePath} />
         <CommandPalette
           open={isCommandPaletteOpen}
           workspacePath={workspacePath}
           activeTabId={activeTabId}
-          onEditFileTree={editFileTree}
           onOpenChange={setIsCommandPaletteOpen}
           onNewScratchpad={handleNewScratchpad}
           onNewFile={handleNewFile}

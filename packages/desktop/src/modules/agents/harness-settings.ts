@@ -7,6 +7,7 @@
  * live query can't disagree.
  */
 import {
+  buildHarnessResumeCommand,
   describeProbedHarnesses,
   filterDiscoveredHarnesses,
   isMaterialOverride,
@@ -18,6 +19,8 @@ import {
   type ProbedHarness,
 } from "@notefig/shared/agent";
 import type { HarnessCatalog } from "@/modules/harness-adapters";
+import type { AgentTaskRow } from "@/modules/agents/agent-collections";
+import { getDesktopOs } from "@/utils/platform";
 import { APP_BUILT_IN_HARNESSES } from "./mock-mode";
 
 /**
@@ -197,4 +200,29 @@ export function toggleOverrideEnabled(
     return next;
   }
   return { ...overrides, [id]: { ...(existing ?? { id, enabled }), enabled } };
+}
+
+/**
+ * The terminal command that resumes `task`'s session, from its harness's
+ * `resumeCommand` template (per-machine overrides included): undefined when
+ * the harness declares none, null while the session has no id yet.
+ */
+export function resumeCommandOf(
+  task: AgentTaskRow,
+  rows: Iterable<HarnessRow>,
+): string | null | undefined {
+  // As configured, whether or not the pickers offer it now (disabled or
+  // undiscovered), so its sessions keep their affordances.
+  const harness =
+    harnessDefinition(rows, task.harnessId) ??
+    APP_BUILT_IN_HARNESSES.find((builtIn) => builtIn.id === task.harnessId);
+  if (harness?.resumeCommand === undefined) return undefined;
+  if (!task.sessionId) return null;
+  return buildHarnessResumeCommand(
+    harness,
+    { sessionId: task.sessionId, workspacePath: task.workspacePath },
+    // The copy target is the user's default terminal: PowerShell on
+    // Windows, a POSIX shell elsewhere.
+    getDesktopOs() === "windows" ? "powershell" : "posix",
+  );
 }

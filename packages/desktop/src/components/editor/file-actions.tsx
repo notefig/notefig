@@ -6,21 +6,26 @@
  * where its workspace's tree is at hand, create inside it, rename it or
  * delete it.
  */
-import { Copy, FilePlus, FileText, FolderOpen, FolderPlus } from "lucide-react";
-import { useTranslation } from "react-i18next";
-// Pierre's set, matching the rows @pierre/trees draws beside the menu.
-import { IconBin, IconPencil } from "@pierre/icons";
+import { createContext } from "react";
+import {
+  FilePlus,
+  FileText,
+  FolderPlus,
+  FolderSearch,
+  Link,
+  PencilLine,
+  Trash2,
+} from "lucide-react";
 import { OpenInNewTabIcon } from "@notefig/ui/open-intent";
 import { copyTextToClipboard } from "@notefig/ui/clipboard";
+import type { Core } from "@notefig/core";
 import { useCore } from "@notefig/core/react";
 import { ContextMenuContent } from "@notefig/ui/context-menu";
-import {
-  MenuActionItems,
-  type MenuAction,
-  type MenuActions,
-} from "@/components/menu-actions";
+import type { MenuAction, MenuActions } from "@/modules/action-contexts";
+import { MenuActionItems } from "@/components/menu-actions";
 import type { FileTreeMode } from "@/components/editor/file-tree";
 import { isProtectedTreePath } from "@/modules/scratchpads";
+import i18n from "@/utils/intl";
 import { relativeTreePath } from "@/utils/path";
 
 /** What this system calls its file manager, as a `utils/intl.ts` key. */
@@ -31,22 +36,32 @@ const revealLabel = () =>
       ? "showInExplorer"
       : "showInFolder";
 
+/** The tree of a workspace, which renames, deletes and creates in place. */
+export interface FileTree {
+  root: string;
+  edit: (mode: FileTreeMode) => void;
+}
+
+/** The sidebar's tree, handed by the shell to the file tabs that offer its
+ *  edits in the palette. A context, so it reaches the kept-mounted editors
+ *  without rebuilding their tab elements. */
+export const FileTreeContext = createContext<FileTree | undefined>(undefined);
+
 export interface FileActionOptions {
   kind?: "file" | "directory";
   onOpenInNewTab?: () => void;
-  /** The tree of a workspace, which renames, deletes and creates in place.
-   *  Its edits are offered for paths inside `root`. */
-  tree?: { root: string; edit: (mode: FileTreeMode) => void };
+  /** Its edits are offered for paths inside `tree.root`. */
+  tree?: FileTree;
   /** Renaming would orphan open tabs (a folder that holds one). */
   renameBlocked?: boolean;
 }
 
-export function useFileActions(
+export function fileActions(
+  { editors, platform }: Pick<Core, "editors" | "platform">,
   path: string,
   { kind = "file", onOpenInNewTab, tree, renameBlocked }: FileActionOptions,
 ): MenuActions {
-  const { t } = useTranslation();
-  const { editors, platform } = useCore();
+  const { t } = i18n;
   const { revealInFolder } = platform.ui;
 
   const show: MenuAction[] = [
@@ -65,7 +80,7 @@ export function useFileActions(
           {
             id: "reveal",
             label: t(revealLabel()),
-            icon: FolderOpen,
+            icon: FolderSearch,
             // A menu click has nowhere to throw.
             onSelect: () =>
               void revealInFolder(path).catch((error: unknown) => {
@@ -77,7 +92,7 @@ export function useFileActions(
     {
       id: "copy-path",
       label: t("copyPath"),
-      icon: Copy,
+      icon: Link,
       onSelect: () => void copyTextToClipboard(path),
     },
     // Only an open document has live markdown to copy.
@@ -96,41 +111,48 @@ export function useFileActions(
 
   const relative = tree && relativeTreePath(tree.root, path);
   if (!tree || relative === undefined) return [show];
-  const create = (itemType: "file" | "directory") => () =>
-    tree.edit({ type: "creating", parentPath: path, itemType });
-  const creates: MenuAction[] =
+  // Each hands the focus to the tree's name field or its delete dialog.
+  const edit = (
+    id: string,
+    label: string,
+    icon: MenuAction["icon"],
+    mode: FileTreeMode,
+  ): MenuAction => ({
+    id,
+    label,
+    icon,
+    movesFocus: true,
+    onSelect: () => tree.edit(mode),
+  });
+  const creates =
     kind === "directory"
       ? [
-          {
-            id: "new-file",
-            label: t("newFile"),
-            icon: FilePlus,
-            onSelect: create("file"),
-          },
-          {
-            id: "new-folder",
-            label: t("newFolder"),
-            icon: FolderPlus,
-            onSelect: create("directory"),
-          },
+          edit("new-file", t("newFile"), FilePlus, {
+            type: "creating",
+            parentPath: path,
+            itemType: "file",
+          }),
+          edit("new-folder", t("newFolder"), FolderPlus, {
+            type: "creating",
+            parentPath: path,
+            itemType: "directory",
+          }),
         ]
       : [];
   // App-owned paths (.notefig and its scratchpads folder) can't be renamed
   // or deleted; creating files inside them stays allowed.
   if (isProtectedTreePath(relative)) return [show, creates];
-  const rename: MenuAction = {
-    id: "rename",
-    label: t("rename"),
-    icon: IconPencil,
+  const rename = {
+    ...edit("rename", t("rename"), PencilLine, { type: "renaming", path }),
     disabled: renameBlocked,
-    onSelect: () => tree.edit({ type: "renaming", path }),
   };
-  const remove: MenuAction = {
-    id: "delete",
-    label: t("delete"),
-    icon: IconBin,
+  const remove = {
+    ...edit("delete", t("delete"), Trash2, {
+      type: "deleting",
+      path,
+      itemType: kind,
+    }),
     destructive: true,
-    onSelect: () => tree.edit({ type: "deleting", path, itemType: kind }),
   };
   return [show, [...creates, rename], [remove]];
 }
@@ -156,5 +178,5 @@ function FileMenuItems({
   path,
   ...options
 }: FileActionOptions & { path: string }) {
-  return <MenuActionItems actions={useFileActions(path, options)} />;
+  return <MenuActionItems actions={fileActions(useCore(), path, options)} />;
 }

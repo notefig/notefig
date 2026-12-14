@@ -285,7 +285,7 @@ test.describe("shim: scratchpad entry lifecycle", () => {
     await editor.waitFor({ state: "visible", timeout: 15000 });
     await expect(editor).toContainText("notes body", { timeout: 10000 });
 
-    // Close the ONLY tab via the palette's Close File (a single-tab window
+    // Close the ONLY tab via the palette's Close file (a single-tab window
     // has no ✕): the project sits at its bare root with the empty state,
     // and that bare URL is recorded as the saved session.
     await editor.click();

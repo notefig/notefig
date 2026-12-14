@@ -28,7 +28,7 @@ i18n
           openWorkspaceHint: "Choose a folder to work in",
           harnessNoneConfigured: "No harnesses configured",
           releaseNotesLink: "Release notes",
-          openFolder: "Open Folder",
+          openFolder: "Open folder",
           opening: "Opening...",
           loading: "Loading...",
           loadingWorkspace: "Loading workspace files...",
@@ -266,6 +266,9 @@ i18n
           typeCommand: "Type a command or search...",
           noResults: "No results found.",
           quickResultsFor: 'Quick results for "{{query}}"',
+          paletteNavigate: "navigate",
+          paletteSelect: "select",
+          paletteClose: "close",
           mentionFilesLabel: "Reference a file",
           codeLanguageLabel: "Code block language",
           codeLanguagePlain: "plain text",
@@ -282,7 +285,7 @@ i18n
           // File Commands
           openFile: "Open File",
           saveFile: "Save File",
-          closeFile: "Close File",
+          closeFile: "Close file",
 
           // Edit Commands
           undo: "Undo",
@@ -290,13 +293,13 @@ i18n
           cut: "Cut",
           copy: "Copy",
           paste: "Paste",
-          searchInFile: "Search in File",
-          searchInAllFiles: "Search in All Files",
+          searchInFile: "Search in file",
+          searchInAllFiles: "Search in all files",
           findAndReplace: "Find and Replace",
 
           // View Commands
-          toggleSidebar: "Toggle Sidebar",
-          toggleFullscreen: "Toggle Fullscreen",
+          toggleSidebar: "Toggle sidebar",
+          toggleFullscreen: "Toggle fullscreen",
           zoomIn: "Zoom In",
           zoomOut: "Zoom Out",
 
@@ -310,10 +313,10 @@ i18n
           retry: "Retry",
 
           // Settings Commands
-          openSettings: "Open Settings",
-          openUsage: "Open Usage",
+          openSettings: "Open settings",
+          openUsage: "Open usage",
           keyboardShortcuts: "Keyboard Shortcuts",
-          toggleTheme: "Toggle Theme",
+          toggleTheme: "Toggle theme",
 
           // Hotkeys Settings
           hotkeysDescription:
@@ -516,9 +519,6 @@ i18n
           newPropertyValue: "New property value",
           propertyNamePlaceholder: "name",
           propertyValuePlaceholder: "value",
-
-          // Command palette chrome
-          closeCommandPalette: "Close command palette",
 
           // Search panel
           search: "Search",

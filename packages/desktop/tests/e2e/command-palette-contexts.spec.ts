@@ -1,7 +1,7 @@
 /**
  * MET-10: the command palette leads with what the tab in front and the
- * workspace offer, the same actions their right-click menus hold, each
- * named after its context ("notes.md › Rename").
+ * workspace registered, the same actions their right-click menus hold,
+ * each named after its context ("notes.md › Rename").
  */
 import { test, expect } from "@playwright/test";
 import {
@@ -31,18 +31,15 @@ test("the palette renames the file in front through the tree @smoke", async ({
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog");
   const items = palette.locator("[cmdk-item]");
-  await expect(items.nth(0)).toHaveText("notes.md ›Copy path");
-  await expect(items.nth(1)).toHaveText("notes.md ›Copy markdown");
-  await expect(items.nth(2)).toHaveText("notes.md ›Rename");
-  await expect(
-    palette.locator("[cmdk-item]", { hasText: "palette-contexts" }).first(),
-  ).toHaveText("palette-contexts ›Close workspace");
+  // The tab's, then the workspace's, before the app's own commands.
+  await expect(items.nth(0)).toHaveText("notes.mdCopy path");
+  await expect(items.nth(1)).toHaveText("notes.mdCopy markdown");
+  await expect(items.nth(2)).toHaveText("notes.mdRename");
+  await expect(items.nth(4)).toHaveText("palette-contextsClose workspace");
 
   // Searchable by context and action together.
   await page.keyboard.type("notes ren");
-  await expect(palette.locator("[cmdk-item]").first()).toHaveText(
-    "notes.md ›Rename",
-  );
+  await expect(items.first()).toHaveText("notes.mdRename");
   await page.keyboard.press("Enter");
 
   // The tree's own inline rename, focused, as its right-click menu starts it.
@@ -70,7 +67,7 @@ test("the palette deletes the file in front after the tree's confirmation", asyn
   await page.keyboard.press("Control+k");
   await page
     .getByRole("dialog")
-    .locator("[cmdk-item]", { hasText: "notes.md ›Delete" })
+    .locator("[cmdk-item]", { hasText: "notes.mdDelete" })
     .click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm).toContainText('Delete "notes.md"?');

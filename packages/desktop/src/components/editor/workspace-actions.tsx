@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
+import { FolderX } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,7 +15,8 @@ import { useCore } from "@notefig/core/react";
 import { isWorking } from "@/modules/agents/agent-collections";
 import { deriveProjectName } from "@/hooks/use-recent-projects";
 import { workspaceKey } from "@/utils/path";
-import type { MenuActions } from "@/components/menu-actions";
+import type { MenuActions } from "@/modules/action-contexts";
+import { useActionContext } from "@/modules/action-contexts/react";
 
 interface PendingClose {
   path: string;
@@ -68,13 +69,21 @@ export function useWorkspaceActions(): {
       {
         id: "close-workspace",
         label: t("closeWorkspaceAction"),
-        icon: X,
+        icon: FolderX,
         onSelect: () => requestClose(path),
       },
     ],
   ];
 
   return { actionsOf, dialog };
+}
+
+/** Offers the workspace's actions to the command palette while it is the
+ *  sidebar's, with the question closing it may ask. */
+export function WorkspaceActionContext({ path }: { path: string }) {
+  const { actionsOf, dialog } = useWorkspaceActions();
+  useActionContext(path, deriveProjectName(path), () => actionsOf(path));
+  return dialog;
 }
 
 /** Confirmation shown only when closing would interrupt running tasks. */

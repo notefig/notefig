@@ -1,30 +1,24 @@
 /**
- * What a thing the app knows (a file, a session, a workspace) offers to do,
- * written once and shown in two places: its right-click menu, and, while
- * its tab or workspace is the one in front, the command palette
- * ("notes.md › Copy Path"). A view builds the list from a hook next to the
- * thing (`useFileActions`, `useSessionMenuActions`), never item by item.
+ * A thing's actions (`MenuActions`, from `@/modules/action-contexts`),
+ * drawn: as its right-click menu, or as command palette rows named after
+ * their context ("notes.md › Copy path").
  */
-import { Fragment, type ElementType } from "react";
-import { CommandItem } from "@notefig/ui/command";
+import { Fragment } from "react";
+import { ChevronRight } from "lucide-react";
+import { CommandItem, CommandShortcut } from "@notefig/ui/command";
 import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from "@notefig/ui/context-menu";
 import { cn } from "@notefig/ui/utils";
+import type { MenuAction, MenuActions } from "@/modules/action-contexts";
 
-export interface MenuAction {
-  /** Stable within its list: the React key, and the palette's. */
-  id: string;
-  label: string;
-  icon: ElementType;
-  onSelect: () => void;
-  disabled?: boolean;
-  destructive?: boolean;
+/** Run `action`; a menu or palette click has nowhere to throw to. */
+export function runAction(action: MenuAction): void {
+  Promise.resolve(action.onSelect()).catch((error: unknown) => {
+    console.error(`Failed to run ${action.id}:`, error);
+  });
 }
-
-/** A thing's actions, in the groups a menu separates. */
-export type MenuActions = MenuAction[][];
 
 /** The items of a right-click menu, a separator between groups. */
 export function MenuActionItems({ actions }: { actions: MenuActions }) {
@@ -37,7 +31,7 @@ export function MenuActionItems({ actions }: { actions: MenuActions }) {
           <ContextMenuItem
             key={action.id}
             disabled={action.disabled}
-            onSelect={action.onSelect}
+            onSelect={() => runAction(action)}
             className={cn(
               action.destructive && "text-destructive focus:text-destructive",
             )}
@@ -51,38 +45,46 @@ export function MenuActionItems({ actions }: { actions: MenuActions }) {
 }
 
 /**
- * The same actions as command palette items, named after their context
- * ("notes.md › Copy path") and found by either. Only what can run now: a
- * disabled item is noise in a list the user is typing to narrow.
+ * The same actions as palette rows; a thing's own lead with its name
+ * ("notes.md › Copy path") and are found by either half. Only what can
+ * run now: a disabled row is noise in a list the user is typing to narrow.
  */
 export function CommandActionItems({
   context,
   actions,
   onRun,
 }: {
-  context: string;
+  context?: string;
   actions: MenuActions;
-  /** Run the action; the palette closes after. */
-  onRun: (run: () => void) => void;
+  onRun: (action: MenuAction) => void;
 }) {
   return actions.flat().map(
     (action) =>
       !action.disabled && (
         <CommandItem
           key={action.id}
-          value={`${context} › ${action.label}`}
-          onSelect={() => onRun(action.onSelect)}
-          className={cn(
-            "flex items-center gap-2 cursor-pointer",
-            action.destructive &&
-              "text-destructive data-[selected=true]:text-destructive",
-          )}
+          value={context ? `${context} › ${action.label}` : action.label}
+          keywords={action.keywords}
+          onSelect={() => onRun(action)}
+          className="cursor-pointer"
         >
-          <action.icon className="w-4 h-4 text-muted-foreground shrink-0" />
-          <span className="min-w-0 max-w-[45%] truncate text-muted-foreground">
-            {context} ›
+          {context && (
+            <>
+              <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">
+                {context}
+              </span>
+              <ChevronRight className="size-3.5! text-muted-foreground/60" />
+            </>
+          )}
+          <action.icon className="text-muted-foreground" />
+          <span
+            className={cn("truncate", action.destructive && "text-destructive")}
+          >
+            {action.label}
           </span>
-          <span className="truncate">{action.label}</span>
+          {action.shortcut && (
+            <CommandShortcut>{action.shortcut}</CommandShortcut>
+          )}
         </CommandItem>
       ),
   );
