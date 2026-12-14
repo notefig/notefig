@@ -14,7 +14,7 @@ import { ContextMenu, ContextMenuTrigger } from "@notefig/ui/context-menu";
 import { openIntentOf, type OpenIntent } from "@notefig/ui/open-intent";
 import { cn } from "@notefig/ui/utils";
 import { jumpToRound, jumpToTask } from "@/components/agent/jump-to-task";
-import { SessionRowMenu } from "@/components/agent/session-menu";
+import { SessionMenu } from "@/components/agent/session-actions";
 import { SessionGlyph } from "@/components/agent/session-glyph";
 import { SessionPermissionChips } from "@/components/agent/session-permission-chips";
 import {
@@ -179,7 +179,7 @@ export function PlaceRow({
         <ContextMenuTrigger asChild>
           <PlaceCard place={place} active={active} />
         </ContextMenuTrigger>
-        <SessionRowMenu
+        <SessionMenu
           task={task}
           onOpenInNewTab={() =>
             tabs.openAgent(task.taskId, { intent: "new-tab" })

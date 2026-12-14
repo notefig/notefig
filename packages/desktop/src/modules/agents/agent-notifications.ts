@@ -30,7 +30,7 @@ import { agentTabId } from "@/modules/tabs";
 import { getFileName } from "@/utils/fs";
 import { workspaceKey } from "@/utils/path";
 import i18n from "@/utils/intl";
-import { agentStoreModule } from "./agent-collections";
+import { agentStoreModule, isWorking } from "./agent-collections";
 
 declare module "@/modules/notifications" {
   interface NotificationDetails {
@@ -57,10 +57,6 @@ declare module "@/modules/notifications" {
       turns?: number;
     };
   }
-}
-
-function isWorking(task: AgentTaskRow): boolean {
-  return task.status === "running" || task.status === "starting";
 }
 
 /** An error or absence no turn produced — a harness that never came up, a

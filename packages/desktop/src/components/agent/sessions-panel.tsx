@@ -11,7 +11,7 @@ import { Check, ChevronDown, Plus, Square } from "lucide-react";
 import type { HarnessDefinition } from "@notefig/shared/agent";
 import { BUILT_IN_HARNESSES } from "@notefig/shared/agent";
 import { SessionGlyph } from "@/components/agent/session-glyph";
-import { SessionRowMenu } from "@/components/agent/session-menu";
+import { SessionMenu } from "@/components/agent/session-actions";
 import { Button } from "@notefig/ui/button";
 import { ButtonGroup } from "@notefig/ui/button-group";
 import { ContextMenu, ContextMenuTrigger } from "@notefig/ui/context-menu";
@@ -228,7 +228,7 @@ export function SessionRow({
     // Flat full-width rows, same affordances as the file tree / commit
     // list: pointer cursor (Tailwind's preflight defaults buttons to the
     // arrow cursor), hover wash, solid accent when active. Session actions
-    // live on the row's context menu (SessionRowMenu).
+    // live on the row's context menu (SessionMenu).
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div
@@ -282,7 +282,7 @@ export function SessionRow({
           )}
         </div>
       </ContextMenuTrigger>
-      <SessionRowMenu task={task} onOpenInNewTab={() => onOpen("new-tab")} />
+      <SessionMenu task={task} onOpenInNewTab={() => onOpen("new-tab")} />
     </ContextMenu>
   );
 }

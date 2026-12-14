@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import {
@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from "@notefig/ui/alert-dialog";
 import { useCore } from "@notefig/core/react";
-import { useRunningTaskCounts } from "@/modules/agents/react";
+import { isWorking } from "@/modules/agents/agent-collections";
 import { deriveProjectName } from "@/hooks/use-recent-projects";
 import { workspaceKey } from "@/utils/path";
 import type { MenuActions } from "@/components/menu-actions";
@@ -36,20 +36,21 @@ export function useWorkspaceActions(): {
 } {
   const { t } = useTranslation();
   const core = useCore();
-  const runningCounts = useRunningTaskCounts();
   const [pending, setPending] = useState<PendingClose | null>(null);
 
-  const requestClose = useCallback(
-    (path: string) => {
-      const runningCount = runningCounts.get(workspaceKey(path)) ?? 0;
-      if (runningCount === 0) {
-        void core.workspace(path).close();
-        return;
-      }
-      setPending({ path, name: deriveProjectName(path), runningCount });
-    },
-    [core, runningCounts],
-  );
+  // Counted on the click, so nothing holding these actions re-renders on
+  // every task change.
+  const requestClose = (path: string) => {
+    const key = workspaceKey(path);
+    const runningCount = core.agentStore.tasks.toArray.filter(
+      (task) => isWorking(task) && workspaceKey(task.workspacePath) === key,
+    ).length;
+    if (runningCount === 0) {
+      void core.workspace(path).close();
+      return;
+    }
+    setPending({ path, name: deriveProjectName(path), runningCount });
+  };
 
   const dialog = (
     <CloseWorkspaceDialog

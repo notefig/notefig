@@ -3,13 +3,15 @@
  * written once and shown in two places: its right-click menu, and, while
  * its tab or workspace is the one in front, the command palette
  * ("notes.md › Copy Path"). A view builds the list from a hook next to the
- * thing (`useFileActions`, `useSessionActions`), never item by item.
+ * thing (`useFileActions`, `useSessionMenuActions`), never item by item.
  */
 import { Fragment, type ElementType } from "react";
+import { CommandItem } from "@notefig/ui/command";
 import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from "@notefig/ui/context-menu";
+import { cn } from "@notefig/ui/utils";
 
 export interface MenuAction {
   /** Stable within its list: the React key, and the palette's. */
@@ -36,11 +38,9 @@ export function MenuActionItems({ actions }: { actions: MenuActions }) {
             key={action.id}
             disabled={action.disabled}
             onSelect={action.onSelect}
-            className={
-              action.destructive
-                ? "text-destructive focus:text-destructive"
-                : undefined
-            }
+            className={cn(
+              action.destructive && "text-destructive focus:text-destructive",
+            )}
           >
             <action.icon />
             {action.label}
@@ -48,4 +48,42 @@ export function MenuActionItems({ actions }: { actions: MenuActions }) {
         ))}
       </Fragment>
     ));
+}
+
+/**
+ * The same actions as command palette items, named after their context
+ * ("notes.md › Copy path") and found by either. Only what can run now: a
+ * disabled item is noise in a list the user is typing to narrow.
+ */
+export function CommandActionItems({
+  context,
+  actions,
+  onRun,
+}: {
+  context: string;
+  actions: MenuActions;
+  /** Run the action; the palette closes after. */
+  onRun: (run: () => void) => void;
+}) {
+  return actions.flat().map(
+    (action) =>
+      !action.disabled && (
+        <CommandItem
+          key={action.id}
+          value={`${context} › ${action.label}`}
+          onSelect={() => onRun(action.onSelect)}
+          className={cn(
+            "flex items-center gap-2 cursor-pointer",
+            action.destructive &&
+              "text-destructive data-[selected=true]:text-destructive",
+          )}
+        >
+          <action.icon className="w-4 h-4 text-muted-foreground shrink-0" />
+          <span className="min-w-0 max-w-[45%] truncate text-muted-foreground">
+            {context} ›
+          </span>
+          <span className="truncate">{action.label}</span>
+        </CommandItem>
+      ),
+  );
 }

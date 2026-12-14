@@ -680,7 +680,7 @@ export function CommandPalette(props: CommandPaletteProps) {
               <PaletteContexts
                 activeTabId={activeTabId}
                 workspacePath={workspacePath}
-                workspace={{
+                workspaceContext={{
                   name: deriveProjectName(workspacePath),
                   actions: workspace.actionsOf(workspacePath),
                 }}

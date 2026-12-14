@@ -47,63 +47,92 @@ export function useFileActions(
 ): MenuActions {
   const { t } = useTranslation();
   const { editors, platform } = useCore();
-  const { ui } = platform;
-  const action = (
-    id: string,
-    label: string,
-    icon: MenuAction["icon"],
-    onSelect: () => void,
-  ): MenuAction => ({ id, label, icon, onSelect });
+  const { revealInFolder } = platform.ui;
 
-  const show: MenuAction[] = [];
-  if (onOpenInNewTab) {
-    show.push(action("open-in-new-tab", t("openInNewTab"), OpenInNewTabIcon, onOpenInNewTab));
-  }
-  if (ui.revealInFolder) {
-    show.push(
-      action("reveal", t(revealLabel()), FolderOpen, () => {
-        // A menu click has nowhere to throw.
-        ui.revealInFolder?.(path).catch((error: unknown) => {
-          console.error(`Failed to reveal ${path}:`, error);
-        });
-      }),
-    );
-  }
-  show.push(action("copy-path", t("copyPath"), Copy, () => void copyTextToClipboard(path)));
-  // Only an open document has live markdown to copy.
-  if (editors.instance(path)?.type === "markdown") {
-    show.push(
-      action("copy-markdown", t("copyMarkdown"), FileText, () => {
-        void copyTextToClipboard(editors.get(path).markdownText() ?? "");
-      }),
-    );
-  }
+  const show: MenuAction[] = [
+    ...(onOpenInNewTab
+      ? [
+          {
+            id: "open-in-new-tab",
+            label: t("openInNewTab"),
+            icon: OpenInNewTabIcon,
+            onSelect: onOpenInNewTab,
+          },
+        ]
+      : []),
+    ...(revealInFolder
+      ? [
+          {
+            id: "reveal",
+            label: t(revealLabel()),
+            icon: FolderOpen,
+            // A menu click has nowhere to throw.
+            onSelect: () =>
+              void revealInFolder(path).catch((error: unknown) => {
+                console.error(`Failed to reveal ${path}:`, error);
+              }),
+          },
+        ]
+      : []),
+    {
+      id: "copy-path",
+      label: t("copyPath"),
+      icon: Copy,
+      onSelect: () => void copyTextToClipboard(path),
+    },
+    // Only an open document has live markdown to copy.
+    ...(editors.instance(path)?.type === "markdown"
+      ? [
+          {
+            id: "copy-markdown",
+            label: t("copyMarkdown"),
+            icon: FileText,
+            onSelect: () =>
+              void copyTextToClipboard(editors.get(path).markdownText() ?? ""),
+          },
+        ]
+      : []),
+  ];
 
   const relative = tree && relativeTreePath(tree.root, path);
   if (!tree || relative === undefined) return [show];
   const create = (itemType: "file" | "directory") => () =>
     tree.edit({ type: "creating", parentPath: path, itemType });
-  const edit: MenuAction[] =
+  const creates: MenuAction[] =
     kind === "directory"
       ? [
-          action("new-file", t("newFile"), FilePlus, create("file")),
-          action("new-folder", t("newFolder"), FolderPlus, create("directory")),
+          {
+            id: "new-file",
+            label: t("newFile"),
+            icon: FilePlus,
+            onSelect: create("file"),
+          },
+          {
+            id: "new-folder",
+            label: t("newFolder"),
+            icon: FolderPlus,
+            onSelect: create("directory"),
+          },
         ]
       : [];
   // App-owned paths (.notefig and its scratchpads folder) can't be renamed
   // or deleted; creating files inside them stays allowed.
-  if (isProtectedTreePath(relative)) return [show, edit];
-  edit.push({
-    ...action("rename", t("rename"), IconPencil, () => tree.edit({ type: "renaming", path })),
+  if (isProtectedTreePath(relative)) return [show, creates];
+  const rename: MenuAction = {
+    id: "rename",
+    label: t("rename"),
+    icon: IconPencil,
     disabled: renameBlocked,
-  });
-  const remove: MenuAction = {
-    ...action("delete", t("delete"), IconBin, () =>
-      tree.edit({ type: "deleting", path, itemType: kind }),
-    ),
-    destructive: true,
+    onSelect: () => tree.edit({ type: "renaming", path }),
   };
-  return [show, edit, [remove]];
+  const remove: MenuAction = {
+    id: "delete",
+    label: t("delete"),
+    icon: IconBin,
+    destructive: true,
+    onSelect: () => tree.edit({ type: "deleting", path, itemType: kind }),
+  };
+  return [show, [...creates, rename], [remove]];
 }
 
 /** A file's or folder's right-click menu. */
@@ -123,6 +152,9 @@ export function FileMenu({
   );
 }
 
-function FileMenuItems({ path, ...options }: FileActionOptions & { path: string }) {
+function FileMenuItems({
+  path,
+  ...options
+}: FileActionOptions & { path: string }) {
   return <MenuActionItems actions={useFileActions(path, options)} />;
 }

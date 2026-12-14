@@ -14,7 +14,6 @@ import { createFeedback, type FeedbackApi } from "@/modules/feedback";
 import { workspacesModule } from "@/modules/workspaces";
 import { editorsModule } from "@/modules/editors";
 import { path as pathutil } from "@/utils/path";
-import { testAgentStore } from "@/testing/test-agents";
 import type { IPlatformAdapter } from "@/adapters/platform-adapter.interface";
 
 // Real TanStack DB collections over a listing handed to them — file
@@ -71,7 +70,6 @@ function renderPalette(
             // A real test core, with tab opens recorded instead of applied.
             core: withStubs(testCore, {
               tabs: { open: openFile },
-              agentStore: testAgentStore(),
             }),
             children: createElement(CommandPalette, {
               open: true,
@@ -303,7 +301,6 @@ describe("CommandPalette contexts", () => {
   const NOTES = `${WS}/notes.md`;
   const WS_NAME = pathutil.basename(WS);
 
-  // An action reads "notes.md › Copy path"; the › is an icon.
   function item(label: string) {
     return [...document.querySelectorAll("[cmdk-item]")].find(
       (el) => el.textContent === label,
@@ -315,8 +312,8 @@ describe("CommandPalette contexts", () => {
     await act(async () => {});
     const labels = itemLabels();
     expect(labels.slice(0, 2)).toEqual([
-      "notes.mdCopy path",
-      `${WS_NAME}Close workspace`,
+      "notes.md ›Copy path",
+      `${WS_NAME} ›Close workspace`,
     ]);
     expect(labels.indexOf("New file")).toBeGreaterThan(1);
   });
@@ -325,7 +322,7 @@ describe("CommandPalette contexts", () => {
     renderPalette({ activeTabId: NOTES });
     await act(async () => {});
     await typeQuery("notes copy");
-    expect(itemLabels()[0]).toBe("notes.mdCopy path");
+    expect(itemLabels()[0]).toBe("notes.md ›Copy path");
   });
 
   it("copies the tab's path", async () => {
@@ -336,7 +333,7 @@ describe("CommandPalette contexts", () => {
     });
     renderPalette({ activeTabId: NOTES });
     await act(async () => {});
-    await act(async () => item("notes.mdCopy path")!.click());
+    await act(async () => item("notes.md ›Copy path")!.click());
     expect(writeText).toHaveBeenCalledWith(NOTES);
   });
 
@@ -344,12 +341,12 @@ describe("CommandPalette contexts", () => {
     const onEditFileTree = vi.fn();
     renderPalette({ activeTabId: NOTES, onEditFileTree });
     await act(async () => {});
-    await act(async () => item("notes.mdRename")!.click());
+    await act(async () => item("notes.md ›Rename")!.click());
     expect(onEditFileTree).toHaveBeenLastCalledWith({
       type: "renaming",
       path: NOTES,
     });
-    await act(async () => item("notes.mdDelete")!.click());
+    await act(async () => item("notes.md ›Delete")!.click());
     expect(onEditFileTree).toHaveBeenLastCalledWith({
       type: "deleting",
       path: NOTES,
@@ -360,7 +357,7 @@ describe("CommandPalette contexts", () => {
   it("offers no tree edits for a file outside the sidebar's workspace", async () => {
     renderPalette({ activeTabId: `${WS2}/shared.md`, onEditFileTree: vi.fn() });
     await act(async () => {});
-    expect(item("shared.mdCopy path")).toBeTruthy();
-    expect(item("shared.mdRename")).toBeUndefined();
+    expect(item("shared.md ›Copy path")).toBeTruthy();
+    expect(item("shared.md ›Rename")).toBeUndefined();
   });
 });

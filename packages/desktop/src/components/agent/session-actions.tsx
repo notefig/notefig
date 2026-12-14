@@ -73,7 +73,7 @@ export function useSessionMenuActions(
 }
 
 /** A session row's right-click menu. */
-export function SessionRowMenu(props: {
+export function SessionMenu(props: {
   task: AgentTaskRow;
   onOpenInNewTab: () => void;
 }) {
@@ -81,12 +81,12 @@ export function SessionRowMenu(props: {
   // doesn't each read the harnesses (`useSessionActions`) until one opens.
   return (
     <ContextMenuContent>
-      <SessionRowMenuItems {...props} />
+      <SessionMenuItems {...props} />
     </ContextMenuContent>
   );
 }
 
-function SessionRowMenuItems({
+function SessionMenuItems({
   task,
   onOpenInNewTab,
 }: {

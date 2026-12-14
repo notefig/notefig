@@ -416,6 +416,11 @@ export const agentStoreModule = defineModule({
  * one put to sleep ("restored", a workspace closed or the app restarted),
  * or one whose process ended ("error") — either with a session to resume.
  */
+/** A task mid-run: closing its workspace would interrupt it. */
+export function isWorking(task: Pick<AgentTaskRow, "status">): boolean {
+  return task.status === "running" || task.status === "starting";
+}
+
 export function isRevivable(row: Pick<AgentTaskRow, "status" | "sessionId">): boolean {
   return (row.status === "restored" || row.status === "error") && Boolean(row.sessionId);
 }

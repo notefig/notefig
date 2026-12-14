@@ -607,7 +607,7 @@ function FileTreeInner({
   // trigger (its rows live in a shadow root trees owns), so the row comes
   // from the event, as clicks' do.
   const [menuRow, setMenuRow] = useState<MenuRow | null>(null);
-  const renamingFromMenuRef = useRef(false);
+  const menuHandedFocusRef = useRef(false);
   const handleTreeContextMenu = useCallback(
     (event: React.MouseEvent) => {
       const row = findRowInComposedPath(event.nativeEvent);
@@ -617,7 +617,7 @@ function FileTreeInner({
         return;
       }
       model.getItem(row.path)?.focus();
-      renamingFromMenuRef.current = false;
+      menuHandedFocusRef.current = false;
       setMenuRow({
         path: row.path,
         kind: row.type === "folder" ? "directory" : "file",
@@ -631,7 +631,7 @@ function FileTreeInner({
   // menu doesn't put it back on the row.
   const editFromMenu = useCallback(
     (next: FileTreeMode) => {
-      renamingFromMenuRef.current = next.type !== "deleting";
+      menuHandedFocusRef.current = next.type !== "deleting";
       onModeChange(next);
     },
     [onModeChange],
@@ -829,7 +829,7 @@ function FileTreeInner({
             // Back to the row, as the tree's keyboard expects; not when the
             // menu started a rename, whose input has the focus.
             event.preventDefault();
-            if (!renamingFromMenuRef.current) {
+            if (!menuHandedFocusRef.current) {
               model.getItem(menuRow.path)?.focus();
             }
           }}

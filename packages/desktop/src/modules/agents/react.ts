@@ -296,10 +296,6 @@ function toTaskMeta(
   };
 }
 
-function isWorking(task: AgentTaskRow): boolean {
-  return task.status === "running" || task.status === "starting";
-}
-
 /**
  * The actions a session row can offer, derived from the task in one place —
  * consumers never join task rows with harness config or interpret status
@@ -357,26 +353,6 @@ export function useSessionActions(task: AgentTaskRow): AgentSessionActions {
               : null,
           },
   };
-}
-
-/**
- * Running/starting task counts per workspaceKey — the close-workspace
- * confirmation reads this.
- */
-export function useRunningTaskCounts(): Map<string, number> {
-  const { agentStore: store } = useCore();
-  const { data: tasks = [] } = useLiveQuery((q) =>
-    q.from({ task: store.tasks }),
-  );
-  return useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const task of tasks) {
-      if (!isWorking(task)) continue;
-      const key = workspaceKey(task.workspacePath);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return counts;
-  }, [tasks]);
 }
 
 /**
