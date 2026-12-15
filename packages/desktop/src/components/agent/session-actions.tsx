@@ -73,7 +73,6 @@ export function sessionMenuActions(
         id: "delete",
         label: t("agentDeleteSession"),
         icon: Trash2,
-        destructive: true,
         onSelect: () => void agents.task(task.taskId).delete(),
       },
     ],

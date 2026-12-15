@@ -10,7 +10,6 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from "@notefig/ui/context-menu";
-import { cn } from "@notefig/ui/utils";
 import type { MenuAction, MenuActions } from "@/modules/action-contexts";
 
 /** Run `action`; a menu or palette click has nowhere to throw to. */
@@ -32,9 +31,6 @@ export function MenuActionItems({ actions }: { actions: MenuActions }) {
             key={action.id}
             disabled={action.disabled}
             onSelect={() => runAction(action)}
-            className={cn(
-              action.destructive && "text-destructive focus:text-destructive",
-            )}
           >
             <action.icon />
             {action.label}
@@ -77,11 +73,7 @@ export function CommandActionItems({
             </>
           )}
           <action.icon className="text-muted-foreground" />
-          <span
-            className={cn("truncate", action.destructive && "text-destructive")}
-          >
-            {action.label}
-          </span>
+          <span className="truncate">{action.label}</span>
           {action.shortcut && (
             <CommandShortcut>{action.shortcut}</CommandShortcut>
           )}

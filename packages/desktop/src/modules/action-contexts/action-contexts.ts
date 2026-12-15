@@ -19,7 +19,6 @@ export interface MenuAction {
   icon: ElementType;
   onSelect: () => void | Promise<void>;
   disabled?: boolean;
-  destructive?: boolean;
   /** More words the palette finds it by. */
   keywords?: string[];
   /** Its hotkey, as displayed. */
