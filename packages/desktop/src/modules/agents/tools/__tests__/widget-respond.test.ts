@@ -96,6 +96,63 @@ describe("widget_respond input schema", () => {
   });
 });
 
+describe("widget_respond proposals", () => {
+  const FIELDS = [
+    { label: "Title", value: "Agent proposals" },
+    { label: "Priority", type: "scale", steps: ["Low", "Medium", "High"], value: "Medium" },
+    { label: "Labels", type: "tags", value: ["Feature", "Agents"] },
+    { label: "Estimate", type: "number", value: 3, unit: "pts" },
+    { label: "Description", type: "markdown", value: "A **form** the user edits.\n\n- one\n- two" },
+  ];
+  const proposal = (extra: Record<string, unknown> = {}) => ({
+    kind: "proposal",
+    title: "New Linear ticket",
+    markdown: "Accepting creates it in Linear.",
+    action: "Create ticket",
+    fields: FIELDS,
+    ...extra,
+  });
+  const issuesOf = (input: unknown) =>
+    WidgetRespondInputSchema.safeParse(input).error?.issues.map((issue) => issue.path.join(".")) ?? [];
+
+  it("accepts every field type, and waits on the user's reply", () => {
+    expect(issuesOf(proposal())).toEqual([]);
+    expect(WIDGET_RESPONSE_KINDS.proposal.awaitsReply).toBe(true);
+  });
+
+  it("reads fields sent as their JSON text, as OpenCode sends a nested argument", () => {
+    const parsed = WidgetRespondInputSchema.safeParse(proposal({ fields: JSON.stringify(FIELDS) }));
+    expect(parsed.success && parsed.data.fields).toEqual(FIELDS);
+  });
+
+  it("requires fields and a title of a proposal, and refuses fields and action elsewhere", () => {
+    expect(issuesOf(proposal({ fields: undefined }))).toEqual(["fields"]);
+    expect(issuesOf(proposal({ title: undefined }))).toEqual(["title"]);
+    expect(
+      issuesOf({ kind: "answer", title: "Done", markdown: "Done.", fields: FIELDS, action: "Go" }),
+    ).toEqual(["fields", "action"]);
+  });
+
+  it("holds each value to its type's shape", () => {
+    const one = (field: Record<string, unknown>) => issuesOf(proposal({ fields: [field] }));
+    expect(one({ label: "Labels", type: "tags", value: "Feature" })).toEqual(["fields.0.value"]);
+    expect(one({ label: "Estimate", type: "number", value: "3" })).toEqual(["fields.0.value"]);
+    expect(one({ label: "Title", value: 3 })).toEqual(["fields.0.value"]);
+    expect(one({ label: "Priority", type: "scale", value: "High" })).toEqual(["fields.0.steps"]);
+    expect(
+      one({ label: "Priority", type: "scale", steps: ["Low", "High"], value: "Medium" }),
+    ).toEqual(["fields.0.value"]);
+    expect(one({ label: "Title", value: "x", steps: ["a", "b"] })).toEqual(["fields.0.steps"]);
+    expect(one({ label: "Title", value: "x", unit: "pts" })).toEqual(["fields.0.unit"]);
+  });
+
+  it("advertises the field types in the tool's description", () => {
+    for (const type of ["markdown", "tags", "number", "scale"]) {
+      expect(widgetRespond.description).toContain(`"${type}"`);
+    }
+  });
+});
+
 describe("widget_respond sends diffs and diagrams to the document", () => {
   const named = {
     workspacePath: "/ws",

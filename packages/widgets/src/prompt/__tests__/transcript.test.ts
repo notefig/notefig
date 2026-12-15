@@ -36,6 +36,16 @@ describe("renderPromptToolCall", () => {
     expect(renderPromptToolCall(call({ status: "failed", rawInput: answer }))).toBeNull();
   });
 
+  it("claims a proposal whose fields arrived stringified, as OpenCode sends them", () => {
+    const fields = [{ label: "Title", value: "Agent proposals" }];
+    const proposal = { kind: "proposal", title: "New ticket", markdown: "Creates it.", fields };
+    expect(
+      renderPromptToolCall(
+        call({ status: "completed", rawInput: { ...proposal, fields: JSON.stringify(fields) } }),
+      ),
+    ).not.toBeNull();
+  });
+
   it("leaves other tools to the transcript", () => {
     expect(renderPromptToolCall(call({ title: "author_blob", rawInput: answer }))).toBeNull();
     expect(renderPromptToolCall(call({ title: undefined, rawInput: answer }))).toBeNull();

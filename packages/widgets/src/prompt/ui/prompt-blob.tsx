@@ -43,6 +43,7 @@ import { hostIsMention } from "../composer/mention-suggestion";
 import { registerComposerKeyHandler } from "../composer/key-bridge";
 import { choiceChipClass, WidgetResponseView } from "./widget-response-view";
 import { PermissionAsk } from "./permission-ask";
+import { ProposalForm, useProposalAnswer, type ProposalDisplay } from "./proposal-form";
 import { usePromptChangeCounts, type PromptReview } from "../change-store";
 import {
   usePromptChangeNavigation,
@@ -57,6 +58,7 @@ import {
   selectionDraft,
 } from "../doc-helpers";
 import type { PromptReference } from "../doc-helpers";
+import type { ProposalValue } from "@notefig/shared/agent";
 import { basename } from "../basename";
 import { SessionTag, type SessionMark } from "./session-button";
 import type { SessionStatus } from "./session-status";
@@ -595,6 +597,8 @@ export type ChoiceDisplay = {
 interface PromptBlobDisplay extends OutcomeDisplay {
   /** The open choice question's options; null when none is asked. */
   choice?: ChoiceDisplay | null;
+  /** The open proposal's fields and values; null when none is asked. */
+  proposal?: ProposalDisplay | null;
   /** The oldest permission request the agent waits on, and how many wait. */
   permission?: { request: AgentPermissionRequestRow; pending: number } | null;
   activeToolLine: string | null;
@@ -619,6 +623,10 @@ interface PromptBlobFaceActions {
   /** A choice option clicked: a single choice sends it, a multiple one
    *  toggles it. */
   pickOption?: (option: string) => void;
+  /** A proposal's field edited, its edits undone, the proposal answered. */
+  editProposal?: (index: number, value: ProposalValue) => void;
+  resetProposal?: () => void;
+  answerProposal?: (accepted: boolean) => void;
   /** A permission request answered with one of its options. */
   answerPermission?: (requestId: string, optionId: string) => void;
   /** The session's permissions set to auto from its ask. */
@@ -923,6 +931,7 @@ export function PromptBlobFace({
           <DraftRow
             phase={phase}
             editable={rules?.fieldEditable}
+            note={!!display.proposal}
             draftSlot={draftSlot}
             confirmTrust={confirmTrust}
             trustName={trustName}
@@ -1063,15 +1072,7 @@ function SettledState({
     return (
       <DoneState
         mark={mark}
-        choices={
-          phase === "needs-answer" && display.choice && actions.pickOption ? (
-            <ChoiceOptions
-              choice={display.choice}
-              onPick={actions.pickOption}
-              onSend={() => void actions.sendFollowUp()}
-            />
-          ) : null
-        }
+        choices={phase === "needs-answer" ? <AskControls display={display} actions={actions} /> : null}
         cancelled={display.cancelled}
         response={display.widgetResponse}
         fallbackText={display.summary}
@@ -1101,6 +1102,45 @@ function SettledState({
           boundTaskId && actions.openAgentTab(boundTaskId, intent)
         }
         onDismiss={actions.dismiss}
+      />
+    );
+  }
+  return null;
+}
+
+/** The permission request the face asks first, and how many wait. */
+function oldestPermission(
+  pending: AgentPermissionRequestRow[],
+): PromptBlobDisplay["permission"] {
+  return pending[0] ? { request: pending[0], pending: pending.length } : null;
+}
+
+/** The controls of the question a round ended on: a choice's options, or
+ *  a proposal's fields and answer. */
+function AskControls({
+  display,
+  actions,
+}: {
+  display: PromptBlobDisplay;
+  actions: PromptBlobFaceActions;
+}) {
+  if (display.choice && actions.pickOption) {
+    return (
+      <ChoiceOptions
+        choice={display.choice}
+        onPick={actions.pickOption}
+        onSend={() => void actions.sendFollowUp()}
+      />
+    );
+  }
+  const { editProposal, resetProposal, answerProposal } = actions;
+  if (display.proposal && editProposal && resetProposal && answerProposal) {
+    return (
+      <ProposalForm
+        proposal={display.proposal}
+        onEdit={editProposal}
+        onReset={resetProposal}
+        onAnswer={answerProposal}
       />
     );
   }
@@ -1225,6 +1265,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
 
   const choice = useChoiceAnswer(widget, draft, actions.sendFollowUp);
   const { sendFollowUp, pickOption } = choice;
+  const proposal = useProposalAnswer(prompts, blobId, widget, actions.sendFollowUp);
 
   const display = {
     ...usePromptBlobDisplay({
@@ -1239,9 +1280,8 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
       pendingPermission: pendingPermissions.length > 0,
     }),
     choice: choice.display,
-    permission: pendingPermissions[0]
-      ? { request: pendingPermissions[0], pending: pendingPermissions.length }
-      : null,
+    proposal: proposal.display,
+    permission: oldestPermission(pendingPermissions),
   };
 
   useComposerKeys({
@@ -1282,6 +1322,9 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
       ...actions,
       sendFollowUp,
       pickOption,
+      editProposal: proposal.edit,
+      resetProposal: proposal.reset,
+      answerProposal: proposal.answer,
       answerPermission: answerPermissionAction(host, boundTaskId),
       autoApprove: autoApproveAction(host, boundTaskId),
       escapeToEditor,
@@ -1649,6 +1692,7 @@ function AnimatedHeight({ children }: { children: React.ReactNode }) {
 function DraftRow({
   phase,
   editable,
+  note = false,
   draftSlot,
   confirmTrust,
   trustName,
@@ -1662,6 +1706,9 @@ function DraftRow({
   /** Takes typing; otherwise hidden and closed to the caret. Unset (a
    *  face with no widget behind it): read off the phase. */
   editable?: boolean;
+  /** The field takes a note to go with the answer above it (a proposal),
+   *  not the answer itself. */
+  note?: boolean;
   draftSlot: React.ReactNode;
   confirmTrust: boolean;
   trustName: string;
@@ -1673,7 +1720,7 @@ function DraftRow({
   focusComposer: () => void;
 }) {
   const { t } = useTranslation();
-  const placeholder = useDraftPlaceholder(phase);
+  const placeholder = useDraftPlaceholder(phase, note);
   const composing = phase === "composing";
   const open = editable ?? takesTyping(phase);
   return (
@@ -1728,17 +1775,18 @@ function DraftRow({
   );
 }
 
-function draftPlaceholderKey(phase: BlobPhase) {
+function draftPlaceholderKey(phase: BlobPhase, note: boolean) {
   if (phase === "composing") return "promptBlobPlaceholder";
+  if (phase === "needs-answer" && note) return "proposalNote";
   return phase === "needs-answer" ? "promptBlobAnswer" : "promptBlobReply";
 }
 
 /** The draft's placeholder; with dictation on, the same sentence also says
  *  which key to hold (e.g. "right ⌥"). */
-function useDraftPlaceholder(phase: BlobPhase): string {
+function useDraftPlaceholder(phase: BlobPhase, note = false): string {
   const { t } = useTranslation();
   const dictationKey = usePromptWidgetHost().useDictationKey?.();
-  const key = draftPlaceholderKey(phase);
+  const key = draftPlaceholderKey(phase, note);
   return dictationKey ? t(`${key}Dictation`, { key: dictationKey }) : t(key);
 }
 

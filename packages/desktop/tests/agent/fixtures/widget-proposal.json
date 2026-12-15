@@ -1,0 +1,223 @@
+{
+  "format": "notefig-agent-recording",
+  "version": 1,
+  "recordedAt": "2026-12-15T12:00:00.000Z",
+  "harnessId": "claude-code",
+  "taskId": "task_fixture_claude-code",
+  "workspacePath": "/workspace/recorded",
+  "sessionId": "sess_fixture_claude-code",
+  "outOfTurn": [],
+  "turns": [
+    {
+      "prompt": [
+        {
+          "type": "text",
+          "text": "File a ticket for agent proposals"
+        },
+        {
+          "type": "resource_link",
+          "uri": "notefig://widget-context?path=%2Fworkspace%2Frecorded%2Fnotes.md&pos=12",
+          "name": "widget-context",
+          "mimeType": "application/json"
+        }
+      ],
+      "startedAt": 0,
+      "events": [
+        {
+          "kind": "update",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_sr",
+            "title": "mcp__notefig__session_rename",
+            "kind": "other",
+            "status": "pending",
+            "rawInput": {
+              "title": "Ticket for proposals"
+            }
+          },
+          "at": 40
+        },
+        {
+          "kind": "mcp",
+          "method": "tools/call",
+          "params": {
+            "name": "session_rename",
+            "arguments": {
+              "title": "Ticket for proposals"
+            }
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"renamed\":true,\"title\":\"Ticket for proposals\"}"
+              }
+            ]
+          },
+          "at": 60
+        },
+        {
+          "kind": "update",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_sr",
+            "status": "completed"
+          },
+          "at": 80
+        },
+        {
+          "kind": "update",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_q",
+            "title": "mcp__notefig__widget_respond",
+            "kind": "other",
+            "status": "pending",
+            "rawInput": {
+              "kind": "proposal",
+              "title": "New Linear ticket",
+              "markdown": "Accepting creates it in Linear, team MET.",
+              "action": "Create ticket",
+              "fields": "[{\"label\": \"Title\", \"value\": \"Agent proposals: a form you edit, then accept\"}, {\"label\": \"Priority\", \"type\": \"scale\", \"steps\": [\"Low\", \"Medium\", \"High\", \"Urgent\"], \"value\": \"Medium\"}, {\"label\": \"Labels\", \"type\": \"tags\", \"value\": [\"Feature\", \"Agents\"]}, {\"label\": \"Estimate\", \"type\": \"number\", \"value\": 3, \"unit\": \"pts\"}, {\"label\": \"Description\", \"type\": \"markdown\", \"value\": \"Add a **proposal** kind to `widget_respond`:\\n\\n- the agent fills in the fields\\n- you edit any of them\\n- Accept sends the final values back\"}]"
+            }
+          },
+          "at": 120
+        },
+        {
+          "kind": "mcp",
+          "method": "tools/call",
+          "params": {
+            "name": "widget_respond",
+            "arguments": {
+              "kind": "proposal",
+              "title": "New Linear ticket",
+              "markdown": "Accepting creates it in Linear, team MET.",
+              "action": "Create ticket",
+              "fields": [
+                {
+                  "label": "Title",
+                  "value": "Agent proposals: a form you edit, then accept"
+                },
+                {
+                  "label": "Priority",
+                  "type": "scale",
+                  "steps": [
+                    "Low",
+                    "Medium",
+                    "High",
+                    "Urgent"
+                  ],
+                  "value": "Medium"
+                },
+                {
+                  "label": "Labels",
+                  "type": "tags",
+                  "value": [
+                    "Feature",
+                    "Agents"
+                  ]
+                },
+                {
+                  "label": "Estimate",
+                  "type": "number",
+                  "value": 3,
+                  "unit": "pts"
+                },
+                {
+                  "label": "Description",
+                  "type": "markdown",
+                  "value": "Add a **proposal** kind to `widget_respond`:\n\n- the agent fills in the fields\n- you edit any of them\n- Accept sends the final values back"
+                }
+              ]
+            }
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"recorded\":true}"
+              }
+            ]
+          },
+          "at": 240
+        },
+        {
+          "kind": "update",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_q",
+            "status": "completed"
+          },
+          "at": 360
+        }
+      ],
+      "stopReason": "end_turn",
+      "endedAt": 480
+    },
+    {
+      "prompt": [
+        {
+          "type": "text",
+          "text": "Accepted, with these values: (see the e2e spec)"
+        },
+        {
+          "type": "resource_link",
+          "uri": "notefig://widget-context?path=%2Fworkspace%2Frecorded%2Fnotes.md&pos=12",
+          "name": "widget-context",
+          "mimeType": "application/json"
+        }
+      ],
+      "startedAt": 0,
+      "events": [
+        {
+          "kind": "update",
+          "update": {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "toolu_a",
+            "title": "mcp__notefig__widget_respond",
+            "kind": "other",
+            "status": "pending",
+            "rawInput": {
+              "kind": "answer",
+              "title": "Created MET-341",
+              "markdown": "Filed in Notefig Roadmap with priority **High**."
+            }
+          },
+          "at": 120
+        },
+        {
+          "kind": "mcp",
+          "method": "tools/call",
+          "params": {
+            "name": "widget_respond",
+            "arguments": {
+              "kind": "answer",
+              "title": "Created MET-341",
+              "markdown": "Filed in Notefig Roadmap with priority **High**."
+            }
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"recorded\":true}"
+              }
+            ]
+          },
+          "at": 240
+        },
+        {
+          "kind": "update",
+          "update": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_a",
+            "status": "completed"
+          },
+          "at": 360
+        }
+      ],
+      "stopReason": "end_turn",
+      "endedAt": 480
+    }
+  ]
+}

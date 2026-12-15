@@ -18,6 +18,8 @@ import {
   deriveWidgetResponse,
   deriveDoneLine,
   composeChoiceAnswer,
+  composeProposalAnswer,
+  formatProposalValue,
   deriveChoiceKey,
   ENTERED_FROM_ABOVE,
   widgetPromptTarget,
@@ -825,6 +827,58 @@ describe("composeChoiceAnswer", () => {
   it("with nothing picked, is the typed answer alone", () => {
     expect(composeChoiceAnswer([], " Neither ")).toBe("Neither");
     expect(composeChoiceAnswer([], "")).toBe("");
+  });
+});
+
+describe("composeProposalAnswer", () => {
+  const FIELDS = [
+    { label: "Title", value: "Agent proposals" },
+    { label: "Priority", type: "scale" as const, steps: ["Low", "High"], value: "Low" },
+    { label: "Labels", type: "tags" as const, value: ["Feature"] },
+    { label: "Estimate", type: "number" as const, value: 3, unit: "pts" },
+    { label: "Body", type: "markdown" as const, value: "One.\n\n- two" },
+  ];
+  const agents = FIELDS.map((field) => field.value);
+
+  it("accepted: every value, the edited ones marked with what they replaced, then the note", () => {
+    const values = [...agents];
+    values[1] = "High";
+    values[2] = ["Feature", "Agents"];
+    expect(
+      composeProposalAnswer({ fields: FIELDS, values, accepted: true, note: " ship it " }),
+    ).toBe(
+      [
+        "Accepted, with these values:",
+        "",
+        "- Title: Agent proposals",
+        "- Priority (edited): High",
+        "  (was: Low)",
+        "- Labels (edited): Feature, Agents",
+        "  (was: Feature)",
+        "- Estimate: 3 pts",
+        "- Body:",
+        "    One.",
+        "    ",
+        "    - two",
+        "",
+        "ship it",
+      ].join("\n"),
+    );
+  });
+
+  it("declined: only that, and the note", () => {
+    expect(composeProposalAnswer({ fields: FIELDS, values: agents, accepted: false, note: "" })).toBe(
+      "Declined.",
+    );
+    expect(
+      composeProposalAnswer({ fields: FIELDS, values: agents, accepted: false, note: "Not now" }),
+    ).toBe("Declined.\n\nNot now");
+  });
+
+  it("formats tags and numbers as text", () => {
+    expect(formatProposalValue({}, ["a", "b"])).toBe("a, b");
+    expect(formatProposalValue({ unit: "days" }, 2)).toBe("2 days");
+    expect(formatProposalValue({}, 2.5)).toBe("2.5");
   });
 });
 

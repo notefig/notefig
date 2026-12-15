@@ -258,6 +258,24 @@ describe("createMcpRequestHandler", () => {
     expect(result.tools.every((t) => t.title && t.title !== t.name)).toBe(true);
   });
 
+  it("tools/list describes a proposal's fields as a list of objects", async () => {
+    const response = await handler()({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/list",
+      params: {},
+    });
+    const result = response?.result as {
+      tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
+    };
+    const respond = result.tools.find((tool) => tool.name === "widget_respond");
+    // The schema reads a stringified list too, but the agent is told the list.
+    expect(respond?.inputSchema.properties.fields).toMatchObject({
+      type: "array",
+      items: { type: "object", required: ["label", "value"] },
+    });
+  });
+
   // MET-92: execute is validate-and-acknowledge only — the tool_call
   // transcript entry the service writes is the record the widget derives
   // from (deriveWidgetResponse), so there's no state to assert here beyond

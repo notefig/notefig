@@ -29,6 +29,7 @@ import {
   awaitsReply,
   type AgentTaskRow,
   type AgentTurn,
+  type ProposalValue,
 } from "@notefig/shared/agent";
 import {
   createPromptReview,
@@ -163,6 +164,11 @@ export type PromptWidget = {
    *  its turn row while there is one, else its record: what "N newer"
    *  counts from. Null when neither knows. */
   ordinal: number | null;
+  /** The user's edits to the bound round's proposal, one value per field,
+   *  kept here rather than in the face so they outlive it (the dock
+   *  unmounts unselected tabs). Only the round they were made in reads
+   *  them: a new round starts from the agent's values. */
+  proposalEdits: { turnId: string; values: ProposalValue[] } | null;
 };
 
 /** A widget bound to a session, located in its document. */
@@ -204,6 +210,9 @@ export interface PromptWidgetsApi {
   refuseRemoval(blobId: string): void;
   /** The user has seen how the bound round ended. */
   markSeen(blobId: string): void;
+  /** The user edited the bound round's proposal: its fields' values now.
+   *  Null puts the agent's values back. */
+  editProposal(blobId: string, values: ProposalValue[] | null): void;
 
   /** The workspace trust warning, armed by a first Send. */
   askTrust(blobId: string): void;
@@ -257,6 +266,7 @@ const EMPTY: PromptWidget = {
   outcome: null,
   seenTurnId: null,
   ordinal: null,
+  proposalEdits: null,
 };
 
 type Watch = {
@@ -586,6 +596,12 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
 
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),
     markSeen: (blobId) => write(blobId, { seenTurnId: get(blobId).boundTurnId }),
+    editProposal: (blobId, values) => {
+      const turnId = get(blobId).boundTurnId;
+      write(blobId, {
+        proposalEdits: turnId && values ? { turnId, values } : null,
+      });
+    },
     askTrust: (blobId) => fire(blobId, { type: "trustAsked" }),
     answerTrust: (blobId) => fire(blobId, { type: "trustAnswered" }),
 

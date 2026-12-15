@@ -335,6 +335,23 @@ describe("stored rounds (MET-251)", () => {
     });
   });
 
+  it("keeps a proposal's edits for the round they were made in", async () => {
+    const t = testPrompts();
+    await t.send("blob", "file a ticket", ROUND);
+    t.setTurn("trn_1", "task_1", "completed");
+    t.prompts.editProposal("blob", ["Agent forms", "High"]);
+    expect(t.prompts.get("blob").proposalEdits).toEqual({
+      turnId: "trn_1",
+      values: ["Agent forms", "High"],
+    });
+    t.prompts.editProposal("blob", null);
+    expect(t.prompts.get("blob").proposalEdits).toBeNull();
+    // Edits name their round: the next round's face doesn't read them.
+    t.prompts.editProposal("blob", ["Agent forms"]);
+    await t.send("blob", "Accepted", { taskId: "task_1", turnId: "trn_2" });
+    expect(t.prompts.get("blob").proposalEdits?.turnId).toBe("trn_1");
+  });
+
   it("an errored turn waiting on a sign-in still asks for it while its record catches up", async () => {
     const t = testPrompts();
     await t.send("blob", "make it shorter", ROUND);
