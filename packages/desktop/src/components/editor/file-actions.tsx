@@ -152,7 +152,6 @@ export function fileActions(
       path,
       itemType: kind,
     }),
-    destructive: true,
   };
   return [show, [...creates, rename], [remove]];
 }
