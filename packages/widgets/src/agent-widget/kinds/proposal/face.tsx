@@ -11,7 +11,7 @@
  */
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, X } from "lucide-react";
+import { Check, RotateCcw, X } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
 import type {
   ProposalData,
@@ -19,6 +19,7 @@ import type {
   ProposalState,
   ProposalValue,
 } from "@notefig/shared/agent";
+import { ControlButton } from "../../../block-controls/control-button";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
 import {
@@ -36,6 +37,7 @@ export function ProposalFace({
   act,
   live,
   header,
+  reply,
 }: AgentWidgetFaceProps<ProposalData, ProposalState>) {
   const { t } = useTranslation();
   const [note, setNote] = useState("");
@@ -76,7 +78,7 @@ export function ProposalFace({
           onAnswer={answer}
         />
       ) : (
-        <AnsweredRow note={state?.note} expanded={expanded} onToggle={() => setExpanded(!expanded)} />
+        <AnsweredRow note={state?.note} reply={reply} expanded={expanded} onToggle={() => setExpanded(!expanded)} />
       )}
     </div>
   );
@@ -91,11 +93,12 @@ function answeredState(values: ProposalValue[], accepted: boolean, note: string)
 function EditedCount({ count, onReset }: { count: number; onReset: () => void }) {
   const { t } = useTranslation();
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex items-center gap-1">
       <span className="text-foreground/80">{t("proposalEdited", { count })}</span>
-      <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={onReset}>
+      <ControlButton shape="label" data-proposal-reset="" onClick={onReset}>
+        <RotateCcw />
         {t("proposalReset")}
-      </button>
+      </ControlButton>
     </span>
   );
 }
@@ -122,39 +125,43 @@ function ProposalHeading({
       <div className="flex items-baseline gap-2">
         {decision === "accepted" && <Check aria-hidden className="size-3.5 self-center text-success" strokeWidth={2.4} />}
         {decision === "declined" && <X aria-hidden className="size-3.5 self-center text-muted-foreground" strokeWidth={2.4} />}
-        <span className="text-[0.9375rem] font-semibold leading-snug">{data.title}</span>
-        {decision && <span className="text-[0.8125rem] text-muted-foreground">{outcome}</span>}
+        <span className="text-[0.8125rem] font-semibold leading-5">{data.title}</span>
+        {decision && <span className="text-xs text-muted-foreground">{outcome}</span>}
       </div>
       {!decision && data.summary && (
-        <span className="text-[0.8125rem] leading-5 text-muted-foreground">{data.summary}</span>
+        <span className="text-xs leading-5 text-muted-foreground">{data.summary}</span>
       )}
     </div>
   );
 }
 
-/** Below an answered proposal: the note that went with it, and its values
- *  a click away. */
-function AnsweredRow({ note, expanded, onToggle }: { note?: string; expanded: boolean; onToggle: () => void }) {
+/** Below an answered proposal: the note that went with it, what became of
+ *  the reply (the node view's `reply`), and its values a click away. */
+function AnsweredRow({
+  note,
+  reply,
+  expanded,
+  onToggle,
+}: {
+  note?: string;
+  reply: ReactNode;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-baseline gap-1.5 text-[0.8125rem] leading-5 text-muted-foreground">
-      {note ? (
+    <div className="flex flex-col gap-1 text-xs leading-5 text-muted-foreground">
+      {note && (
         <span className="min-w-0">
           {t("proposalYourNote")} <span className="text-foreground/80">{note}</span>
         </span>
-      ) : (
-        <span>{t("proposalSent")}</span>
       )}
-      <span className="flex-1" />
-      <button
-        type="button"
-        aria-expanded={expanded}
-        data-proposal-toggle=""
-        className="shrink-0 underline underline-offset-2 hover:text-foreground"
-        onClick={onToggle}
-      >
-        {expanded ? t("proposalHideValues") : t("proposalShowValues")}
-      </button>
+      <div className="flex min-w-0 items-start gap-1.5">
+        {reply}
+        <ControlButton shape="label" aria-expanded={expanded} data-proposal-toggle="" onClick={onToggle}>
+          {expanded ? t("proposalHideValues") : t("proposalShowValues")}
+        </ControlButton>
+      </div>
     </div>
   );
 }
@@ -174,7 +181,7 @@ function ProposalFooter({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="-mx-1.5 mt-1 flex items-center gap-1.5 border-t border-border/60 pt-2">
+    <div className="-mx-1.5 mt-0.5 flex items-center gap-1 border-t border-border/60 pt-1.5">
       <input
         type="text"
         aria-label={t("proposalNoteLabel")}
@@ -182,30 +189,24 @@ function ProposalFooter({
         value={note}
         disabled={!live}
         onChange={(event) => onNote(event.target.value)}
-        className="h-7 min-w-0 flex-1 bg-transparent px-1.5 text-[0.8125rem] text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
+        className="h-6 min-w-0 flex-1 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
       />
       {live ? (
         <>
-          <button
-            type="button"
-            data-proposal-answer="decline"
-            onClick={() => onAnswer(false)}
-            className="h-[1.625rem] rounded-md px-2.5 text-[0.8125rem] text-foreground/80 hover:bg-accent hover:text-foreground"
-          >
+          <ControlButton shape="label" data-proposal-answer="decline" onClick={() => onAnswer(false)} className="h-6 px-2 text-xs text-foreground/80">
             {t("proposalDecline")}
-          </button>
-          <button
-            type="button"
+          </ControlButton>
+          <ControlButton
+            shape="label"
             data-proposal-answer="accept"
             onClick={() => onAnswer(true)}
-            className="flex h-[1.625rem] items-center gap-2 rounded-md bg-primary px-2.5 text-[0.8125rem] font-medium text-primary-foreground hover:bg-primary/90"
+            className="h-6 bg-primary px-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
           >
             {action}
-            <kbd className="font-sans text-[0.6875rem] opacity-60">⌘↵</kbd>
-          </button>
+          </ControlButton>
         </>
       ) : (
-        <span className="text-[0.8125rem] text-muted-foreground" data-proposal-ended="">
+        <span className="text-xs text-muted-foreground" data-proposal-ended="">
           {t("proposalSessionEnded")}
         </span>
       )}
@@ -228,7 +229,7 @@ function ProposalFields({
 }) {
   const id = useId();
   return (
-    <div className="-mx-1.5 mt-0.5 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5">
+    <div className="-mx-1.5 mt-0.5 grid grid-cols-[fit-content(8rem)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
       {fields.map((field, index) => {
         const value = values[index];
         const changed = !sameProposalValue(value, field.value);
@@ -238,7 +239,7 @@ function ProposalFields({
             <label
               htmlFor={fieldId}
               title={field.label}
-              className="flex h-7 min-w-0 items-center gap-1.5 self-start pl-1.5 text-[0.8125rem] text-muted-foreground"
+              className="flex h-6 min-w-0 items-center gap-1.5 self-start pl-1.5 text-xs text-muted-foreground"
             >
               <span aria-hidden className={cn("size-[5px] shrink-0 rounded-full", changed ? "bg-foreground" : "bg-transparent")} />
               <span className="truncate">{field.label}</span>
@@ -279,11 +280,11 @@ type ControlProps<Value extends ProposalValue = ProposalValue> = {
 /** Markdown in the block's type: list markers and tight gaps set here, as
  *  the block sits outside the editor's prose styles. */
 const BLOCK_MARKDOWN = cn(
-  "text-sm leading-[1.3125rem] text-foreground/85",
+  "text-xs leading-[1.125rem] text-foreground/85",
   "[&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0 [&_li_p]:my-0",
   "[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-[1.125rem] [&_ol]:pl-[1.125rem]",
-  "[&_h1]:my-1 [&_h2]:my-1 [&_h3]:my-1 [&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold",
-  "[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-[0.78rem]",
+  "[&_h1]:my-1 [&_h2]:my-1 [&_h3]:my-1 [&_h1]:text-xs [&_h2]:text-xs [&_h3]:text-xs [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold",
+  "[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-[0.6875rem]",
   "[&_pre]:my-1 [&_pre]:py-1 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
 );
 
@@ -291,7 +292,7 @@ const BLOCK_MARKDOWN = cn(
  *  once the user has changed it. */
 function shellClass(changed: boolean): string {
   return cn(
-    "w-full rounded-md px-1.5 text-sm text-foreground outline-none transition-colors",
+    "w-full rounded-md px-1.5 text-xs text-foreground outline-none transition-colors",
     "focus:bg-background focus:ring-1 focus:ring-border focus-within:bg-background focus-within:ring-1 focus-within:ring-border",
     changed ? "bg-accent" : "bg-transparent hover:bg-accent/60",
   );
@@ -325,7 +326,7 @@ function TextControl({ id, value, changed, onChange }: ControlProps<string>) {
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) event.preventDefault();
       }}
-      className={cn(shellClass(changed), "block min-h-7 resize-none py-1 leading-5 [field-sizing:content]")}
+      className={cn(shellClass(changed), "block min-h-6 resize-none py-[3px] leading-[1.125rem] [field-sizing:content]")}
     />
   );
 }
@@ -346,7 +347,7 @@ function MarkdownControl({ id, value, changed, onChange }: ControlProps<string>)
         onKeyDown={(event) => {
           if (event.key === "Escape") setEditing(false);
         }}
-        className={cn(shellClass(changed), "block max-h-72 min-h-16 resize-none py-1 leading-[1.3125rem] [field-sizing:content]")}
+        className={cn(shellClass(changed), "block max-h-72 min-h-12 resize-none py-[3px] leading-[1.125rem] [field-sizing:content]")}
       />
     );
   }
@@ -356,7 +357,7 @@ function MarkdownControl({ id, value, changed, onChange }: ControlProps<string>)
       type="button"
       onFocus={() => setEditing(true)}
       onClick={() => setEditing(true)}
-      className={cn(shellClass(changed), "block max-h-72 cursor-text overflow-y-auto py-1 text-left")}
+      className={cn(shellClass(changed), "block max-h-72 cursor-text overflow-y-auto py-[3px] text-left")}
     >
       <Markdown text={value} className={BLOCK_MARKDOWN} />
     </button>
@@ -378,12 +379,12 @@ function TagsControl({ id, value, changed, onChange }: ControlProps<string[]>) {
     if (next.length > value.length) onChange(next);
   };
   return (
-    <div className={cn(shellClass(changed), "flex min-h-7 flex-wrap items-center gap-1 py-[3px]")}>
+    <div className={cn(shellClass(changed), "flex min-h-6 flex-wrap items-center gap-1 py-0.5")}>
       {value.map((tag) => (
         <span
           key={tag}
           data-proposal-tag={tag}
-          className="flex h-[1.375rem] items-center gap-0.5 rounded-full bg-muted pl-2 pr-1 text-[0.8125rem] text-foreground/80"
+          className="flex h-5 items-center gap-0.5 rounded-full bg-muted pl-1.5 pr-0.5 text-xs text-foreground/80"
         >
           {tag}
           <button
@@ -416,7 +417,7 @@ function TagsControl({ id, value, changed, onChange }: ControlProps<string[]>) {
             onChange(value.slice(0, -1));
           }
         }}
-        className="h-[1.375rem] min-w-12 flex-1 bg-transparent px-1 text-[0.8125rem] text-foreground outline-none placeholder:text-muted-foreground/70"
+        className="h-5 min-w-12 flex-1 bg-transparent px-1 text-xs text-foreground outline-none placeholder:text-muted-foreground/70"
       />
     </div>
   );
@@ -430,7 +431,7 @@ function NumberControl({ id, field, value, changed, onChange }: ControlProps<num
     setTyped((current) => (Number(current) === value ? current : String(value)));
   }, [value]);
   return (
-    <div className={cn(shellClass(changed), "flex h-7 items-center gap-1.5")}>
+    <div className={cn(shellClass(changed), "flex h-6 items-center gap-1")}>
       <input
         id={id}
         type="text"
@@ -442,9 +443,9 @@ function NumberControl({ id, field, value, changed, onChange }: ControlProps<num
           const next = Number(event.target.value);
           if (event.target.value.trim() !== "" && Number.isFinite(next)) onChange(next);
         }}
-        className="min-w-6 max-w-28 bg-transparent text-sm tabular-nums outline-none [field-sizing:content]"
+        className="min-w-2 max-w-28 bg-transparent text-xs tabular-nums outline-none [field-sizing:content]"
       />
-      {field.unit && <span className="text-[0.8125rem] text-muted-foreground">{field.unit}</span>}
+      {field.unit && <span className="text-xs text-muted-foreground">{field.unit}</span>}
     </div>
   );
 }
@@ -460,7 +461,7 @@ function ScaleControl({ id, field, value, changed, onChange }: ControlProps<stri
       role="radiogroup"
       aria-label={field.label}
       tabIndex={-1}
-      className={cn(shellClass(changed), "flex min-h-7 flex-wrap items-center gap-0.5 py-[3px]")}
+      className={cn(shellClass(changed), "flex min-h-6 flex-wrap items-center gap-0.5 py-0.5")}
       onKeyDown={(event) => {
         const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
         const next = steps[at + step];
@@ -482,7 +483,7 @@ function ScaleControl({ id, field, value, changed, onChange }: ControlProps<stri
             data-proposal-step={step}
             onClick={() => onChange(step)}
             className={cn(
-              "h-[1.375rem] rounded-[5px] border px-2 text-[0.8125rem] tabular-nums transition-colors",
+              "h-5 rounded-[5px] border px-1.5 text-xs tabular-nums transition-colors",
               picked
                 ? "border-border bg-background font-medium text-foreground shadow-xs"
                 : "border-transparent text-muted-foreground hover:text-foreground",
@@ -501,13 +502,13 @@ function ReadOnlyValue({ field, value }: { field: ProposalField; value: Proposal
   const { Markdown } = usePromptWidgetHost().slots;
   if (field.type === "markdown") {
     return (
-      <div className="px-1.5 py-1">
+      <div className="px-1.5 py-[3px]">
         <Markdown text={String(value)} className={BLOCK_MARKDOWN} />
       </div>
     );
   }
   return (
-    <span className="block px-1.5 py-1 text-sm leading-5 text-foreground/85">
+    <span className="block px-1.5 py-[3px] text-xs leading-[1.125rem] text-foreground/85">
       {formatProposalValue(field, value)}
     </span>
   );

@@ -12,6 +12,7 @@ const MARKER = {
   kind: "proposal",
   id: "w_1a2b",
   taskId: "task_9f8e",
+  turnId: null,
   data: { title: "New ticket", fields: [{ label: "Body", value: "a --> b <c>" }] },
   state: null,
 };
@@ -24,6 +25,13 @@ describe("agent widget comment", () => {
     const comment = serializeAgentWidget({ ...MARKER, state: { decision: "accepted" } })!;
     expect(comment.startsWith('<!-- notefig:widget kind="proposal" id="w_1a2b" task="task_9f8e"\n{')).toBe(true);
     expect(parseAgentWidgetData(inner(comment))).toEqual({ ...MARKER, state: { decision: "accepted" } });
+  });
+
+  it("carries the turn the reply started, once there is one", () => {
+    const comment = serializeAgentWidget({ ...MARKER, turnId: "turn_7c" })!;
+    expect(comment.startsWith('<!-- notefig:widget kind="proposal" id="w_1a2b" task="task_9f8e" turn="turn_7c"\n{')).toBe(true);
+    expect(parseAgentWidgetData(inner(comment))?.turnId).toBe("turn_7c");
+    expect(serializeAgentWidget({ ...MARKER, turnId: "turn 7" })).toBeNull();
   });
 
   it("never lets a value end the comment", () => {

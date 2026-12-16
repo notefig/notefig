@@ -100,7 +100,8 @@
    (interactions.ts), so a NodeSelection from anywhere else (the drag
    grip, an undo) shows nothing, and the generic node-selection outline
    never does. A refused delete shakes it (prompt-blob.tsx). */
-.ProseMirror [data-type="ai-prompt"].ProseMirror-selectednode {
+.ProseMirror [data-type="ai-prompt"].ProseMirror-selectednode,
+.ProseMirror .node-agentWidget.ProseMirror-selectednode {
   outline: none;
 }
 .ProseMirror [data-type="ai-prompt"] {
@@ -113,11 +114,13 @@
    A diff or mermaid block wears the same tint on its card, which its plugin marks
    while a selection takes the block in (drawn-block/extension.ts). */
 .ProseMirror .node-aiPrompt[data-widget-selected] > [data-type="ai-prompt"],
+.ProseMirror .node-agentWidget[data-widget-selected] [data-agent-widget] > *,
 .ProseMirror notefig-diff-block[data-selected] [data-diff-card],
 .ProseMirror notefig-mermaid-block[data-selected] [data-mermaid-card] {
   position: relative;
 }
 .ProseMirror .node-aiPrompt[data-widget-selected] > [data-type="ai-prompt"]::after,
+.ProseMirror .node-agentWidget[data-widget-selected] [data-agent-widget] > *::after,
 .ProseMirror notefig-diff-block[data-selected] [data-diff-card]::after,
 .ProseMirror notefig-mermaid-block[data-selected] [data-mermaid-card]::after {
   content: "";

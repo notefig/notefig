@@ -124,9 +124,10 @@ export interface PromptWidgetHost {
   /**
    * Send a session a prompt from a widget it placed in a document
    * (MET-322): the user acted on it, and `text` says how. Infallible like
-   * `dispatchPrompt`; a sleeping session is revived to take it.
+   * `dispatchPrompt`; a sleeping session is revived to take it. Returns
+   * the turn the reply started, for the widget to follow.
    */
-  promptSession(args: { taskId: string; workspacePath: string; text: string }): void;
+  promptSession(args: { taskId: string; workspacePath: string; text: string }): { turnId: string };
   cancelTask(taskId: string): void;
   /** Answer a session's permission request with one of its options. */
   respondPermission(taskId: string, requestId: string, optionId: string): void;

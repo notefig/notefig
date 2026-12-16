@@ -54,6 +54,7 @@ function render(props: { state?: ProposalState | null; live?: boolean } = {}) {
           act: actOn,
           live: props.live ?? true,
           header: (extra) => extra,
+          reply: createElement("span", { "data-reply": "" }, "reply status"),
         }),
       ),
     ),
@@ -73,7 +74,7 @@ describe("ProposalFace", () => {
     const { update, $ } = render({ state: { values: ["Agent widgets", "High"] } });
     expect($('[data-proposal-field="Priority"]')?.dataset.proposalEdited).toBe("true");
     expect($('[data-proposal-field="Title"]')?.dataset.proposalEdited).toBeUndefined();
-    const reset = [...container!.querySelectorAll("button")].find((b) => b.textContent === "proposalReset")!;
+    const reset = [...container!.querySelectorAll("button")].find((b) => b.textContent?.endsWith("proposalReset"))!;
     act(() => reset.click());
     expect(update).toHaveBeenCalledWith({ values: undefined });
   });

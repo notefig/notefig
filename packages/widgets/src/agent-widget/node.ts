@@ -25,6 +25,8 @@ export interface AgentWidgetAttrs {
   kind: string | null;
   widgetId: string | null;
   taskId: string | null;
+  /** The turn the user's reply started (./marker-codec.ts). */
+  turnId: string | null;
   data: Record<string, unknown> | null;
   state: Record<string, unknown> | null;
   /** The comment's inner text as read; null once the widget changed. */
@@ -39,6 +41,7 @@ export function agentWidgetAttrs(source: string): AgentWidgetAttrs {
     kind: marker?.kind ?? null,
     widgetId: marker?.id ?? null,
     taskId: marker?.taskId ?? null,
+    turnId: marker?.turnId ?? null,
     data: marker?.data ?? null,
     state: marker?.state ?? null,
     source,
@@ -48,9 +51,9 @@ export function agentWidgetAttrs(source: string): AgentWidgetAttrs {
 /** The comment a widget writes into the file. */
 export function agentWidgetComment(attrs: AgentWidgetAttrs): string | null {
   if (attrs.source !== null) return `<!--${attrs.source}-->`;
-  const { kind, widgetId, taskId, data, state } = attrs;
+  const { kind, widgetId, taskId, turnId, data, state } = attrs;
   if (!kind || !widgetId || !taskId || !data) return null;
-  return serializeAgentWidget({ kind, id: widgetId, taskId, data, state });
+  return serializeAgentWidget({ kind, id: widgetId, taskId, turnId, data, state });
 }
 
 export const AgentWidgetNodeBase = Node.create({
@@ -67,6 +70,7 @@ export const AgentWidgetNodeBase = Node.create({
       kind: { default: null },
       widgetId: { default: null },
       taskId: { default: null },
+      turnId: { default: null },
       data: { default: null },
       state: { default: null },
       source: { default: null },

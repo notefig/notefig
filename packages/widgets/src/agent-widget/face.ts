@@ -20,6 +20,10 @@ export interface AgentWidgetFaceProps<Data, State> {
   /** The shared top row (which session placed it), with the face's own
    *  bits at its end. */
   header(extra?: ReactNode): ReactNode;
+  /** Once the user acted: how the session is taking the reply (running,
+   *  waiting on a permission, what it said when done), for the face to show
+   *  where it says what became of the reply. */
+  reply: ReactNode;
 }
 
 export interface AgentWidgetFace<Data = never, State = never> {

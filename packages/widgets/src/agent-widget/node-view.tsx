@@ -26,9 +26,16 @@ import type { WidgetRendererOptions } from "../define-widget";
 import { usePromptWidgetHost } from "../prompt/host-context";
 import type { PromptWidgetHost } from "../prompt/host";
 import { SessionTag } from "../prompt/ui/session-button";
+import { ControlButton } from "../block-controls/control-button";
+import { cn } from "@notefig/ui/utils";
+import { ReplyStatus } from "./reply-status";
+import { agentWidgetKeysPlugin } from "./interactions";
 import { inertPromptWidgets } from "../prompt/widgets-service";
 import { AgentWidgetNodeBase, type AgentWidgetAttrs } from "./node";
 import { AGENT_WIDGET_FACES } from "./kinds";
+
+/** The card every kind sits in. */
+const CARD = "rounded-lg border border-border/60 bg-muted/30 pl-3";
 
 /** The line a reply opens with: which widget, in which document. */
 export function agentWidgetReplyHeading(args: {
@@ -73,21 +80,21 @@ function AgentWidgetView({ node, updateAttributes, deleteNode, extension }: Node
   const face = attrs.kind ? AGENT_WIDGET_FACES[attrs.kind as keyof typeof AGENT_WIDGET_FACES] : undefined;
 
   const remove = (
-    <button
-      type="button"
-      aria-label={t("agentWidgetRemove")}
-      title={t("agentWidgetRemove")}
-      onClick={() => deleteNode()}
-      className="flex size-[1.375rem] shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-    >
-      <X aria-hidden className="size-3.5" />
-    </button>
+    <ControlButton aria-label={t("agentWidgetRemove")} title={t("agentWidgetRemove")} onClick={() => deleteNode()}>
+      <X />
+    </ControlButton>
   );
 
   if (!kind || !face || !data?.success || !attrs.widgetId || !attrs.taskId) {
     return (
-      <NodeViewWrapper data-agent-widget="" data-agent-widget-kind={attrs.kind ?? ""} contentEditable={false}>
-        <div className="my-2 flex items-center gap-2 rounded-[10px] border border-border/60 bg-muted/30 px-3.5 py-2 text-[0.8125rem] text-muted-foreground">
+      <NodeViewWrapper
+        data-agent-widget=""
+        data-agent-widget-kind={attrs.kind ?? ""}
+        data-control-scope=""
+        contentEditable={false}
+        className="not-prose my-1"
+      >
+        <div className={cn(CARD, "flex items-center gap-2 py-1.5 pr-1.5 text-xs text-muted-foreground")}>
           <span className="flex-1">{t("agentWidgetUnreadable")}</span>
           {remove}
         </div>
@@ -98,7 +105,7 @@ function AgentWidgetView({ node, updateAttributes, deleteNode, extension }: Node
   const { widgetId, taskId } = attrs;
   const session = sessions.find((each) => each.taskId === taskId);
   const header = (extra?: ReactNode) => (
-    <div className="flex h-[1.375rem] min-w-0 items-center gap-2 text-xs text-muted-foreground">
+    <div className="-mr-1.5 flex h-5 min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
       <SessionTag
         session={session}
         onOpenChat={(intent) => host.openAgentTab(taskId, intent)}
@@ -120,17 +127,22 @@ function AgentWidgetView({ node, updateAttributes, deleteNode, extension }: Node
       title: kind.title(data.data),
       path,
     });
-    host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${reply}` });
-    update(next);
+    const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${reply}` });
+    updateAttributes({ state: next, turnId, source: null });
   };
   const { Face } = face;
   return (
+    // not-prose: the widget is chrome in the document's flow, in the
+    // widgets' type, as the prompt widget is. Its controls are numbered
+    // here; the keys go on the node around it (./interactions.ts).
     <NodeViewWrapper
       data-agent-widget={widgetId}
       data-agent-widget-kind={attrs.kind}
+      data-control-scope=""
       contentEditable={false}
+      className="not-prose my-1"
     >
-      <section className="my-2 flex flex-col rounded-[10px] border border-border/60 bg-muted/30 px-3.5 py-2.5 text-foreground">
+      <section className={cn(CARD, "flex flex-col pt-1.5 pb-2 pr-3 text-foreground")}>
         <Face
           data={data.data as never}
           state={(state?.success ? state.data : null) as never}
@@ -138,6 +150,7 @@ function AgentWidgetView({ node, updateAttributes, deleteNode, extension }: Node
           act={act as never}
           live={live}
           header={header}
+          reply={<ReplyStatus taskId={taskId} turnId={attrs.turnId} />}
         />
       </section>
     </NodeViewWrapper>
@@ -147,6 +160,10 @@ function AgentWidgetView({ node, updateAttributes, deleteNode, extension }: Node
 export const AgentWidgetNode = AgentWidgetNodeBase.extend<WidgetRendererOptions>({
   addOptions() {
     return { filePath: "", basePath: "", prompts: inertPromptWidgets() };
+  },
+
+  addProseMirrorPlugins() {
+    return [agentWidgetKeysPlugin()];
   },
 
   addNodeView() {

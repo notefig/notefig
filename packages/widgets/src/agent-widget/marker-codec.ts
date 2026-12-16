@@ -16,7 +16,8 @@
  * content, not only ids: the widget is whole wherever the file goes. `task`
  * names the agent session that placed it, which acting on it prompts; `id`
  * is the instance, which the reply names so the agent knows which widget
- * answered.
+ * answered; `turn`, once the user acted, is the turn that reply started,
+ * which the widget follows as it runs.
  *
  * The body is the kind's data with the user's `state` beside it, written
  * with `>` escaped (`>`, still the same JSON) so no value can end the
@@ -27,7 +28,7 @@ const SENTINEL = "notefig:widget";
 const ID = String.raw`[A-Za-z0-9_-]+`;
 const KIND = String.raw`[a-z][a-z0-9_-]*`;
 
-const HEAD = String.raw`${SENTINEL}\s+kind="(${KIND})"\s+id="(${ID})"\s+task="(${ID})"`;
+const HEAD = String.raw`${SENTINEL}\s+kind="(${KIND})"\s+id="(${ID})"\s+task="(${ID})"(?:\s+turn="(${ID})")?`;
 
 /** The comment's inner text: the head line, a newline, the JSON body. */
 const DATA_PATTERN = new RegExp(String.raw`^\s*${HEAD}[ \t]*\r?\n([\s\S]*?)\s*$`);
@@ -44,6 +45,8 @@ export interface AgentWidgetMarker {
   kind: string;
   id: string;
   taskId: string;
+  /** The turn the user's reply started, once they acted on it. */
+  turnId?: string | null;
   /** The kind's data, as the agent placed it (unvalidated: the kind's
    *  schema judges it where it is drawn). */
   data: Record<string, unknown>;
@@ -62,7 +65,7 @@ export function parseAgentWidgetData(data: string): AgentWidgetMarker | null {
   if (!match) return null;
   let body: unknown;
   try {
-    body = JSON.parse(match[4]);
+    body = JSON.parse(match[5]);
   } catch {
     return null;
   }
@@ -72,6 +75,7 @@ export function parseAgentWidgetData(data: string): AgentWidgetMarker | null {
     kind: match[1],
     id: match[2],
     taskId: match[3],
+    turnId: match[4] ?? null,
     data: rest,
     state: isObject(state) ? state : null,
   };
@@ -88,9 +92,10 @@ export function serializeAgentWidget(marker: AgentWidgetMarker): string | null {
   const minted = new RegExp(String.raw`^${ID}$`);
   if (!new RegExp(String.raw`^${KIND}$`).test(marker.kind)) return null;
   if (!minted.test(marker.id) || !minted.test(marker.taskId)) return null;
+  if (marker.turnId && !minted.test(marker.turnId)) return null;
   const body = marker.state ? { ...marker.data, state: marker.state } : marker.data;
   const json = JSON.stringify(body, null, 2).replace(/>/g, "\\u003e");
-  return `<!-- ${SENTINEL} kind="${marker.kind}" id="${marker.id}" task="${marker.taskId}"\n${json}\n-->`;
+  return `<!-- ${SENTINEL} kind="${marker.kind}" id="${marker.id}" task="${marker.taskId}"${marker.turnId ? ` turn="${marker.turnId}"` : ""}\n${json}\n-->`;
 }
 
 /** The file with our widgets taken out — for callers asking whether the

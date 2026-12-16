@@ -42,7 +42,7 @@ const demoHost: PromptWidgetHost = {
   isTaskReachable: async () => true,
 
   dispatchPrompt: ({ text }) => ({ turnId: "trn_demo", sentPrompt: text }),
-  promptSession: noop,
+  promptSession: () => ({ turnId: "demo-turn" }),
   cancelTask: noop,
   respondPermission: noop,
   autoApprove: noop,

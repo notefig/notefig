@@ -93,6 +93,13 @@ test.describe("agent widgets: proposal", () => {
     await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
     await expect(proposal).toContainText("Accepted with 2 edits");
     await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
+    // The widget follows the turn its reply started, as a prompt widget
+    // follows its round: the file names it, and once done the agent's last
+    // words are its status.
+    await expect.poll(() => fileText(page, file)).toMatch(/task="task_[^"]+" turn="[^"]+"/);
+    await expect(proposal.locator('[data-reply-status="completed"]')).toHaveText("Created MET-341 with priority High.", {
+      timeout: 15_000,
+    });
 
     // Answered stays answered: the file says so.
     await page.reload();
@@ -116,6 +123,33 @@ test.describe("agent widgets: proposal", () => {
     expect(reply.endsWith("\n\nDeclined.\n\nNot yet")).toBe(true);
     await expect(proposal.locator('[data-proposal="declined"]')).toBeVisible();
     await expect(proposal).toContainText("Not yet");
+  });
+
+  test("the caret selects it, and ⌥ with a digit runs its controls", async ({ page }) => {
+    const { editor, proposal } = await placed(page, "keys");
+    await field(proposal, "Title").locator("textarea").fill("Edited by hand");
+    // From the end of the paragraph before it, the arrow takes the caret
+    // onto the widget: selected, the keys on it.
+    await editor.getByText("para one").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowDown");
+    const node = editor.locator(".node-agentWidget");
+    await expect(node).toHaveAttribute("data-widget-selected", "");
+    await expect(node).toHaveAttribute("data-control-keys", "");
+
+    // Its controls are numbered in the order the page shows them.
+    const chordOf = (control: string) =>
+      proposal.evaluate((scope, control) => {
+        const controls = [...scope.querySelectorAll('[data-block-control=""]')];
+        return controls.findIndex((each) => each.matches(control)) + 1;
+      }, control);
+    await page.keyboard.press(`Alt+${await chordOf("[data-proposal-reset]")}`);
+    await expect(field(proposal, "Title").locator("textarea")).toHaveValue(
+      "Agent widgets: one registry, one node, one tool",
+    );
+    await page.keyboard.press(`Alt+${await chordOf('[data-proposal-answer="accept"]')}`);
+    expect(await sentReply(page)).toContain("Accepted, with these values:");
+    await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
   });
 
   test("⌘/Ctrl+Enter in a field accepts", async ({ page }) => {
