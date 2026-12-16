@@ -343,6 +343,12 @@ export function usePromptWidgetHost(): PromptWidgetHost {
           .promptFromWidget(sent.text, { ...target, workspacePath: path }, sent.extras);
         return { turnId, sentPrompt: sent.text };
       },
+      // A widget the agent placed was acted on (MET-322): the reply is the
+      // session's next prompt, as plain text — no document context rides
+      // along, the reply names its widget and file itself.
+      promptSession: ({ taskId, text }) => {
+        agents.task(taskId).prompt(text);
+      },
       cancelTask: (taskId) => void agents.task(taskId).cancel(),
       respondPermission: (taskId, requestId, optionId) =>
         agents.task(taskId).respondPermission(requestId, {

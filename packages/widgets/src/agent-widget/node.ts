@@ -1,0 +1,128 @@
+/**
+ * The one node every agent-placed widget is (MET-322), whatever its kind:
+ * the worker-safe half (schema + markdown), per rule 1 of the widget
+ * protocol (../define-widget.ts). Which face draws it is the kind's, looked
+ * up in ./kinds by the node view; the schema and the file form are the same
+ * for every kind, so a new kind needs no node of its own.
+ *
+ * Its attrs are its comment's parts (./marker-codec.ts). `source` is the
+ * comment's text as read from the file, kept until the widget changes: an
+ * untouched widget is written back byte for byte (no churn on a file the
+ * agent formatted its own way), and one whose body this build can't read
+ * stays in the file as it was, never lost to a save.
+ */
+import { Node } from "@tiptap/core";
+import {
+  isAgentWidgetData,
+  parseAgentWidgetData,
+  serializeAgentWidget,
+} from "./marker-codec";
+import { replaceComments } from "../comment-markers";
+
+export const AGENT_WIDGET_NODE_NAME = "agentWidget";
+
+export interface AgentWidgetAttrs {
+  kind: string | null;
+  widgetId: string | null;
+  taskId: string | null;
+  data: Record<string, unknown> | null;
+  state: Record<string, unknown> | null;
+  /** The comment's inner text as read; null once the widget changed. */
+  source: string | null;
+}
+
+/** The attrs a comment's inner text reads as: its parts, or only its
+ *  source when the body isn't readable. */
+export function agentWidgetAttrs(source: string): AgentWidgetAttrs {
+  const marker = parseAgentWidgetData(source);
+  return {
+    kind: marker?.kind ?? null,
+    widgetId: marker?.id ?? null,
+    taskId: marker?.taskId ?? null,
+    data: marker?.data ?? null,
+    state: marker?.state ?? null,
+    source,
+  };
+}
+
+/** The comment a widget writes into the file. */
+export function agentWidgetComment(attrs: AgentWidgetAttrs): string | null {
+  if (attrs.source !== null) return `<!--${attrs.source}-->`;
+  const { kind, widgetId, taskId, data, state } = attrs;
+  if (!kind || !widgetId || !taskId || !data) return null;
+  return serializeAgentWidget({ kind, id: widgetId, taskId, data, state });
+}
+
+export const AgentWidgetNodeBase = Node.create({
+  name: AGENT_WIDGET_NODE_NAME,
+  group: "block",
+  atom: true,
+  selectable: true,
+  draggable: false,
+  allowGapCursor: true,
+  indexed: true,
+
+  addAttributes() {
+    return {
+      kind: { default: null },
+      widgetId: { default: null },
+      taskId: { default: null },
+      data: { default: null },
+      state: { default: null },
+      source: { default: null },
+    };
+  },
+
+  parseHTML() {
+    // Markdown's comments are rewritten into this element by the parse hook
+    // below; the clipboard's copy carries the same comment text.
+    return [
+      {
+        tag: 'div[data-type="agent-widget"]',
+        getAttrs: (element) => {
+          const source = element.getAttribute("data-source");
+          return source === null ? false : agentWidgetAttrs(source);
+        },
+      },
+    ];
+  },
+
+  renderHTML({ node }) {
+    const comment = agentWidgetComment(node.attrs as AgentWidgetAttrs);
+    const source = comment ? comment.slice(4, -3) : "";
+    return ["div", { "data-type": "agent-widget", "data-source": source }];
+  },
+
+  addStorage() {
+    return {
+      markdown: {
+        serialize(
+          state: { write: (s: string) => void; closeBlock: (node: unknown) => void },
+          node: { attrs: AgentWidgetAttrs },
+        ) {
+          const comment = agentWidgetComment(node.attrs);
+          if (!comment) return;
+          state.write(comment);
+          state.closeBlock(node);
+        },
+        parse: {
+          updateDOM(element: HTMLElement) {
+            replaceAgentWidgetComments(element);
+          },
+        },
+      },
+    };
+  },
+});
+
+/** Rewrite our comments into the element `parseHTML` matches, before
+ *  ProseMirror's parser drops every comment it meets. */
+function replaceAgentWidgetComments(element: HTMLElement): void {
+  replaceComments(element, (data, doc) => {
+    if (!isAgentWidgetData(data)) return null;
+    const replacement = doc.createElement("div");
+    replacement.setAttribute("data-type", "agent-widget");
+    replacement.setAttribute("data-source", data);
+    return replacement;
+  });
+}

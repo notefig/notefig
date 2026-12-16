@@ -143,7 +143,6 @@ const KIND_TONES: Record<WidgetResponseKind, string> = {
   issue: "text-warning",
   single_choice: "text-primary",
   multiple_choice: "text-primary",
-  proposal: "text-primary",
 };
 
 /** A choice question's options as a record, not a control: the chat's card

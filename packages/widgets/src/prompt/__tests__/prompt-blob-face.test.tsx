@@ -16,7 +16,6 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { PromptBlobFace, type ChoiceDisplay } from "../ui/prompt-blob";
-import type { ProposalDisplay } from "../ui/proposal-form";
 import type { WidgetResponse } from "@notefig/shared/agent";
 import type { BlobPhase, SessionActivity } from "../state";
 import type { PromptWidgetHost } from "../host";
@@ -40,9 +39,6 @@ const sendFollowUp = vi.fn();
 const pickOption = vi.fn();
 const answerPermission = vi.fn();
 const autoApprove = vi.fn();
-const editProposal = vi.fn();
-const resetProposal = vi.fn();
-const answerProposal = vi.fn();
 
 const actions = {
   send: noop,
@@ -50,9 +46,6 @@ const actions = {
   pickOption,
   answerPermission,
   autoApprove,
-  editProposal,
-  resetProposal,
-  answerProposal,
   editPrompt: noop,
   retry: noop,
   stop: noop,
@@ -74,7 +67,6 @@ function render(
       touchedFiles: string[];
       widgetResponse: WidgetResponse | null;
       choice: ChoiceDisplay | null;
-      proposal: ProposalDisplay | null;
       summary: string | null;
       errorMessage: string | null;
       activeToolLine: string | null;
@@ -310,105 +302,6 @@ describe("PromptBlobFace", () => {
     expect(option("Pro").getAttribute("data-state")).toBe("checked");
     act(() => send()!.click());
     expect(sendFollowUp).toHaveBeenCalledTimes(1);
-  });
-
-  const FIELDS: ProposalDisplay["fields"] = [
-    { label: "Title", value: "Agent proposals" },
-    { label: "Priority", type: "scale", steps: ["Low", "Medium", "High"], value: "Medium" },
-    { label: "Labels", type: "tags", value: ["Feature", "Agents"] },
-    { label: "Estimate", type: "number", value: 3, unit: "pts" },
-    { label: "Description", type: "markdown", value: "A **form** you edit." },
-  ];
-  const proposed = (values = FIELDS.map((field) => field.value)) => ({
-    widgetResponse: {
-      kind: "proposal" as const,
-      title: "New Linear ticket",
-      markdown: "Accepting creates it in Linear.",
-      action: "Create ticket",
-      fields: [...FIELDS],
-    },
-    proposal: { fields: FIELDS, values, action: "Create ticket" },
-  });
-  const field = (label: string) =>
-    container?.querySelector(`[data-proposal-field="${label}"]`) as HTMLElement;
-  /** Type into a React-controlled input as a user would. */
-  const typeInto = (input: HTMLInputElement, value: string) => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    act(() => {
-      setter.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-
-  it("a proposal shows each field in the control its type asks for, and a note field below", () => {
-    const text = render("needs-answer", { display: proposed() });
-    expect(text).toContain("New Linear ticket");
-    expect(text).toContain("Accepting creates it in Linear.");
-    expect(field("Title").querySelector("input")?.value).toBe("Agent proposals");
-    expect(field("Priority").querySelector('[aria-checked="true"]')?.textContent).toBe("Medium");
-    expect(
-      [...field("Labels").querySelectorAll("[data-proposal-tag]")].map((tag) => tag.getAttribute("data-proposal-tag")),
-    ).toEqual(["Feature", "Agents"]);
-    expect(field("Estimate").querySelector("input")?.value).toBe("3");
-    expect(field("Estimate").textContent).toContain("pts");
-    // Markdown reads rendered (the fake host's slot) until it is opened.
-    expect(field("Description").querySelector("textarea")).toBeNull();
-    expect(field("Description").textContent).toContain("A **form** you edit.");
-    expect(container?.querySelector("[data-prompt-draft]")?.getAttribute("data-placeholder")).toBe(
-      "proposalNote",
-    );
-  });
-
-  it("edits go to the widget, each in its type's shape", () => {
-    editProposal.mockClear();
-    render("needs-answer", { display: proposed() });
-    typeInto(field("Title").querySelector("input")!, "Agent forms");
-    expect(editProposal).toHaveBeenLastCalledWith(0, "Agent forms");
-    act(() => (field("Priority").querySelector('[data-proposal-step="High"]') as HTMLElement).click());
-    expect(editProposal).toHaveBeenLastCalledWith(1, "High");
-    act(() => (field("Labels").querySelector('[aria-label="proposalRemoveTag"]') as HTMLElement).click());
-    expect(editProposal).toHaveBeenLastCalledWith(2, ["Agents"]);
-    typeInto(field("Labels").querySelector("input")!, "Widgets,");
-    expect(editProposal).toHaveBeenLastCalledWith(2, ["Feature", "Agents", "Widgets"]);
-    typeInto(field("Estimate").querySelector("input")!, "5");
-    expect(editProposal).toHaveBeenLastCalledWith(3, 5);
-    // Not yet a number: nothing is sent until it reads as one.
-    editProposal.mockClear();
-    typeInto(field("Estimate").querySelector("input")!, "");
-    expect(editProposal).not.toHaveBeenCalled();
-    act(() => (field("Description").querySelector("button") as HTMLElement).click());
-    expect(field("Description").querySelector("textarea")?.value).toBe("A **form** you edit.");
-  });
-
-  it("marks what the user changed, offers the way back, and answers with Accept or Decline", () => {
-    answerProposal.mockClear();
-    resetProposal.mockClear();
-    const values = FIELDS.map((each) => each.value);
-    values[1] = "High";
-    const text = render("needs-answer", { display: proposed(values) });
-    expect(field("Priority").hasAttribute("data-proposal-edited")).toBe(true);
-    expect(field("Title").hasAttribute("data-proposal-edited")).toBe(false);
-    expect(text).toContain("proposalEdited");
-    act(() => (container?.querySelector("[data-proposal] button.underline") as HTMLElement).click());
-    expect(resetProposal).toHaveBeenCalledTimes(1);
-    const accept = container?.querySelector('[data-proposal-answer="accept"]') as HTMLElement;
-    expect(accept.textContent).toContain("Create ticket");
-    expect(accept.getAttribute("data-block-control")).toBe("choice");
-    act(() => accept.click());
-    expect(answerProposal).toHaveBeenLastCalledWith(true);
-    act(() => (container?.querySelector('[data-proposal-answer="decline"]') as HTMLElement).click());
-    expect(answerProposal).toHaveBeenLastCalledWith(false);
-  });
-
-  it("⌘/Ctrl+Enter in a field accepts", () => {
-    answerProposal.mockClear();
-    render("needs-answer", { display: proposed() });
-    act(() => {
-      field("Title")
-        .querySelector("input")!
-        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
-    });
-    expect(answerProposal).toHaveBeenCalledWith(true);
   });
 
   it("a finished round shows no options", () => {

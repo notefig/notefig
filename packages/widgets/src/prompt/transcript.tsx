@@ -13,7 +13,6 @@ import {
 import { cn } from "@notefig/ui/utils";
 import { blobCardClass, readWidgetResponse } from "./state";
 import { ReadOnlyChoices, WidgetResponseView } from "./ui/widget-response-view";
-import { ReadOnlyProposal } from "./ui/proposal-form";
 
 /**
  * The card for one of the prompt widget's tool calls, or null to leave the
@@ -49,9 +48,6 @@ function WidgetRespondCard({ response }: { response: WidgetResponse }) {
             options={response.options}
             multiple={response.kind === "multiple_choice"}
           />
-        )}
-        {response.kind === "proposal" && response.fields && (
-          <ReadOnlyProposal fields={response.fields} />
         )}
       </WidgetResponseView>
     </div>

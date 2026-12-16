@@ -45,6 +45,7 @@ export function fakePromptWidgetHost(
     isTaskReachable: vi.fn(async () => true),
 
     dispatchPrompt: vi.fn(({ text }) => ({ turnId: "trn_fake", sentPrompt: text })),
+    promptSession: vi.fn(),
     cancelTask: vi.fn(),
     respondPermission: vi.fn(),
     autoApprove: vi.fn(),

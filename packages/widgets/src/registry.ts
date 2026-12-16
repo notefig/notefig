@@ -6,22 +6,15 @@
  * registration ORDER can influence schema construction, so it is worth
  * reading in one place.
  *
- * Agent-placed blocks (not built yet; the decisions so far):
- * - A block the agent drops into a document is a widget instance like any
- *   other. If it converses (a question, an approval, a status), it is a
- *   prompt widget bound to the placing task, and a new kind of block is a
- *   new entry in `WIDGET_RESPONSE_KINDS` (@notefig/shared/agent) plus its
- *   face in ./prompt. If it doesn't (a chart, a table over data), it is a new
- *   `defineEditorWidget` listed here.
- * - The file holds only the marker's ids, never the payload: the block's
- *   content is the placing tool call's input in the transcript, derived like
- *   a `widget_respond` round (the old blob types kept their state in the
- *   file, and broke on every rewrite).
- * - Placement is a document position the placing tool is given; the tool
- *   mints the ids and inserts the marker. The agent never writes markers.
- * - Removal follows the widget rules: it stays until the user dismisses it,
- *   as a summoned widget does.
- * - Scope (which documents an agent may place into) is undecided.
+ * Agent-placed widgets (MET-322) are one entry here, `agentWidget`: one
+ * node for every kind an agent can place, drawn by its kind's face
+ * (./agent-widget/kinds), with its schemas in AGENT_WIDGET_KINDS
+ * (@notefig/shared/agent). An agent places one with the app's one placing
+ * tool (`place_widget`), never by writing it. The file holds the whole
+ * widget, as one `notefig:widget` comment: the kind's data and what the
+ * user did with it. It is bound to the placing session, which acting on it
+ * prompts. A new kind is a new entry in that table plus its face — no new
+ * node here, no new tool. (The prompt widget keeps its own node for now.)
  */
 import type {
   EditorWidgetDefinition,
@@ -32,12 +25,13 @@ import {
   type PromptWidgetsApi,
 } from "./prompt/widgets-service";
 import { promptWidget } from "./prompt";
+import { agentWidget } from "./agent-widget";
 import { WidgetMinimapExtension } from "./minimap/extension";
 import type { MinimapSource } from "./minimap/contract";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 
-export const editorWidgets: EditorWidgetDefinition[] = [promptWidget];
+export const editorWidgets: EditorWidgetDefinition[] = [promptWidget, agentWidget];
 
 /**
  * The worker-safe halves — schema + markdown spec only. This is what the

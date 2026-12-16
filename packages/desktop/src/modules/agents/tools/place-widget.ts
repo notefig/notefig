@@ -1,0 +1,172 @@
+import { z } from "zod";
+import type { AgentTool } from "@notefig/agent";
+import {
+  AGENT_WIDGET_KIND_NAMES,
+  AGENT_WIDGET_KINDS,
+  type AgentWidgetKindName,
+} from "@notefig/shared/agent";
+import type { Editor } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import {
+  mintAgentWidgetId,
+  serializeAgentWidget,
+} from "@notefig/widgets/agent-widget/marker-codec";
+import { agentWidgetAttrs, AGENT_WIDGET_NODE_NAME } from "@notefig/widgets/agent-widget/node";
+import { resolveWorkspacePath } from "@/utils/fs";
+
+export const PLACE_WIDGET_TOOL_NAME = "place_widget";
+
+const dataSchemas = AGENT_WIDGET_KIND_NAMES.map((kind) => AGENT_WIDGET_KINDS[kind].data) as z.ZodTypeAny[];
+
+const InputSchema = z
+  .object({
+    path: z.string().min(1),
+    kind: z.enum(AGENT_WIDGET_KIND_NAMES),
+    data: dataSchemas.length === 1
+      ? dataSchemas[0]
+      : z.union(dataSchemas as [z.ZodTypeAny, z.ZodTypeAny, ...z.ZodTypeAny[]]),
+    after: z.string().optional(),
+  })
+  .superRefine((input, ctx) => {
+    // The union above lets the data of any kind through; the kind named
+    // decides which.
+    const parsed = AGENT_WIDGET_KINDS[input.kind as AgentWidgetKindName].data.safeParse(input.data);
+    if (parsed.success) return;
+    for (const issue of parsed.error.issues) {
+      ctx.addIssue({ ...issue, path: ["data", ...issue.path] });
+    }
+  });
+
+type PlaceWidgetInput = z.infer<typeof InputSchema>;
+
+/**
+ * Put a widget into a document (MET-322): the one tool for every kind an
+ * agent can place (AGENT_WIDGET_KINDS, whose `use` lines its description
+ * lists, so a new kind reaches the agent with no change here).
+ *
+ * The widget is its comment in the file (the widgets package's marker
+ * codec), bound to the calling session: the user's acting on it comes back
+ * to this session as a prompt opening with a line naming the widget. The
+ * agent never writes the comment itself; the ids are minted here.
+ *
+ * Into a document open in an editor, the widget goes in as an edit of that
+ * editor, which saves it: a file write would lose to the editor's own save
+ * of anything typed meanwhile (the prompt that started this turn binds its
+ * widget with one). Into a closed one, it is written as a harness write
+ * is. Either way sync's claims are asked first.
+ */
+export const placeWidget: AgentTool<PlaceWidgetInput, { id: string; path: string }> = {
+  name: PLACE_WIDGET_TOOL_NAME,
+  title: "agentToolPlaceWidget",
+  description:
+    "Place a widget in a workspace markdown document, where the user sees it and can act on it. " +
+    "`path` is the document; `after` is the exact text of a line in it to place the widget after " +
+    "(the end of that paragraph or block), or leave it out to place it at the end. Pick its `kind`: " +
+    AGENT_WIDGET_KIND_NAMES.map((kind) => `"${kind}" — ${AGENT_WIDGET_KINDS[kind].use}`).join(". ") +
+    ". When the user acts on it, this session gets a prompt that opens with " +
+    "`[Widget <kind> <id> \"<title>\" in <path>]`, the id this call returns. Never write or edit " +
+    "a widget's `<!-- notefig:widget … -->` comment in the file yourself.",
+  input: InputSchema,
+  async execute(ctx, input) {
+    const resolved = resolveWorkspacePath(ctx.workspacePath, input.path);
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    const path = resolved.absolute;
+    if (!/\.(md|markdown)$/i.test(path)) {
+      return { ok: false, error: "a widget goes into a markdown document (.md)" };
+    }
+    const { documents, sync, editors } = ctx.services;
+    const id = mintAgentWidgetId();
+    const comment = serializeAgentWidget({
+      kind: input.kind,
+      id,
+      taskId: ctx.taskId,
+      data: input.data as Record<string, unknown>,
+      state: null,
+    });
+    if (!comment) return { ok: false, error: "this session can't place widgets" };
+    const missing = {
+      ok: false as const,
+      error:
+        `no line of ${input.path} reads ${JSON.stringify(input.after)}: give the exact text ` +
+        "of one of its lines as `after`, or leave `after` out to place it at the end",
+    };
+    try {
+      const editor = editors.markdownEditor(path);
+      if (editor && !editor.isDestroyed) {
+        const at = insertionPos(editor.state.doc, input.after);
+        if (at === null) return missing;
+        const refusal = await sync.claimWrite(path, (current) => insertBlock(current, comment, input.after) ?? current);
+        if (refusal) return { ok: false, error: refusal };
+        insertIntoEditor(editor, at, comment);
+        return { ok: true, value: { id, path: input.path } };
+      }
+      if (documents.hasUnsavedEdits(path)) await documents.whenWritesSettled(path);
+      const next = insertBlock(await documents.read(path), comment, input.after);
+      if (next === null) return missing;
+      const refusal = await sync.claimWrite(path, () => next);
+      if (refusal) return { ok: false, error: refusal };
+      await documents.write(path, next, { source: "agent" });
+      return { ok: true, value: { id, path: input.path } };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+};
+
+/** A line as its text reads in the editor: the markdown that marks it a
+ *  heading, list item or quote, and inline emphasis, taken off. */
+function lineText(line: string): string {
+  return line
+    .trim()
+    .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
+    .replace(/[*_`~]/g, "")
+    .trim();
+}
+
+/** Where in an editor's document the widget goes: after the top-level
+ *  block one of whose lines reads `after`, or at the end. Null when no
+ *  block has that line. */
+export function insertionPos(doc: PMNode, after?: string): number | null {
+  if (after === undefined || after.trim() === "") return doc.content.size;
+  const wanted = lineText(after);
+  let found: number | null = null;
+  doc.forEach((block, offset) => {
+    if (found !== null) return;
+    const lines = block.textBetween(0, block.content.size, "\n", "\n").split("\n");
+    if (lines.some((line) => lineText(line) === wanted)) found = offset + block.nodeSize;
+  });
+  return found;
+}
+
+function insertIntoEditor(editor: Editor, at: number, comment: string): void {
+  const type = editor.schema.nodes[AGENT_WIDGET_NODE_NAME];
+  const node = type.create({ ...agentWidgetAttrs(comment.slice(4, -3)), source: null });
+  editor.view.dispatch(editor.state.tr.insert(at, node));
+}
+
+/**
+ * `markdown` with `block` set on lines of its own: after the block holding
+ * the first line that reads `after` (trimmed), or at the end. Null when no
+ * line reads `after`. A blank line on each side keeps it a block of its own.
+ */
+export function insertBlock(markdown: string, block: string, after?: string): string | null {
+  const newline = markdown.includes("\r\n") ? "\r\n" : "\n";
+  const lines = markdown.split(/\r?\n/);
+  let at = lines.length;
+  if (after !== undefined && after.trim() !== "") {
+    const wanted = after.trim();
+    const found = lines.findIndex((line) => line.trim() === wanted);
+    if (found < 0) return null;
+    at = found + 1;
+    // The rest of that block: up to the next blank line.
+    while (at < lines.length && lines[at].trim() !== "") at += 1;
+  }
+  const before = lines.slice(0, at);
+  const rest = lines.slice(at);
+  while (before.length > 0 && before[before.length - 1].trim() === "") before.pop();
+  while (rest.length > 0 && rest[0].trim() === "") rest.shift();
+  const parts = [...before, ...(before.length > 0 ? [""] : []), ...block.split("\n")];
+  if (rest.length > 0) parts.push("", ...rest);
+  else parts.push("");
+  return parts.join(newline);
+}

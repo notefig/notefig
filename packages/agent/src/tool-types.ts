@@ -22,10 +22,7 @@ export interface AgentTool<In, Out> {
    */
   title: string;
   description: string;
-  /** What the call's arguments parse to. Its input side is left open, so a
-   *  schema may normalize what a harness sends (widget_respond reads a
-   *  stringified list as the list) before checking it. */
-  input: z.ZodType<In, z.ZodTypeDef, unknown>;
+  input: z.ZodType<In>;
   /** Mutating tools set this so the MCP dispatch gates behind the existing
    *  PermissionBroker before calling `execute` — no second consent surface. */
   requiresPermission?: boolean;

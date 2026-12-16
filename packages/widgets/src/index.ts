@@ -44,6 +44,15 @@ export {
   type PromptMarker,
 } from "./prompt/marker-codec";
 
+/** A widget an agent placed (MET-322): its file form, for the placing tool,
+ *  and the faces' translation keys. */
+export {
+  mintAgentWidgetId,
+  serializeAgentWidget,
+  type AgentWidgetMarker,
+} from "./agent-widget/marker-codec";
+export { AGENT_WIDGET_I18N_KEYS } from "./agent-widget/kinds";
+
 /**
  * Document helpers the host editor also needs: `docHasRealContent` gates the
  * editor's own emptiness decisions, and `registerContentlessNodeName` is how

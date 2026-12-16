@@ -258,7 +258,7 @@ describe("createMcpRequestHandler", () => {
     expect(result.tools.every((t) => t.title && t.title !== t.name)).toBe(true);
   });
 
-  it("tools/list describes a proposal's fields as a list of objects", async () => {
+  it("tools/list describes place_widget's data as the kind's object", async () => {
     const response = await handler()({
       jsonrpc: "2.0",
       id: 3,
@@ -266,13 +266,16 @@ describe("createMcpRequestHandler", () => {
       params: {},
     });
     const result = response?.result as {
-      tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
+      tools: Array<{ name: string; inputSchema: { type: string; properties: Record<string, unknown> } }>;
     };
-    const respond = result.tools.find((tool) => tool.name === "widget_respond");
-    // The schema reads a stringified list too, but the agent is told the list.
-    expect(respond?.inputSchema.properties.fields).toMatchObject({
-      type: "array",
-      items: { type: "object", required: ["label", "value"] },
+    const place = result.tools.find((tool) => tool.name === "place_widget");
+    // Some harnesses take only an object at the top: the kinds' shapes go
+    // under `data`.
+    expect(place?.inputSchema.type).toBe("object");
+    expect(place?.inputSchema.properties.data).toMatchObject({
+      type: "object",
+      required: expect.arrayContaining(["title", "fields"]),
+      properties: { fields: { type: "array", items: { type: "object" } } },
     });
   });
 
