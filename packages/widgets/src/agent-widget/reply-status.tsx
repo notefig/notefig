@@ -1,40 +1,77 @@
 /**
- * How the session is taking a widget's reply (MET-322), drawn the way the
- * prompt widget draws its own round: while the turn runs, the orb and what
- * the agent is doing now (the tool in flight, or its latest words), with
- * Stop; a permission it waits on, answered right here; once done, the
- * agent's last line. The face puts it where its answered row says what
- * became of the reply.
+ * How the session is taking a widget's reply (MET-322), drawn as the prompt
+ * widget draws its own round: while the turn runs, its status row (the
+ * orb, the tool in flight, the agent's latest words, Stop) and a permission
+ * it waits on, answered right here; once done, the answer as the prompt
+ * widget's done face shows it (WidgetResponseView: its line, and the body
+ * in markdown); a failed turn as its error row.
  */
-import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Square } from "lucide-react";
+import { Square, X } from "lucide-react";
 import { OrbLoader } from "@notefig/ui/orb-loader";
 import { cn } from "@notefig/ui/utils";
-import {
-  sortEntriesChronologically,
-  type AgentEntry,
-  type AgentPermissionRequestRow,
-  type AgentTurnStatus,
-} from "@notefig/shared/agent";
+import type { AgentEntry, AgentPermissionRequestRow, AgentTurn } from "@notefig/shared/agent";
 import { ControlButton } from "../block-controls/control-button";
 import { usePromptWidgetHost } from "../prompt/host-context";
-import { deriveActiveToolLine, deriveLatestAssistantLine } from "../prompt/state";
+import { deriveActiveToolLine, deriveLatestAssistantLine, deriveWidgetResponse } from "../prompt/state";
 import { PermissionAsk } from "../prompt/ui/permission-ask";
+import { WidgetResponseView } from "../prompt/ui/widget-response-view";
 
-/** What became of a reply, for the face's answered row. */
-export function ReplyStatus({ taskId, turnId }: { taskId: string; turnId: string | null }) {
-  const host = usePromptWidgetHost();
-  const { turn, entries, pendingPermissions } = host.useRound({ turnId, taskId });
-  const sorted = useMemo(() => sortEntriesChronologically(entries), [entries]);
-  const status = turn?.status;
-  if (status === "queued" || status === "running") {
-    return <RunningReply taskId={taskId} queued={status === "queued"} entries={sorted} permissions={pendingPermissions} />;
-  }
-  return <SettledReply status={status} said={status === "completed" ? deriveLatestAssistantLine(sorted) : null} />;
+/** Whether a turn is still under way. */
+export function replyRunning(turn: AgentTurn | undefined | null): boolean {
+  return turn?.status === "queued" || turn?.status === "running";
 }
 
-/** While the turn runs: the orb, what the agent is doing, Stop, and the
+/** What became of the reply, under the widget's heading. */
+export function ReplyStatus({
+  taskId,
+  turn,
+  entries,
+  permissions,
+  mark,
+}: {
+  taskId: string;
+  turn: AgentTurn | undefined | null;
+  /** The turn's transcript, in order. */
+  entries: AgentEntry[];
+  permissions: AgentPermissionRequestRow[];
+  /** The session's harness logo, leading the answer's line. */
+  mark: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const status = turn?.status;
+  if (replyRunning(turn)) {
+    return <RunningReply taskId={taskId} queued={status === "queued"} entries={entries} permissions={permissions} />;
+  }
+  if (status === "error") {
+    return (
+      <div className="flex items-center gap-2 px-2.5 py-1.5" data-reply-status="error">
+        <X className="size-3.5 shrink-0 text-destructive" />
+        <span className="min-w-0 flex-1 truncate text-xs text-destructive">{t("agentWidgetFailed")}</span>
+      </div>
+    );
+  }
+  if (!status) {
+    return (
+      <p className="px-2 py-1 text-xs text-muted-foreground" data-reply-status="sent">
+        {t("proposalSent")}
+      </p>
+    );
+  }
+  return (
+    <div data-reply-status={status}>
+      <WidgetResponseView
+        response={deriveWidgetResponse(entries)}
+        fallbackText={deriveLatestAssistantLine(entries)}
+        cancelled={status === "cancelled"}
+        mark={mark}
+      />
+    </div>
+  );
+}
+
+/** While the turn runs: the prompt widget's status row — the orb, the tool
+ *  in flight (shimmering), the agent's latest words, Stop — and the
  *  permission it waits on. */
 function RunningReply({
   taskId,
@@ -50,38 +87,31 @@ function RunningReply({
   const { t } = useTranslation();
   const host = usePromptWidgetHost();
   const permission = permissions[0];
-  const line = deriveActiveToolLine(entries);
-  const words = line ?? deriveLatestAssistantLine(entries) ?? t(queued ? "agentWidgetQueued" : "proposalSent");
+  const tool = deriveActiveToolLine(entries);
+  const words = deriveLatestAssistantLine(entries) ?? t(queued ? "agentWidgetQueued" : "proposalSent");
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-1.5" data-reply-status="running">
-      <span className="flex min-w-0 items-center gap-2">
+    <div className="flex flex-col" data-reply-status="running">
+      <div className="flex items-center gap-2 px-2.5 py-1.5">
         <OrbLoader state="connecting" className="text-muted-foreground" />
-        <span className={cn("min-w-0 flex-1 truncate", line && "shimmer")}>{words}</span>
+        <div className="min-w-0 flex-1">
+          {tool && <div className={cn("truncate text-xs font-medium capitalize", "shimmer text-muted-foreground")}>{tool}</div>}
+          <div className="truncate text-[0.6875rem] text-muted-foreground">{words}</div>
+        </div>
         <ControlButton title={t("agentStop")} aria-label={t("agentStop")} onClick={() => host.cancelTask(taskId)}>
           <Square className="fill-current" />
         </ControlButton>
-      </span>
+      </div>
       {permission && (
-        <PermissionAsk
-          request={permission}
-          pending={permissions.length}
-          onAnswer={(optionId) => host.respondPermission(taskId, permission.id, optionId)}
-          onAuto={() => host.autoApprove(taskId)}
-          controls
-        />
+        <div className="px-2.5 pb-2">
+          <PermissionAsk
+            request={permission}
+            pending={permissions.length}
+            onAnswer={(optionId) => host.respondPermission(taskId, permission.id, optionId)}
+            onAuto={() => host.autoApprove(taskId)}
+            controls
+          />
+        </div>
       )}
-    </span>
-  );
-}
-
-/** Once the turn ended: the agent's last line, or how it ended. */
-function SettledReply({ status, said }: { status: AgentTurnStatus | undefined; said: string | null }) {
-  const { t } = useTranslation();
-  const text =
-    status === "cancelled" ? t("agentWidgetStopped") : status === "error" ? t("agentWidgetFailed") : (said ?? t("proposalSent"));
-  return (
-    <span className="min-w-0 flex-1 truncate" data-reply-status={status ?? "sent"} title={said ?? undefined}>
-      {text}
-    </span>
+    </div>
   );
 }

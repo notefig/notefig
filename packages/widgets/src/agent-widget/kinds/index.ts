@@ -15,7 +15,6 @@ export const AGENT_WIDGET_FACES: Record<AgentWidgetKindName, AgentWidgetFace<nev
 /** The translation keys the faces' shared chrome and the kinds resolve
  *  (see ../../prompt/i18n-keys.ts for why the app asserts them). */
 export const AGENT_WIDGET_I18N_KEYS = [
-  "agentWidgetFrom",
   "agentWidgetRemove",
   "agentWidgetUnreadable",
   "agentWidgetQueued",
@@ -25,16 +24,13 @@ export const AGENT_WIDGET_I18N_KEYS = [
   "agentWidgetProposal",
   "proposalAccept",
   "proposalAccepted",
-  "proposalAcceptedEdits",
   "proposalAddTag",
   "proposalDecline",
   "proposalDeclined",
-  "proposalEdited",
   "proposalHideValues",
   "proposalNote",
   "proposalNoteLabel",
   "proposalRemoveTag",
-  "proposalReset",
   "proposalSent",
   "proposalSessionEnded",
   "proposalShowValues",

@@ -613,6 +613,21 @@ export const AutoDirection = Extension.create({
   },
 });
 
+/** What the document takes from StarterKit. */
+export const STARTER_KIT_OPTIONS = {
+  codeBlock: false,
+  // StarterKit bundles link and underline in Tiptap v3; disable them so
+  // the standalone configured instances below are the only registrations.
+  link: false,
+  underline: false,
+  // Replaced by PromptHostListItem below (same node name, widened
+  // content expression).
+  listItem: false,
+  // Replaced by DocWithFrontmatter (same node name, content expression
+  // admitting an optional leading frontmatter node).
+  document: false,
+} as const;
+
 /**
  * The schema-defining extension list, in the same order the editor has
  * always registered them (order can influence schema construction). The
@@ -631,19 +646,7 @@ export function createSchemaExtensions(
   frontmatter: typeof FrontmatterNodeBase = FrontmatterNodeBase,
 ) {
   return [
-    StarterKit.configure({
-      codeBlock: false,
-      // StarterKit bundles link and underline in Tiptap v3; disable them so
-      // the standalone configured instances below are the only registrations.
-      link: false,
-      underline: false,
-      // Replaced by PromptHostListItem below (same node name, widened
-      // content expression).
-      listItem: false,
-      // Replaced by DocWithFrontmatter (same node name, content expression
-      // admitting an optional leading frontmatter node).
-      document: false,
-    }),
+    StarterKit.configure(STARTER_KIT_OPTIONS),
     DocWithFrontmatter,
     PromptHostListItem,
     AutoDirection,

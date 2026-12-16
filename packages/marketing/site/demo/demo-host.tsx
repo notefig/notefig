@@ -8,6 +8,7 @@ import { FileTypeIcon } from "@/components/editor/file-type-icon";
 import { DirectiveIcon } from "@/components/agent/directive-icon";
 import { HarnessLogo } from "@/components/agent/harness-logo";
 import { Markdown } from "@/components/ui/markdown";
+import { MarkdownFieldEditor } from "@/components/editor/markdown-field-editor";
 import { DEMO_FILES } from "./demo-fixtures";
 
 /*
@@ -77,6 +78,7 @@ const demoHost: PromptWidgetHost = {
   // icons from the editor. Permission/auth never come up in the scripts.
   slots: {
     Markdown,
+    MarkdownEditor: MarkdownFieldEditor,
     AuthCard: () => null,
     FileIcon: FileTypeIcon,
     DirectiveIcon,

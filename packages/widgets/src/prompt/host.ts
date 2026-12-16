@@ -213,6 +213,16 @@ export interface PromptWidgetHost {
 
   slots: {
     Markdown: ComponentType<{ text: string; className?: string }>;
+    /** Markdown edited as it reads: rendered, typed into like a document
+     *  (an agent widget's markdown field). `value` replaces what it shows
+     *  only when it differs from what it last reported. */
+    MarkdownEditor: ComponentType<{
+      id: string;
+      value: string;
+      label: string;
+      onChange: (value: string) => void;
+      className?: string;
+    }>;
     AuthCard: ComponentType<{ task: AgentTaskRow }>;
     FileIcon: ComponentType<{ path: string; className?: string }>;
     /** A directive namespace's mark, sized and placed like `FileIcon`. */

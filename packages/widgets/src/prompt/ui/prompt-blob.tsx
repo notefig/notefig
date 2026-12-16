@@ -42,6 +42,7 @@ import { mentionPopupHasResults } from "../composer/mention-bridge";
 import { hostIsMention } from "../composer/mention-suggestion";
 import { registerComposerKeyHandler } from "../composer/key-bridge";
 import { choiceChipClass, WidgetResponseView } from "./widget-response-view";
+import { pickedChipClass } from "./choice-chip";
 import { PermissionAsk } from "./permission-ask";
 import { usePromptChangeCounts, type PromptReview } from "../change-store";
 import {
@@ -2351,7 +2352,7 @@ function ChoiceOptions({
         const chip = cn(
           choiceChipClass,
           choice.focused === index && "ring-1 ring-ring",
-          picked && "border-foreground/30 bg-accent text-foreground",
+          picked && pickedChipClass,
         );
         // While the options have the keys, the digit that picks it; else
         // its chord's keycap, shown with ⌥ like the widget's buttons'.

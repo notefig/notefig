@@ -78,8 +78,6 @@ test.describe("agent widgets: proposal", () => {
     await field(proposal, "Priority").getByRole("radio", { name: "High" }).click();
     await field(proposal, "Labels").locator("input").fill("Design");
     await field(proposal, "Labels").locator("input").press("Enter");
-    await expect(field(proposal, "Priority")).toHaveAttribute("data-proposal-edited", "true");
-    await expect(proposal).toContainText("2 edited");
     // The edits are the file's, as they're made.
     await expect.poll(() => fileText(page, file)).toContain('"High"');
 
@@ -91,15 +89,16 @@ test.describe("agent widgets: proposal", () => {
     expect(reply).toContain("- Labels (edited): Feature, Agents, Design");
 
     await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
-    await expect(proposal).toContainText("Accepted with 2 edits");
+    await expect(proposal).toContainText("Accepted");
     await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
     // The widget follows the turn its reply started, as a prompt widget
-    // follows its round: the file names it, and once done the agent's last
-    // words are its status.
+    // follows its round: the file names it, and once done the agent's
+    // answer shows as the prompt widget's done face shows it.
     await expect.poll(() => fileText(page, file)).toMatch(/task="task_[^"]+" turn="[^"]+"/);
-    await expect(proposal.locator('[data-reply-status="completed"]')).toHaveText("Created MET-341 with priority High.", {
+    await expect(proposal.locator('[data-reply-status="completed"]')).toContainText("Created MET-341 with priority High.", {
       timeout: 15_000,
     });
+    await expect(proposal.locator("[data-agent-widget-reply]")).toHaveAttribute("placeholder", "Reply…");
 
     // Answered stays answered: the file says so.
     await page.reload();
@@ -108,15 +107,8 @@ test.describe("agent widgets: proposal", () => {
     });
   });
 
-  test("Reset puts the agent's values back; Decline sends only that, with the note", async ({ page }) => {
+  test("Decline sends only that, with the reply row's note", async ({ page }) => {
     const { proposal } = await placed(page, "decline");
-    await field(proposal, "Title").locator("textarea").fill("Something else");
-    await expect(proposal).toContainText("1 edited");
-    await proposal.getByRole("button", { name: "Reset" }).click();
-    await expect(field(proposal, "Title").locator("textarea")).toHaveValue(
-      "Agent widgets: one registry, one node, one tool",
-    );
-
     await proposal.getByPlaceholder("Note for the agent…").fill("Not yet");
     await answer(proposal, "decline").click();
     const reply = await sentReply(page);
@@ -134,12 +126,29 @@ test.describe("agent widgets: proposal", () => {
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowDown");
     await focused('[data-proposal-field="Title"]').toBe(true);
-    // Past the end of a text, on to the next field: the scale's step.
-    await page.keyboard.press("End");
-    await page.keyboard.press("ArrowDown");
-    await focused('[data-proposal-field="Priority"]').toBe(true);
+    // A text is walked line by line first (the caret lands at its start;
+    // it may wrap), then on to the next field: the scale's step.
+    await expect
+      .poll(async () => {
+        await page.keyboard.press("ArrowDown");
+        return proposal.evaluate(() => document.activeElement?.closest('[data-proposal-field="Priority"]') !== null);
+      })
+      .toBe(true);
     await page.keyboard.press("ArrowDown");
     await focused('[data-proposal-field="Labels"]').toBe(true);
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-field="Estimate"]').toBe(true);
+    // The markdown field is edited as it reads: the arrows walk its lines
+    // (a paragraph, two list items) before going on to the reply row.
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-field="Description"]').toBe(true);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-field="Description"]').toBe(true);
+    await page.keyboard.type("!");
+    await expect(field(proposal, "Description").locator("li").nth(1)).toHaveText("!Accept sends it back");
+    await page.keyboard.press("ArrowDown");
+    await focused("[data-agent-widget-reply]").toBe(true);
     // Escape: the widget selected as a block, the keys on it; Enter goes back in.
     await page.keyboard.press("Escape");
     await expect(editor.locator(".node-agentWidget")).toHaveAttribute("data-widget-selected", "");
@@ -153,12 +162,10 @@ test.describe("agent widgets: proposal", () => {
     await expect(editor.locator("> *").nth(2)).toHaveText("para one!");
   });
 
-  test("⌥ with a digit runs its controls while the keys are on it, the answers on ⌥⇧", async ({ page }) => {
+  test("⌥ with a digit runs its controls from the reply row or the selected block, the answers on ⌥⇧", async ({ page }) => {
     const { editor, proposal } = await placed(page, "keys");
-    await field(proposal, "Title").locator("textarea").fill("Edited by hand");
-    // The keys are on it while the caret is in a field.
-    await expect(editor.locator('[data-agent-widget-kind="proposal"]')).toHaveAttribute("data-control-keys", "");
-
+    const node = editor.locator(".node-agentWidget");
+    const replyRow = proposal.locator("[data-agent-widget-reply]");
     // Its controls are numbered in the order the page shows them, each family on its own.
     const chordOf = (control: string, family: "" | "choice") =>
       proposal.evaluate(
@@ -168,17 +175,22 @@ test.describe("agent widgets: proposal", () => {
         },
         [control, family] as const,
       );
-    await page.keyboard.press(`Alt+${await chordOf("[data-proposal-reset]", "")}`);
-    await expect(field(proposal, "Title").locator("textarea")).toHaveValue(
-      "Agent widgets: one registry, one node, one tool",
-    );
-    // Selected as a block (Escape from a field), the chords still run.
-    await field(proposal, "Title").locator("textarea").click();
-    await page.keyboard.press("Escape");
-    await expect(editor.locator(".node-agentWidget")).toHaveAttribute("data-control-keys", "");
+    // The keys are on it while the caret is in the reply row: the answer's
+    // chord sends it, with the note typed there.
+    await replyRow.fill("Ship it");
+    await expect(proposal).toHaveAttribute("data-control-keys", "");
     await page.keyboard.press(`Alt+Shift+${await chordOf('[data-proposal-answer="accept"]', "choice")}`);
-    expect(await sentReply(page)).toContain("Accepted, with these values:");
-    await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
+    const reply = await sentReply(page);
+    expect(reply).toContain("Accepted, with these values:");
+    expect(reply.endsWith("\n\nShip it")).toBe(true);
+    await expect(proposal.locator('[data-reply-status="completed"]')).toBeVisible({ timeout: 15_000 });
+
+    // Selected as a block (Escape from the reply row), the chords still run.
+    await replyRow.click();
+    await page.keyboard.press("Escape");
+    await expect(node).toHaveAttribute("data-control-keys", "");
+    await page.keyboard.press(`Alt+${await chordOf("[data-proposal-toggle]", "")}`);
+    await expect(field(proposal, "Priority")).toHaveText("Medium");
   });
 
   test("⌘/Ctrl+Enter in a field accepts", async ({ page }) => {

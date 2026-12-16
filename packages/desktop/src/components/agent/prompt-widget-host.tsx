@@ -38,6 +38,7 @@ import { FileTypeIcon } from "@/components/editor/file-type-icon";
 import { DirectiveIcon } from "./directive-icon";
 import { HarnessLogo } from "./harness-logo";
 import { Markdown } from "@/components/ui/markdown";
+import { MarkdownFieldEditor } from "@/components/editor/markdown-field-editor";
 import { useCore } from "@notefig/core/react";
 import { rankFileRows } from "@/utils/file-score";
 import { useKv } from "@/modules/kv/react";
@@ -245,6 +246,7 @@ function useSessionList(workspacePath: string): SessionOption[] {
 
 const slots: PromptWidgetHost["slots"] = {
   Markdown,
+  MarkdownEditor: MarkdownFieldEditor,
   // `bare`: the widget already wraps it in an equivalently-tinted card, so
   // it skips its own border/bg/padding.
   AuthCard: ({ task }) => <AuthCard task={task} bare controls />,

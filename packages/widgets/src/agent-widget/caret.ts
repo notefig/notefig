@@ -30,7 +30,7 @@ export function widgetFields(root: Element): HTMLElement[] {
  *  option or its first input or button. */
 function focusTarget(field: HTMLElement): HTMLElement | null {
   if (field.matches("input, textarea, button, [tabindex]")) return field;
-  return field.querySelector<HTMLElement>('[aria-checked="true"], input, textarea, button');
+  return field.querySelector<HTMLElement>('[aria-checked="true"], input, textarea, [contenteditable="true"], button');
 }
 
 /** Puts the caret in a stop: at its end when coming from below, its start
@@ -41,11 +41,19 @@ export function focusField(field: HTMLElement, atEnd: boolean): void {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
     const at = atEnd ? target.value.length : 0;
     target.setSelectionRange(at, at);
+  } else if (target?.isContentEditable) {
+    // A rich field (markdown): its editor takes the caret from the page's.
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    range.collapse(!atEnd);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
   }
 }
 
 /** Whether the caret is at the edge of what it is in, so an arrow leaves
- *  it: a text's start or end; anything else is all edge. */
+ *  it: a text's start or end; anything else is all edge (a rich field's
+ *  editor keeps the arrows that stay inside it to itself). */
 function atEdge(target: HTMLElement, direction: Direction): boolean {
   if (target instanceof HTMLTextAreaElement) {
     const { selectionStart, selectionEnd, value } = target;

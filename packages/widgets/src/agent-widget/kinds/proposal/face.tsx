@@ -1,17 +1,18 @@
 /**
  * A proposal (MET-322): what the agent is about to do outside the
  * workspace, as values the user can change before saying yes. It reads as
- * part of the page — label and value in the document's own type, no field
- * boxes until one is hovered or edited — with one accent action. Accept or
- * Decline sends the session the reply (./answer.ts); the agent acts only
- * on an Accepted one, with the values it lists.
+ * the prompt widget's question does: the title as the heading, the values
+ * under it as label and value, the answers as the same chips its options
+ * are (⌥⇧ and a digit), and the reply row last, for a note that goes with
+ * the answer. Accept or Decline sends the session the reply (./answer.ts);
+ * the agent acts only on an Accepted one, with the values it lists.
  *
  * The edits are written into the widget's state as they're made, so they
  * are in the file: a reload, or another machine, shows them.
  */
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, RotateCcw, X } from "lucide-react";
+import { X } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
 import type {
   ProposalData,
@@ -20,35 +21,23 @@ import type {
   ProposalValue,
 } from "@notefig/shared/agent";
 import { ControlButton } from "../../../block-controls/control-button";
-import { ChoiceChip } from "../../../prompt/ui/choice-chip";
+import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
+import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
 import { WIDGET_FIELD } from "../../caret";
-import {
-  composeProposalReply,
-  editedCount,
-  formatProposalValue,
-  proposalValues,
-  sameProposalValue,
-} from "./answer";
+import { composeProposalReply, formatProposalValue, proposalValues } from "./answer";
 
-export function ProposalFace({
-  data,
-  state,
-  update,
-  act,
-  live,
-  header,
-  reply,
-}: AgentWidgetFaceProps<ProposalData, ProposalState>) {
+type Props = AgentWidgetFaceProps<ProposalData, ProposalState>;
+
+export function ProposalFace(props: Props) {
+  return props.state?.decision ? <AnsweredProposal {...props} decision={props.state.decision} /> : <OpenProposal {...props} />;
+}
+
+/** Waiting on the user: the values to edit, the answers, the reply row. */
+function OpenProposal({ data, state, update, act, live, header, note, composer }: Props) {
   const { t } = useTranslation();
-  const [note, setNote] = useState("");
-  const [expanded, setExpanded] = useState(false);
   const values = proposalValues(data.fields, state);
-  const edited = editedCount(data.fields, values);
-  const decision = state?.decision ?? null;
-  const open = decision === null;
-
   const edit = (index: number, value: ProposalValue) => {
     const next = values.slice();
     next[index] = value;
@@ -58,30 +47,68 @@ export function ProposalFace({
     if (live) act(answeredState(values, accepted, note), composeProposalReply({ fields: data.fields, values, accepted, note }));
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (open && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       answer(true);
     }
   };
-
   return (
-    <div className="flex flex-col gap-1.5" data-proposal={decision ?? "open"} onKeyDown={onKeyDown}>
-      {header(open && edited > 0 ? <EditedCount count={edited} onReset={() => update({ ...state, values: undefined })} /> : null)}
-      <ProposalHeading data={data} decision={decision} edited={edited} />
-      {(open || expanded) && (
-        <ProposalFields fields={data.fields} values={values} readOnly={!open || !live} onEdit={edit} />
+    <div className="flex flex-col" data-proposal="open" onKeyDown={onKeyDown}>
+      {header(<ProposalTitle title={data.title} />)}
+      <div className="flex flex-col gap-1.5 px-2 pb-1">
+        {data.summary && <p className="text-xs text-muted-foreground">{data.summary}</p>}
+        <ProposalFields fields={data.fields} values={values} readOnly={!live} onEdit={edit} />
+        {live && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <ChoiceChip control data-proposal-answer="decline" onClick={() => answer(false)}>
+              {t("proposalDecline")}
+            </ChoiceChip>
+            <ChoiceChip control proposed data-proposal-answer="accept" onClick={() => answer(true)}>
+              {data.action ?? t("proposalAccept")}
+            </ChoiceChip>
+          </div>
+        )}
+      </div>
+      {composer}
+    </div>
+  );
+}
+
+/** Answered: how, its values a click away, the note that went with it,
+ *  what became of the reply, and the reply row. */
+function AnsweredProposal({
+  data,
+  state,
+  header,
+  composer,
+  reply,
+  decision,
+}: Props & { decision: NonNullable<ProposalState["decision"]> }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const declined = decision === "declined";
+  return (
+    <div className="flex flex-col" data-proposal={decision}>
+      {header(<ProposalTitle title={data.title} outcome={t(declined ? "proposalDeclined" : "proposalAccepted")} />, {
+        tone: declined ? "declined" : "accepted",
+        extra: (
+          <ControlButton shape="label" aria-expanded={expanded} data-proposal-toggle="" onClick={() => setExpanded(!expanded)}>
+            {expanded ? t("proposalHideValues") : t("proposalShowValues")}
+          </ControlButton>
+        ),
+      })}
+      {expanded && (
+        <div className="px-2 pb-1">
+          <ProposalFields fields={data.fields} values={proposalValues(data.fields, state)} readOnly onEdit={() => {}} />
+        </div>
       )}
-      {open ? (
-        <ProposalFooter
-          live={live}
-          note={note}
-          onNote={setNote}
-          action={data.action ?? t("proposalAccept")}
-          onAnswer={answer}
-        />
-      ) : (
-        <AnsweredRow note={state?.note} reply={reply} expanded={expanded} onToggle={() => setExpanded(!expanded)} />
+      {state?.note && (
+        <p className="px-2 pb-1 text-xs text-muted-foreground">
+          {t("proposalYourNote")} <span className="text-foreground/80">{state.note}</span>
+        </p>
       )}
+      {reply}
+      {composer}
     </div>
   );
 }
@@ -92,123 +119,13 @@ function answeredState(values: ProposalValue[], accepted: boolean, note: string)
   return { values, decision: accepted ? "accepted" : "declined", ...(typed ? { note: typed } : {}) };
 }
 
-function EditedCount({ count, onReset }: { count: number; onReset: () => void }) {
-  const { t } = useTranslation();
+/** The heading: the title, and once answered, how. */
+function ProposalTitle({ title, outcome }: { title: string; outcome?: string }) {
   return (
-    <span className="flex items-center gap-1">
-      <span className="text-foreground/80">{t("proposalEdited", { count })}</span>
-      <ControlButton shape="label" data-proposal-reset="" onClick={onReset}>
-        <RotateCcw />
-        {t("proposalReset")}
-      </ControlButton>
+    <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-xs">
+      <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
+      {outcome && <span className="shrink-0 text-muted-foreground">{outcome}</span>}
     </span>
-  );
-}
-
-/** The title, with the outcome once answered, or what accepting does. */
-function ProposalHeading({
-  data,
-  decision,
-  edited,
-}: {
-  data: ProposalData;
-  decision: ProposalState["decision"] | null;
-  edited: number;
-}) {
-  const { t } = useTranslation();
-  const outcome =
-    decision === "declined"
-      ? t("proposalDeclined")
-      : edited > 0
-        ? t("proposalAcceptedEdits", { count: edited })
-        : t("proposalAccepted");
-  return (
-    <div className="flex flex-col">
-      <div className="flex items-baseline gap-2">
-        {decision === "accepted" && <Check aria-hidden className="size-3.5 self-center text-success" strokeWidth={2.4} />}
-        {decision === "declined" && <X aria-hidden className="size-3.5 self-center text-muted-foreground" strokeWidth={2.4} />}
-        <span className="text-[0.8125rem] font-semibold leading-5">{data.title}</span>
-        {decision && <span className="text-xs text-muted-foreground">{outcome}</span>}
-      </div>
-      {!decision && data.summary && (
-        <span className="text-xs leading-5 text-muted-foreground">{data.summary}</span>
-      )}
-    </div>
-  );
-}
-
-/** Below an answered proposal: the note that went with it, what became of
- *  the reply (the node view's `reply`), and its values a click away. */
-function AnsweredRow({
-  note,
-  reply,
-  expanded,
-  onToggle,
-}: {
-  note?: string;
-  reply: ReactNode;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-col gap-1 text-xs leading-5 text-muted-foreground">
-      {note && (
-        <span className="min-w-0">
-          {t("proposalYourNote")} <span className="text-foreground/80">{note}</span>
-        </span>
-      )}
-      <div className="flex min-w-0 items-start gap-1.5">
-        {reply}
-        <ControlButton shape="label" aria-expanded={expanded} data-proposal-toggle="" onClick={onToggle}>
-          {expanded ? t("proposalHideValues") : t("proposalShowValues")}
-        </ControlButton>
-      </div>
-    </div>
-  );
-}
-
-function ProposalFooter({
-  live,
-  note,
-  onNote,
-  action,
-  onAnswer,
-}: {
-  live: boolean;
-  note: string;
-  onNote: (note: string) => void;
-  action: string;
-  onAnswer: (accepted: boolean) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="-mx-1.5 mt-0.5 flex items-center gap-1 border-t border-border/60 pt-1.5">
-      <input
-        type="text"
-        aria-label={t("proposalNoteLabel")}
-        {...{ [WIDGET_FIELD]: "" }}
-        placeholder={t("proposalNote")}
-        value={note}
-        disabled={!live}
-        onChange={(event) => onNote(event.target.value)}
-        className="h-6 min-w-0 flex-1 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
-      />
-      {live ? (
-        <>
-          <ChoiceChip control data-proposal-answer="decline" onClick={() => onAnswer(false)}>
-            {t("proposalDecline")}
-          </ChoiceChip>
-          <ChoiceChip control proposed data-proposal-answer="accept" onClick={() => onAnswer(true)}>
-            {action}
-          </ChoiceChip>
-        </>
-      ) : (
-        <span className="text-xs text-muted-foreground" data-proposal-ended="">
-          {t("proposalSessionEnded")}
-        </span>
-      )}
-    </div>
   );
 }
 
@@ -227,19 +144,17 @@ function ProposalFields({
 }) {
   const id = useId();
   return (
-    <div className="-mx-1.5 mt-0.5 grid grid-cols-[fit-content(8rem)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+    <div className="grid grid-cols-[fit-content(8rem)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
       {fields.map((field, index) => {
         const value = values[index];
-        const changed = !sameProposalValue(value, field.value);
         const fieldId = `${id}-${index}`;
         return (
           <Fragment key={`${index}-${field.label}`}>
             <label
               htmlFor={fieldId}
               title={field.label}
-              className="flex h-6 min-w-0 items-center gap-1.5 self-start pl-1.5 text-xs text-muted-foreground"
+              className="flex h-6 min-w-0 items-center self-start text-xs text-muted-foreground"
             >
-              <span aria-hidden className={cn("size-[5px] shrink-0 rounded-full", changed ? "bg-foreground" : "bg-transparent")} />
               <span className="truncate">{field.label}</span>
             </label>
             <div
@@ -247,18 +162,11 @@ function ProposalFields({
               data-proposal-field={field.label}
               {...(readOnly ? {} : { [WIDGET_FIELD]: "" })}
               data-proposal-type={field.type ?? "text"}
-              data-proposal-edited={changed || undefined}
             >
               {readOnly ? (
                 <ReadOnlyValue field={field} value={value} />
               ) : (
-                <FieldControl
-                  id={fieldId}
-                  field={field}
-                  value={value}
-                  changed={changed}
-                  onChange={(next) => onEdit(index, next)}
-                />
+                <FieldControl id={fieldId} field={field} value={value} onChange={(next) => onEdit(index, next)} />
               )}
             </div>
           </Fragment>
@@ -272,12 +180,12 @@ type ControlProps<Value extends ProposalValue = ProposalValue> = {
   id: string;
   field: ProposalField;
   value: Value;
-  changed: boolean;
   onChange: (value: Value) => void;
 };
 
 /** Markdown in the block's type: list markers and tight gaps set here, as
- *  the block sits outside the editor's prose styles. */
+ *  the block sits outside the editor's prose styles. The read-only value
+ *  and the editor share it, so editing doesn't move a line. */
 const BLOCK_MARKDOWN = cn(
   "text-xs leading-[1.125rem] text-foreground/85",
   "[&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0 [&_li_p]:my-0",
@@ -287,15 +195,16 @@ const BLOCK_MARKDOWN = cn(
   "[&_pre]:my-1 [&_pre]:py-1 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
 );
 
-/** The shell every control shares: text until hovered or focused, tinted
- *  once the user has changed it. */
-function shellClass(changed: boolean): string {
-  return cn(
-    "w-full rounded-md px-1.5 text-xs text-foreground outline-none transition-colors",
-    "focus:bg-background focus:ring-1 focus:ring-border focus-within:bg-background focus-within:ring-1 focus-within:ring-border",
-    changed ? "bg-accent" : "bg-transparent hover:bg-accent/60",
-  );
-}
+/** The box a typed value sits in: text at rest, a hairline on hover, the
+ *  field's border and ground while the caret is in it. One border, never a
+ *  ring on top of it. */
+const FIELD_SHELL = cn(
+  "w-full rounded-md border border-transparent px-1.5 text-xs text-foreground outline-none transition-colors",
+  "hover:border-border/60 focus:border-border focus:bg-background focus-within:border-border focus-within:bg-background",
+);
+
+/** A chip the keys can be on: ringed, as a question's focused option is. */
+const CHIP_FOCUS = "outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 function FieldControl(props: ControlProps) {
   const { value } = props;
@@ -314,7 +223,7 @@ function FieldControl(props: ControlProps) {
 }
 
 /** One line of text that wraps when it's long, so a long title reads whole. */
-function TextControl({ id, value, changed, onChange }: ControlProps<string>) {
+function TextControl({ id, value, onChange }: ControlProps<string>) {
   return (
     <textarea
       id={id}
@@ -325,51 +234,26 @@ function TextControl({ id, value, changed, onChange }: ControlProps<string>) {
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) event.preventDefault();
       }}
-      className={cn(shellClass(changed), "block min-h-6 resize-none py-[3px] leading-[1.125rem] [field-sizing:content]")}
+      className={cn(FIELD_SHELL, "block min-h-6 resize-none py-[3px] leading-[1.125rem] [field-sizing:content]")}
     />
   );
 }
 
-/** Longer text that may hold markdown: read rendered, written raw. A click
- *  or Tab on it opens the source; leaving it renders it again. */
-function MarkdownControl({ id, value, changed, onChange }: ControlProps<string>) {
-  const { Markdown } = usePromptWidgetHost().slots;
-  const [editing, setEditing] = useState(false);
-  if (editing) {
-    return (
-      <textarea
-        id={id}
-        autoFocus
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={() => setEditing(false)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          // Back to the rendered value, the caret on it: a second Escape
-          // leaves the widget (../../caret.ts).
-          event.stopPropagation();
-          setEditing(false);
-          requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));
-        }}
-        className={cn(shellClass(changed), "block max-h-72 min-h-12 resize-none py-[3px] leading-[1.125rem] [field-sizing:content]")}
-      />
-    );
-  }
+/** Longer text that may hold markdown, edited as it reads: the app's
+ *  markdown editor, rendered while typed into. */
+function MarkdownControl({ id, field, value, onChange }: ControlProps<string>) {
+  const { MarkdownEditor } = usePromptWidgetHost().slots;
   return (
-    <button
-      id={id}
-      type="button"
-      onClick={() => setEditing(true)}
-      className={cn(shellClass(changed), "block max-h-72 cursor-text overflow-y-auto py-[3px] text-left")}
-    >
-      <Markdown text={value} className={BLOCK_MARKDOWN} />
-    </button>
+    <div className={cn(FIELD_SHELL, "max-h-72 overflow-y-auto py-[3px]")}>
+      <MarkdownEditor id={id} label={field.label} value={value} onChange={onChange} className={BLOCK_MARKDOWN} />
+    </div>
   );
 }
 
-/** Short labels as chips: × takes one off, Enter or a comma adds what is
- *  typed, Backspace in the empty input takes the last off. */
-function TagsControl({ id, value, changed, onChange }: ControlProps<string[]>) {
+/** Short labels as chips, the question's chips: × takes one off; the
+ *  dashed chip after them takes a new one (Enter or a comma adds what is
+ *  typed, Backspace in it empty takes the last off). */
+function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
   const { t } = useTranslation();
   const [typed, setTyped] = useState("");
   const add = (text: string) => {
@@ -382,18 +266,15 @@ function TagsControl({ id, value, changed, onChange }: ControlProps<string[]>) {
     if (next.length > value.length) onChange(next);
   };
   return (
-    <div className={cn(shellClass(changed), "flex min-h-6 flex-wrap items-center gap-1 py-0.5")}>
+    <div className="flex min-h-6 flex-wrap items-center gap-1 py-0.5">
       {value.map((tag) => (
-        <span
-          key={tag}
-          data-proposal-tag={tag}
-          className="flex h-5 items-center gap-0.5 rounded-full bg-muted pl-1.5 pr-0.5 text-xs text-foreground/80"
-        >
+        <span key={tag} data-proposal-tag={tag} className={cn(choiceChipBaseClass, "h-5 gap-0.5 py-0 pl-2 pr-0.5")}>
           {tag}
           <button
             type="button"
+            tabIndex={-1}
             aria-label={t("proposalRemoveTag", { tag })}
-            className="flex size-4 items-center justify-center text-muted-foreground hover:text-foreground"
+            className="flex size-4 items-center justify-center rounded text-muted-foreground hover:text-foreground"
             onClick={() => onChange(value.filter((each) => each !== tag))}
           >
             <X aria-hidden className="size-2.5" strokeWidth={2.6} />
@@ -420,21 +301,25 @@ function TagsControl({ id, value, changed, onChange }: ControlProps<string[]>) {
             onChange(value.slice(0, -1));
           }
         }}
-        className="h-5 min-w-12 flex-1 bg-transparent px-1 text-xs text-foreground outline-none placeholder:text-muted-foreground/70"
+        className={cn(
+          choiceChipBaseClass,
+          "h-5 min-w-12 border-dashed bg-transparent py-0 outline-none [field-sizing:content] placeholder:text-muted-foreground",
+          "focus:border-solid focus:border-border focus:bg-background",
+        )}
       />
     </div>
   );
 }
 
 /** A number, with its unit after it. What is typed stays as typed until it
- *  reads as a number; a reset from outside replaces it. */
-function NumberControl({ id, field, value, changed, onChange }: ControlProps<number>) {
+ *  reads as a number; a change from outside replaces it. */
+function NumberControl({ id, field, value, onChange }: ControlProps<number>) {
   const [typed, setTyped] = useState(String(value));
   useEffect(() => {
     setTyped((current) => (Number(current) === value ? current : String(value)));
   }, [value]);
   return (
-    <div className={cn(shellClass(changed), "flex h-6 items-center gap-1")}>
+    <div className={cn(FIELD_SHELL, "flex h-6 w-fit min-w-16 items-center gap-1")}>
       <input
         id={id}
         type="text"
@@ -453,9 +338,10 @@ function NumberControl({ id, field, value, changed, onChange }: ControlProps<num
   );
 }
 
-/** One step of an ordered scale, low to high. The arrows move along it, as
- *  in any radio group. */
-function ScaleControl({ id, field, value, changed, onChange }: ControlProps<string>) {
+/** One step of an ordered scale, low to high, as the question's chips: the
+ *  picked one wears a picked option's look. The arrows move along it, as in
+ *  any radio group. */
+function ScaleControl({ id, field, value, onChange }: ControlProps<string>) {
   const steps = field.steps ?? [];
   const at = steps.indexOf(value);
   return (
@@ -464,13 +350,15 @@ function ScaleControl({ id, field, value, changed, onChange }: ControlProps<stri
       role="radiogroup"
       aria-label={field.label}
       tabIndex={-1}
-      className={cn(shellClass(changed), "flex min-h-6 flex-wrap items-center gap-0.5 py-0.5")}
+      className="flex min-h-6 flex-wrap items-center gap-1 py-0.5 outline-none"
       onKeyDown={(event) => {
         const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
         const next = steps[at + step];
         if (step && next !== undefined) {
           event.preventDefault();
           onChange(next);
+          const group = event.currentTarget;
+          requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
         }
       }}
     >
@@ -485,12 +373,7 @@ function ScaleControl({ id, field, value, changed, onChange }: ControlProps<stri
             tabIndex={picked ? 0 : -1}
             data-proposal-step={step}
             onClick={() => onChange(step)}
-            className={cn(
-              "h-5 rounded-[5px] border px-1.5 text-xs tabular-nums transition-colors",
-              picked
-                ? "border-border bg-background font-medium text-foreground shadow-xs"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
+            className={cn(choiceChipClass, "h-5 py-0 tabular-nums", CHIP_FOCUS, picked && pickedChipClass)}
           >
             {step}
           </button>
@@ -500,13 +383,25 @@ function ScaleControl({ id, field, value, changed, onChange }: ControlProps<stri
   );
 }
 
-/** A value as the answered block shows it. */
+/** A value as the answered block shows it: markdown rendered, tags as
+ *  chips, the rest as text. */
 function ReadOnlyValue({ field, value }: { field: ProposalField; value: ProposalValue }): ReactNode {
   const { Markdown } = usePromptWidgetHost().slots;
   if (field.type === "markdown") {
     return (
       <div className="px-1.5 py-[3px]">
         <Markdown text={String(value)} className={BLOCK_MARKDOWN} />
+      </div>
+    );
+  }
+  if (Array.isArray(value)) {
+    return (
+      <div className="flex min-h-6 flex-wrap items-center gap-1 py-0.5">
+        {value.map((tag) => (
+          <span key={tag} className={cn(choiceChipBaseClass, "h-5 py-0")}>
+            {tag}
+          </span>
+        ))}
       </div>
     );
   }

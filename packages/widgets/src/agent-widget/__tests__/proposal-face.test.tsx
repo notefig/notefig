@@ -37,7 +37,7 @@ const DATA: ProposalData = {
   ],
 };
 
-function render(props: { state?: ProposalState | null; live?: boolean } = {}) {
+function render(props: { state?: ProposalState | null; live?: boolean; note?: string } = {}) {
   const update = vi.fn();
   const actOn = vi.fn();
   container = document.createElement("div");
@@ -53,7 +53,9 @@ function render(props: { state?: ProposalState | null; live?: boolean } = {}) {
           update,
           act: actOn,
           live: props.live ?? true,
-          header: (extra) => extra,
+          header: (heading, options) => createElement("div", null, heading, options?.extra),
+          note: props.note ?? "",
+          composer: createElement("textarea", { "data-composer": "" }),
           reply: createElement("span", { "data-reply": "" }, "reply status"),
         }),
       ),
@@ -70,13 +72,10 @@ describe("ProposalFace", () => {
     expect(update).toHaveBeenCalledWith({ values: ["Agent widgets", "High"] });
   });
 
-  it("shows the user's edits, marked, with the way back", () => {
-    const { update, $ } = render({ state: { values: ["Agent widgets", "High"] } });
-    expect($('[data-proposal-field="Priority"]')?.dataset.proposalEdited).toBe("true");
-    expect($('[data-proposal-field="Title"]')?.dataset.proposalEdited).toBeUndefined();
-    const reset = [...container!.querySelectorAll("button")].find((b) => b.textContent?.endsWith("proposalReset"))!;
-    act(() => reset.click());
-    expect(update).toHaveBeenCalledWith({ values: undefined });
+  it("shows the user's values, the picked step as picked", () => {
+    const { $ } = render({ state: { values: ["Agent widgets", "High"] } });
+    expect($('[data-proposal-step="High"]')?.getAttribute("aria-checked")).toBe("true");
+    expect($('[data-proposal-step="Low"]')?.getAttribute("aria-checked")).toBe("false");
   });
 
   it("accepts with the values as they stand, and the reply that lists them", () => {
@@ -95,10 +94,19 @@ describe("ProposalFace", () => {
     expect(acted).toHaveBeenCalledWith({ values: ["Agent widgets", "Low"], decision: "declined" }, "Declined.");
   });
 
+  it("sends the reply row's note with the answer, and keeps it", () => {
+    const { act: acted, $ } = render({ note: " Not yet " });
+    act(() => $('[data-proposal-answer="decline"]')!.click());
+    expect(acted).toHaveBeenCalledWith(
+      { values: ["Agent widgets", "Low"], decision: "declined", note: "Not yet" },
+      "Declined.\n\nNot yet",
+    );
+  });
+
   it("can't be answered once its session ended", () => {
     const { $ } = render({ live: false });
     expect($("[data-proposal-answer]")).toBeNull();
-    expect($("[data-proposal-ended]")).not.toBeNull();
+    expect($("[data-proposal-step]")).toBeNull();
   });
 
   it("folds once answered, its values a click away", () => {
@@ -107,5 +115,7 @@ describe("ProposalFace", () => {
     expect($("[data-proposal-field]")).toBeNull();
     act(() => $("[data-proposal-toggle]")!.click());
     expect($('[data-proposal-field="Priority"]')?.textContent).toBe("High");
+    expect($("[data-reply]")).not.toBeNull();
+    expect($("[data-composer]")).not.toBeNull();
   });
 });

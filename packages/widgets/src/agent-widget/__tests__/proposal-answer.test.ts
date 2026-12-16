@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ProposalField } from "@notefig/shared/agent";
 import {
   composeProposalReply,
-  editedCount,
   formatProposalValue,
   proposalValues,
 } from "../kinds/proposal/answer";
@@ -23,10 +22,9 @@ describe("proposal values", () => {
     });
     // "Urgent" isn't a step, and a string isn't tags: the agent's stand.
     expect(values).toEqual(["Renamed", "Low", ["Feature"], 5, "Two."]);
-    expect(editedCount(FIELDS, values)).toBe(3);
   });
 
-  it("are the agent's with no state, or after a reset", () => {
+  it("are the agent's with no state", () => {
     expect(proposalValues(FIELDS, null)).toEqual(agents);
     expect(proposalValues(FIELDS, { values: undefined })).toEqual(agents);
   });

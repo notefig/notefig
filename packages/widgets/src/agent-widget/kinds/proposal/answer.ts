@@ -21,19 +21,11 @@ export function proposalValues(
   });
 }
 
-export function sameProposalValue(a: ProposalValue, b: ProposalValue): boolean {
+function sameProposalValue(a: ProposalValue, b: ProposalValue): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, index) => item === b[index]);
   }
   return a === b;
-}
-
-/** How many fields the user changed. */
-export function editedCount(
-  fields: readonly ProposalField[],
-  values: readonly ProposalValue[],
-): number {
-  return fields.filter((field, index) => !sameProposalValue(values[index], field.value)).length;
 }
 
 /** A value as text: tags comma-separated, a number with its unit. */

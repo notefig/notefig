@@ -4,36 +4,42 @@
  * them against the kind's schemas (@notefig/shared/agent, AGENT_WIDGET_KINDS),
  * and hands the face (./kinds) what every kind gets the same way:
  *
- * - the header: which session placed it, which a click opens, and Remove;
+ * - the card and its heading row, as the prompt widget's: the session's
+ *   mark, the face's heading, the session's tag (a click opens it), Remove;
  * - `update`: the user's work, written into the node's state attr — an
  *   ordinary document change, so it is saved into the file;
  * - `act`: the reply, sent to that session as its next prompt, opening with
  *   a line naming the widget (kind, id, title, file), so the agent knows
  *   which of the widgets it placed was answered;
- * - `live`: whether the session can still take that reply.
+ * - `live`: whether the session can still take that reply;
+ * - the reply row (a note with the answer, then replies to the session) and
+ *   what became of the reply (./reply-status.tsx).
  *
  * An instance this build can't draw (a kind it doesn't know, a body the
  * schema refuses) shows as a line saying so, and stays in the file as it
  * was (the node keeps its source).
  */
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { useEffect, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { EditorView } from "@tiptap/pm/view";
-import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
-import { moveFromField } from "./caret";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
-import { agentWidgetKind } from "@notefig/shared/agent";
+import { Check, X } from "lucide-react";
+import { agentWidgetKind, sortEntriesChronologically } from "@notefig/shared/agent";
+import { cn } from "@notefig/ui/utils";
+import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
+import { ControlButton } from "../block-controls/control-button";
 import { reactNodeView } from "../react-node-view";
 import type { WidgetRendererOptions } from "../define-widget";
 import { usePromptWidgetHost } from "../prompt/host-context";
-import type { PromptWidgetHost } from "../prompt/host";
+import type { OpenIntent } from "@notefig/ui/open-intent";
+import type { PromptWidgetHost, SessionOption } from "../prompt/host";
+import { blobCardClass } from "../prompt/state";
 import { SessionTag } from "../prompt/ui/session-button";
-import { ControlButton } from "../block-controls/control-button";
-import { cn } from "@notefig/ui/utils";
-import { ReplyStatus } from "./reply-status";
-import { agentWidgetKeysPlugin } from "./interactions";
 import { inertPromptWidgets } from "../prompt/widgets-service";
+import { moveFromField, WIDGET_FIELD } from "./caret";
+import type { AgentWidgetTone } from "./face";
+import { ReplyStatus, replyRunning } from "./reply-status";
+import { agentWidgetKeysPlugin } from "./interactions";
 import { AgentWidgetNodeBase, type AgentWidgetAttrs } from "./node";
 import { AGENT_WIDGET_FACES } from "./kinds";
 
@@ -61,9 +67,6 @@ function caretHandlers(view: EditorView, getPos: () => number | undefined) {
     },
   };
 }
-
-/** The card every kind sits in. */
-const CARD = "rounded-lg border border-border/60 bg-muted/30 pl-3";
 
 /** The line a reply opens with: which widget, in which document. */
 export function agentWidgetReplyHeading(args: {
@@ -94,70 +97,248 @@ function useReachable(host: PromptWidgetHost, taskId: string | null): boolean {
   return reachable;
 }
 
-function AgentWidgetView({ node, updateAttributes, deleteNode, extension, editor, getPos }: NodeViewProps) {
+/** The mark's tint per tone, as the prompt widget tints its answer's and
+ *  its error's. */
+const TONES: Record<AgentWidgetTone, string> = {
+  asking: "text-primary",
+  accepted: "text-success/80",
+  declined: "text-muted-foreground",
+};
+
+/** The card, as the prompt widget's in the same moment: raised while it
+ *  asks or works, softened once settled. */
+function cardClass(acted: boolean, running: boolean, failed: boolean): string {
+  if (!acted) return blobCardClass("needs-answer", false);
+  if (running) return blobCardClass("running", false);
+  return failed ? blobCardClass("error", false) : blobCardClass("done", false);
+}
+
+/**
+ * The reply row, as the prompt widget's: under a rule, a line to type in.
+ * Before the widget is answered it is the note that goes with the answer
+ * (Enter alone sends nothing: the answer is a choice); after, a reply to
+ * the session, sent by Enter. Hidden while the session works on it.
+ */
+function ReplyRow({
+  value,
+  onChange,
+  placeholder,
+  disabled,
+  onSend,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  disabled: boolean;
+  /** Enter sends it; absent, Enter only keeps the line one paragraph. */
+  onSend?: () => void;
+}) {
+  return (
+    <div className="mt-1 flex items-start gap-1.5 border-t border-border/60 px-2.5 pt-1.5 pb-1.5">
+      <textarea
+        rows={1}
+        {...{ [WIDGET_FIELD]: "" }}
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={value}
+        disabled={disabled}
+        data-agent-widget-reply=""
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+          event.preventDefault();
+          if (value.trim()) onSend?.();
+        }}
+        className="block min-w-0 flex-1 resize-none bg-transparent text-xs leading-[1.125rem] text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-60"
+      />
+    </div>
+  );
+}
+
+/** The heading row's mark: asking, the session's logo, as on a question;
+ *  answered, the answer (the logo then leads the session's reply below). */
+function WidgetMark({ tone, harnessId }: { tone: AgentWidgetTone; harnessId: string | undefined }) {
+  const { HarnessLogo } = usePromptWidgetHost().slots;
+  const Icon = tone === "accepted" ? Check : tone === "declined" ? X : null;
+  if (!Icon && !harnessId) return null;
+  return (
+    <span className={cn("flex shrink-0 items-center", TONES[tone])}>
+      {Icon ? <Icon className="size-3.5" strokeWidth={2.4} /> : <HarnessLogo harnessId={harnessId!} className="size-3" />}
+    </span>
+  );
+}
+
+/** Remove, ending the heading row. */
+function RemoveButton({ onRemove }: { onRemove: () => void }) {
   const { t } = useTranslation();
-  const host = usePromptWidgetHost();
-  const { filePath, basePath } = extension.options as WidgetRendererOptions;
-  const attrs = node.attrs as AgentWidgetAttrs;
-  const sessions = host.useSessionList(basePath);
-  const live = useReachable(host, attrs.taskId);
-
-  const kind = attrs.kind ? agentWidgetKind(attrs.kind) : null;
-  const data = kind?.data.safeParse(attrs.data);
-  const state = kind?.state.safeParse(attrs.state ?? undefined);
-  const face = attrs.kind ? AGENT_WIDGET_FACES[attrs.kind as keyof typeof AGENT_WIDGET_FACES] : undefined;
-
-  const remove = (
-    <ControlButton aria-label={t("agentWidgetRemove")} title={t("agentWidgetRemove")} onClick={() => deleteNode()}>
+  return (
+    <ControlButton aria-label={t("agentWidgetRemove")} title={t("agentWidgetRemove")} onClick={onRemove}>
       <X />
     </ControlButton>
   );
+}
 
-  if (!kind || !face || !data?.success || !attrs.widgetId || !attrs.taskId) {
-    return (
-      <NodeViewWrapper
-        data-agent-widget=""
-        data-agent-widget-kind={attrs.kind ?? ""}
-        data-control-scope=""
-        contentEditable={false}
-        className="not-prose my-1"
-      >
-        <div className={cn(CARD, "flex items-center gap-2 py-1.5 pr-1.5 text-xs text-muted-foreground")}>
-          <span className="flex-1">{t("agentWidgetUnreadable")}</span>
-          {remove}
-        </div>
-      </NodeViewWrapper>
-    );
-  }
+/** An instance this build can't draw: a line saying so, and Remove. */
+function UnreadableWidget({ kind, onRemove }: { kind: string | null; onRemove: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <NodeViewWrapper
+      data-agent-widget=""
+      data-agent-widget-kind={kind ?? ""}
+      data-control-scope=""
+      contentEditable={false}
+      className="not-prose my-1"
+    >
+      <div className={cn("flex items-center gap-2 rounded-lg border px-2 py-1 text-xs text-muted-foreground", blobCardClass("done", false))}>
+        <span className="flex-1">{t("agentWidgetUnreadable")}</span>
+        <RemoveButton onRemove={onRemove} />
+      </div>
+    </NodeViewWrapper>
+  );
+}
 
-  const { widgetId, taskId } = attrs;
-  const session = sessions.find((each) => each.taskId === taskId);
-  const header = (extra?: ReactNode) => (
-    <div className="-mr-1.5 flex h-5 min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
-      <SessionTag
-        session={session}
-        onOpenChat={(intent) => host.openAgentTab(taskId, intent)}
-        className="-ml-1"
-      />
-      <span className="min-w-0 flex-1 truncate">
-        {t("agentWidgetFrom", { kind: t(face.label), session: session?.title ?? "" })}
-      </span>
-      {extra}
-      {remove}
+/**
+ * What goes to the session: the answer (`act`, with the state it records)
+ * and, once answered, replies typed in the reply row (`followUp`). Each
+ * opens with the widget's heading line, and the widget follows the turn it
+ * started.
+ */
+function useWidgetReply({
+  props,
+  taskId,
+  heading,
+}: {
+  props: NodeViewProps;
+  taskId: string;
+  heading: string;
+}) {
+  const host = usePromptWidgetHost();
+  const { basePath } = props.extension.options as WidgetRendererOptions;
+  const [draft, setDraft] = useState("");
+  const send = (text: string, state?: unknown) => {
+    const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${text}` });
+    setDraft("");
+    props.updateAttributes({ ...(state === undefined ? {} : { state }), turnId, source: null });
+  };
+  return {
+    draft,
+    setDraft,
+    act: (state: unknown, reply: string) => send(reply, state),
+    followUp: () => send(draft.trim()),
+  };
+}
+
+type HeaderOptions = { tone?: AgentWidgetTone; extra?: ReactNode };
+
+/** The heading row, as the prompt widget's: the mark, the face's heading
+ *  and its controls, then the session's tag and Remove. */
+function WidgetHeader({
+  heading,
+  options,
+  harnessId,
+  session,
+  onOpenChat,
+  onRemove,
+}: {
+  heading: ReactNode;
+  options: HeaderOptions;
+  harnessId: string | undefined;
+  session: SessionOption | undefined;
+  onOpenChat: (intent?: OpenIntent) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-1.5 px-2 py-1">
+      <WidgetMark tone={options.tone ?? "asking"} harnessId={harnessId} />
+      {heading}
+      {options.extra}
+      <SessionTag session={session} onOpenChat={onOpenChat} />
+      <RemoveButton onRemove={onRemove} />
     </div>
   );
-  const update = (next: unknown) => updateAttributes({ state: next, source: null });
-  const act = (next: unknown, reply: string) => {
-    const path = host.toRelativePath(basePath, filePath) ?? filePath;
-    const heading = agentWidgetReplyHeading({
-      kind: attrs.kind!,
+}
+
+/** What the reply row asks for: a note with the answer, then a reply;
+ *  nothing once the session is gone. */
+function replyPlaceholder(live: boolean, acted: boolean): string {
+  if (!live) return "proposalSessionEnded";
+  return acted ? "promptBlobReply" : "proposalNote";
+}
+
+type Readable = {
+  props: NodeViewProps;
+  attrs: AgentWidgetAttrs & { kind: string; widgetId: string; taskId: string };
+  face: (typeof AGENT_WIDGET_FACES)[keyof typeof AGENT_WIDGET_FACES];
+  title: string;
+  data: unknown;
+  state: unknown;
+};
+
+function AgentWidgetView(props: NodeViewProps) {
+  const attrs = props.node.attrs as AgentWidgetAttrs;
+  const kind = attrs.kind ? agentWidgetKind(attrs.kind) : null;
+  const data = kind?.data.safeParse(attrs.data);
+  const face = attrs.kind ? AGENT_WIDGET_FACES[attrs.kind as keyof typeof AGENT_WIDGET_FACES] : undefined;
+  const { kind: name, widgetId, taskId } = attrs;
+  if (!kind || !face || !data?.success || !name || !widgetId || !taskId) {
+    return <UnreadableWidget kind={name} onRemove={() => props.deleteNode()} />;
+  }
+  const state = kind.state.safeParse(attrs.state ?? undefined);
+  return (
+    <ReadableWidget
+      props={props}
+      attrs={{ ...attrs, kind: name, widgetId, taskId }}
+      face={face}
+      title={kind.title(data.data)}
+      data={data.data}
+      state={state.success ? state.data : null}
+    />
+  );
+}
+
+function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
+  const { t } = useTranslation();
+  const host = usePromptWidgetHost();
+  const { HarnessLogo } = host.slots;
+  const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
+  const { widgetId, taskId } = attrs;
+  const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
+  const live = useReachable(host, taskId);
+  const round = host.useRound({ turnId: attrs.turnId, taskId });
+  const entries = useMemo(() => sortEntriesChronologically(round.entries), [round.entries]);
+  const reply = useWidgetReply({
+    props,
+    taskId,
+    heading: agentWidgetReplyHeading({
+      kind: attrs.kind,
       widgetId,
-      title: kind.title(data.data),
-      path,
-    });
-    const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${reply}` });
-    updateAttributes({ state: next, turnId, source: null });
-  };
+      title,
+      path: host.toRelativePath(basePath, filePath) ?? filePath,
+    }),
+  });
+
+  const harnessId = round.task?.harnessId ?? session?.harnessId;
+  const acted = attrs.turnId !== null;
+  const running = acted && replyRunning(round.turn);
+  const header = (heading: ReactNode, options: HeaderOptions = {}) => (
+    <WidgetHeader
+      heading={heading}
+      options={options}
+      harnessId={harnessId}
+      session={session}
+      onOpenChat={(intent) => host.openAgentTab(taskId, intent)}
+      onRemove={() => props.deleteNode()}
+    />
+  );
+  const composer = running ? null : (
+    <ReplyRow
+      value={reply.draft}
+      onChange={reply.setDraft}
+      placeholder={t(replyPlaceholder(live, acted))}
+      disabled={!live}
+      onSend={acted ? reply.followUp : undefined}
+    />
+  );
   const { Face } = face;
   return (
     // not-prose: the widget is chrome in the document's flow, in the
@@ -169,17 +350,32 @@ function AgentWidgetView({ node, updateAttributes, deleteNode, extension, editor
       data-control-scope=""
       contentEditable={false}
       className="not-prose my-1"
-      {...caretHandlers(editor.view, getPos)}
+      {...caretHandlers(props.editor.view, props.getPos)}
     >
-      <section className={cn(CARD, "flex flex-col pt-1.5 pb-2 pr-3 text-foreground")}>
+      <section
+        aria-label={t(face.label)}
+        className={cn("flex flex-col rounded-lg border text-foreground", cardClass(acted, running, round.turn?.status === "error"))}
+      >
         <Face
-          data={data.data as never}
-          state={(state?.success ? state.data : null) as never}
-          update={update as never}
-          act={act as never}
+          data={data as never}
+          state={state as never}
+          update={((next: unknown) => props.updateAttributes({ state: next, source: null })) as never}
+          act={reply.act as never}
           live={live}
           header={header}
-          reply={<ReplyStatus taskId={taskId} turnId={attrs.turnId} />}
+          note={reply.draft}
+          composer={composer}
+          reply={
+            acted && (
+              <ReplyStatus
+                taskId={taskId}
+                turn={round.turn}
+                entries={entries}
+                permissions={round.pendingPermissions}
+                mark={harnessId && <HarnessLogo harnessId={harnessId} className="size-3" />}
+              />
+            )
+          }
         />
       </section>
     </NodeViewWrapper>

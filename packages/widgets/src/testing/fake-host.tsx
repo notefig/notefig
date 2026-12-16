@@ -84,6 +84,9 @@ export function fakePromptWidgetHost(
           {text}
         </div>
       ),
+      MarkdownEditor: ({ id, value, label, onChange }) => (
+        <textarea data-testid="markdown-editor" id={id} aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />
+      ),
       AuthCard: ({ task }) => <div data-testid="auth-card">{task.taskId}</div>,
       DirectiveIcon: ({ namespace, className }) => (
         <span data-testid={`directive-icon-${namespace}`} className={className} />
