@@ -92,4 +92,26 @@ describe("agent widget round trip", () => {
     const source = `Before\n\n${unknown}\n\nAfter`;
     expect(codec.serialize(codec.parse(source))).toBe(source);
   });
+
+  // A widget pasted into a list item or a quote: its comment spans lines,
+  // and each carries the container's prefix, so the comment closes where it
+  // should and nothing after it is swallowed on the next load.
+  it.each([
+    ["a list item", (widget: object) => ({ type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "item" }] }, widget] }] })],
+    ["a quote", (widget: object) => ({ type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "quoted" }] }, widget] })],
+  ])("keeps a widget inside %s, and everything after it, through a save and a load", (_where, wrap) => {
+    const editor = documentEditor(`${WIDGET}\n\nAfter one\n\nAfter two\n`);
+    const widget = editor.state.doc.firstChild!.toJSON();
+    editor.commands.setContent({
+      type: "doc",
+      content: [wrap(widget), { type: "paragraph", content: [{ type: "text", text: "After one" }] }, { type: "paragraph", content: [{ type: "text", text: "After two" }] }],
+    });
+    const saved = markdownOf(editor);
+    const reloaded = documentEditor(saved);
+    expect(widgetsOf(reloaded)).toEqual([expect.objectContaining({ widgetId: "w_1a2b", data: widgetsOf(editor)[0].data })]);
+    expect(reloaded.getText()).toContain("After two");
+    expect(markdownOf(reloaded)).toBe(saved);
+    editor.destroy();
+    reloaded.destroy();
+  });
 });

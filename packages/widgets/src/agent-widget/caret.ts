@@ -25,6 +25,8 @@ import { AGENT_WIDGET_NODE_NAME } from "./node";
 export const WIDGET_FIELD = "data-widget-field";
 /** Marks one of several items in a stop, reached by ArrowLeft/Right. */
 export const WIDGET_ITEM = "data-widget-item";
+/** Marks the widget's reply row, where typing on the selected widget goes. */
+export const WIDGET_REPLY = "data-agent-widget-reply";
 /** Marks the item of a stop the caret lands on coming into it. */
 export const WIDGET_ENTRY = "data-widget-entry";
 
@@ -32,7 +34,12 @@ export type Direction = "up" | "down";
 
 /** A widget's caret stops, in the order the page shows them. */
 export function widgetFields(root: Element): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(`[${WIDGET_FIELD}]`)];
+  // Only those that can take the caret now: a disabled one (its session
+  // gone) is passed over, so the arrows never stop on it.
+  return [...root.querySelectorAll<HTMLElement>(`[${WIDGET_FIELD}]`)].filter((field) => {
+    const target = focusTarget(field);
+    return target !== null && !target.matches(":disabled");
+  });
 }
 
 /** What in a stop takes the caret: itself when it can, else the item it
@@ -81,6 +88,11 @@ function atTextEdge(target: HTMLElement, step: -1 | 1): boolean {
   if (!(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) return true;
   const { selectionStart, selectionEnd, value } = target;
   return step < 0 ? selectionEnd === 0 : selectionStart === value.length;
+}
+
+/** Whether a key belongs to an input method's composition. */
+export function composing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
 }
 
 const ACROSS: Record<string, -1 | 1> = { ArrowLeft: -1, ArrowRight: 1 };
@@ -132,6 +144,8 @@ export function moveFromField(
   pos: number,
 ): boolean {
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return false;
+  // An input method's own keys: picking a candidate, cancelling it.
+  if (composing(event)) return false;
   const target = event.target as HTMLElement;
   const field = target.closest<HTMLElement>(`[${WIDGET_FIELD}]`);
   if (!field || !root.contains(field)) return false;
@@ -165,6 +179,21 @@ export function enterFields(view: EditorView, pos: number, direction: Direction)
   if (!field) return false;
   focusField(field, direction === "up");
   return true;
+}
+
+/** A character typed with the widget selected as a block: into its reply
+ *  row (at its end), where the character lands, as typing on a selected
+ *  prompt widget goes into its draft, never over the widget. Consumed
+ *  when the widget has no reply row now (its reply running). */
+export function typeIntoWidget(view: EditorView, event: KeyboardEvent): boolean {
+  if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || composing(event)) return false;
+  const { selection } = view.state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== AGENT_WIDGET_NODE_NAME) return false;
+  const reply = fieldsAt(view, selection.from).find((field) => field.matches(`[${WIDGET_REPLY}]`));
+  if (!reply) return true;
+  focusField(reply, true);
+  // Not consumed: the key goes on to the field it now has the focus.
+  return false;
 }
 
 /** Enter on the selected widget: into its first field, the document's

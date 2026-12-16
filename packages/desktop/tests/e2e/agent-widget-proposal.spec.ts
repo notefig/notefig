@@ -233,17 +233,24 @@ test.describe("agent widgets: proposal", () => {
 
     // Up out of the first field: into the prompt widget's draft; down
     // again: back into the first field, with no gap either way.
+    const inDraft = () =>
+      editor.evaluate((el: any) => {
+        const { $from } = el.editor.state.selection;
+        return document.activeElement === el && $from.parent.type.name === "promptDraft";
+      });
     await field(proposal, "Title").locator("textarea").focus();
     await page.keyboard.press("ArrowUp");
-    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
-    await expect(gaps).toHaveCount(0);
+    await expect.poll(inDraft).toBe(true);
+    expect(await gaps.count()).toBe(0);
     await page.keyboard.press("ArrowDown");
     await focused('[data-proposal-field="Title"]').toBe(true);
-    await expect(gaps).toHaveCount(0);
-    // Selected as a block, ArrowUp goes on past it: no gap against it.
+    expect(await gaps.count()).toBe(0);
+    // Selected as a block, ArrowUp goes on past it, into the draft: no gap
+    // against it.
     await page.keyboard.press("Escape");
     await page.keyboard.press("ArrowUp");
-    await expect(gaps).toHaveCount(0);
+    await expect.poll(inDraft).toBe(true);
+    expect(await gaps.count()).toBe(0);
   });
 
   test("its reply row is the prompt widget's, to the pixel; its fields show their selection while it is selected", async ({
@@ -309,5 +316,30 @@ test.describe("agent widgets: proposal", () => {
     await field(proposal, "Title").locator("textarea").click();
     await page.keyboard.press("Control+Enter");
     expect(await sentReply(page)).toContain("Accepted, with these values:");
+  });
+
+  test("undo in the document never takes back an answer; typing on the selected widget goes into its reply row", async ({
+    page,
+  }) => {
+    const { editor, proposal, file } = await placed(page, "undo");
+    // Typing with it selected as a block: into the reply row, the widget kept.
+    await field(proposal, "Title").locator("textarea").focus();
+    await page.keyboard.press("Escape");
+    await expect(editor.locator(".node-agentWidget")).toHaveAttribute("data-widget-selected", "");
+    await page.keyboard.type("Soon");
+    await expect(proposal.locator("[data-agent-widget-reply]")).toHaveValue("Soon");
+    await expect(editor.locator("[data-agent-widget-kind]")).toHaveCount(1);
+
+    await answer(proposal, "accept").click();
+    await sentReply(page);
+    await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
+    // Back in the text, undo, again and again: still answered, in the file too.
+    await editor.getByText("para two").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
+    await expect(editor.locator("[data-agent-widget-kind]")).toHaveCount(1);
+    await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
   });
 });

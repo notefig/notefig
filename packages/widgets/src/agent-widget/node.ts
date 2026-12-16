@@ -101,12 +101,16 @@ export const AgentWidgetNodeBase = Node.create({
     return {
       markdown: {
         serialize(
-          state: { write: (s: string) => void; closeBlock: (node: unknown) => void },
+          state: { text: (s: string, escape?: boolean) => void; closeBlock: (node: unknown) => void },
           node: { attrs: AgentWidgetAttrs },
         ) {
           const comment = agentWidgetComment(node.attrs);
           if (!comment) return;
-          state.write(comment);
+          // Line by line, each with its container's prefix (a list item's
+          // indent, a quote's "> "): written whole, only the first line got
+          // one, and inside a list the comment then never closed, taking
+          // the rest of the file with it on the next load.
+          state.text(comment, false);
           state.closeBlock(node);
         },
         parse: {

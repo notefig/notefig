@@ -84,34 +84,66 @@ export const placeWidget: AgentTool<PlaceWidgetInput, { id: string; path: string
       state: null,
     });
     if (!comment) return { ok: false, error: "this session can't place widgets" };
-    const missing = {
-      ok: false as const,
-      error:
-        `no line of ${input.path} reads ${JSON.stringify(input.after)}: give the exact text ` +
-        "of one of its lines as `after`, or leave `after` out to place it at the end",
-    };
+    const placement: Placement = { path, comment, after: input.after };
     try {
       const editor = editors.markdownEditor(path);
-      if (editor && !editor.isDestroyed) {
-        const at = insertionPos(editor.state.doc, input.after);
-        if (at === null) return missing;
-        const refusal = await sync.claimWrite(path, (current) => insertBlock(current, comment, input.after) ?? current);
-        if (refusal) return { ok: false, error: refusal };
-        insertIntoEditor(editor, at, comment);
-        return { ok: true, value: { id, path: input.path } };
+      const placed =
+        editor && !editor.isDestroyed
+          ? await placeInEditor(editor, sync, placement)
+          : await placeInFile(documents, sync, placement);
+      if (placed === "missing") {
+        return {
+          ok: false,
+          error:
+            `no line of ${input.path} reads ${JSON.stringify(input.after)}: give the exact text ` +
+            "of one of its lines as `after`, or leave `after` out to place it at the end",
+        };
       }
-      if (documents.hasUnsavedEdits(path)) await documents.whenWritesSettled(path);
-      const next = insertBlock(await documents.read(path), comment, input.after);
-      if (next === null) return missing;
-      const refusal = await sync.claimWrite(path, () => next);
-      if (refusal) return { ok: false, error: refusal };
-      await documents.write(path, next, { source: "agent" });
-      return { ok: true, value: { id, path: input.path } };
+      return placed ? { ok: false, error: placed } : { ok: true, value: { id, path: input.path } };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
 };
+
+type Placement = { path: string; comment: string; after?: string };
+type Services = Parameters<typeof placeWidget.execute>[0]["services"];
+/** How placing went: null once placed, "missing" without the line, else
+ *  why it was refused. */
+type Placed = null | "missing" | string;
+
+/** Into the open document, as an edit of its editor. */
+async function placeInEditor(
+  editor: Editor,
+  sync: Services["sync"],
+  { path, comment, after }: Placement,
+): Promise<Placed> {
+  if (insertionPos(editor.state.doc, after) === null) return "missing";
+  const refusal = await sync.claimWrite(path, (current) => insertBlock(current, comment, after) ?? current);
+  if (refusal) return refusal;
+  // Where it goes in the document as it is now: the user may have typed
+  // while the claim was out, which moves every position.
+  if (editor.isDestroyed) return "the document closed while placing the widget; try again";
+  const at = insertionPos(editor.state.doc, after);
+  if (at === null) return "missing";
+  insertIntoEditor(editor, at, comment);
+  return null;
+}
+
+/** Into a document no editor has open, as a write of its file. */
+async function placeInFile(
+  documents: Services["documents"],
+  sync: Services["sync"],
+  { path, comment, after }: Placement,
+): Promise<Placed> {
+  if (documents.hasUnsavedEdits(path)) await documents.whenWritesSettled(path);
+  const next = insertBlock(await documents.read(path), comment, after);
+  if (next === null) return "missing";
+  const refusal = await sync.claimWrite(path, () => next);
+  if (refusal) return refusal;
+  await documents.write(path, next, { source: "agent" });
+  return null;
+}
 
 /** A line as its text reads in the editor: the markdown that marks it a
  *  heading, list item or quote, and inline emphasis, taken off. */
@@ -141,7 +173,8 @@ export function insertionPos(doc: PMNode, after?: string): number | null {
 function insertIntoEditor(editor: Editor, at: number, comment: string): void {
   const type = editor.schema.nodes[AGENT_WIDGET_NODE_NAME];
   const node = type.create({ ...agentWidgetAttrs(comment.slice(4, -3)), source: null });
-  editor.view.dispatch(editor.state.tr.insert(at, node));
+  // The agent's, not the user's: their undo never takes it out.
+  editor.view.dispatch(editor.state.tr.insert(at, node).setMeta("addToHistory", false));
 }
 
 /**
@@ -154,8 +187,11 @@ export function insertBlock(markdown: string, block: string, after?: string): st
   const lines = markdown.split(/\r?\n/);
   let at = lines.length;
   if (after !== undefined && after.trim() !== "") {
-    const wanted = after.trim();
-    const found = lines.findIndex((line) => line.trim() === wanted);
+    // Matched as the open editor matches it (insertionPos): the line's
+    // text, its markdown marks taken off, so `after` finds the same line
+    // whether or not the document is open.
+    const wanted = lineText(after);
+    const found = lines.findIndex((line) => lineText(line) === wanted);
     if (found < 0) return null;
     at = found + 1;
     // The rest of that block: up to the next blank line.

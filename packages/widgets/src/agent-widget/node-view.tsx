@@ -24,7 +24,7 @@ import { useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent, type
 import type { EditorView } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
 import { Check, X } from "lucide-react";
-import { agentWidgetKind, sortEntriesChronologically } from "@notefig/shared/agent";
+import { AGENT_WIDGET_LIMITS, agentWidgetKind, sortEntriesChronologically } from "@notefig/shared/agent";
 import { cn } from "@notefig/ui/utils";
 import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
 import { ControlButton } from "../block-controls/control-button";
@@ -36,7 +36,7 @@ import type { PromptWidgetHost, SessionOption } from "../prompt/host";
 import { blobCardClass } from "../prompt/state";
 import { SessionTag } from "../prompt/ui/session-button";
 import { inertPromptWidgets } from "../prompt/widgets-service";
-import { moveFromField, WIDGET_FIELD } from "./caret";
+import { composing, moveFromField, WIDGET_FIELD } from "./caret";
 import type { AgentWidgetTone } from "./face";
 import { ReplyStatus, replyRunning } from "./reply-status";
 import { agentWidgetKeysPlugin } from "./interactions";
@@ -78,8 +78,24 @@ export function agentWidgetReplyHeading(args: {
   return `[Widget ${args.kind} ${args.widgetId} ${JSON.stringify(args.title)} in ${args.path}]`;
 }
 
-/** Whether a task can still be prompted, as the host last answered. */
-function useReachable(host: PromptWidgetHost, taskId: string | null): boolean {
+/**
+ * The user's work on the widget, written into its node, out of the
+ * document's undo history: undo there never takes back an answer already
+ * sent (the widget would open again, and could be answered twice), nor an
+ * edit under one. The fields keep their own undo.
+ */
+function writeAttrs(props: NodeViewProps, attrs: Record<string, unknown>): void {
+  const pos = props.getPos();
+  const { view } = props.editor;
+  if (pos === undefined || view.state.doc.nodeAt(pos)?.type.name !== props.node.type.name) return;
+  let tr = view.state.tr;
+  for (const [key, value] of Object.entries(attrs)) tr = tr.setNodeAttribute(pos, key, value);
+  view.dispatch(tr.setMeta("addToHistory", false));
+}
+
+/** Whether a task can still be prompted, as the host last answered; asked
+ *  again whenever the task's row changes (it ended, it was removed). */
+function useReachable(host: PromptWidgetHost, taskId: string | null, row: unknown): boolean {
   const [reachable, setReachable] = useState(true);
   useEffect(() => {
     if (!taskId) {
@@ -93,7 +109,7 @@ function useReachable(host: PromptWidgetHost, taskId: string | null): boolean {
     return () => {
       current = false;
     };
-  }, [host, taskId]);
+  }, [host, taskId, row]);
   return reachable;
 }
 
@@ -125,6 +141,7 @@ function ReplyRow({
   placeholder,
   disabled,
   onSend,
+  maxLength,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -132,6 +149,8 @@ function ReplyRow({
   disabled: boolean;
   /** Enter sends it; absent, Enter only keeps the line one paragraph. */
   onSend?: () => void;
+  /** The most it takes (a note is kept in the widget's state). */
+  maxLength?: number;
 }) {
   return (
     // The prompt widget's reply row (DraftRow), to the pixel: no padding
@@ -139,8 +158,9 @@ function ReplyRow({
     <div className="mt-1 flex items-start gap-1.5 border-t border-border/60 px-2.5 pt-1.5">
       <textarea
         rows={1}
-        {...{ [WIDGET_FIELD]: "" }}
+        {...(disabled ? {} : { [WIDGET_FIELD]: "" })}
         aria-label={placeholder}
+        maxLength={maxLength}
         placeholder={placeholder}
         value={value}
         disabled={disabled}
@@ -148,6 +168,8 @@ function ReplyRow({
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
+          // The Enter that confirms an input method's text is its own.
+          if (composing(event.nativeEvent)) return;
           event.preventDefault();
           if (value.trim()) onSend?.();
         }}
@@ -220,7 +242,7 @@ function useWidgetReply({
   const send = (text: string, state?: unknown) => {
     const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${text}` });
     setDraft("");
-    props.updateAttributes({ ...(state === undefined ? {} : { state }), turnId, source: null });
+    writeAttrs(props, { ...(state === undefined ? {} : { state }), turnId, source: null });
   };
   return {
     draft,
@@ -267,6 +289,30 @@ function replyPlaceholder(live: boolean, acted: boolean): string {
   return acted ? "promptBlobReply" : "proposalNote";
 }
 
+/** The reply row as the widget's moment wants it: a note before the
+ *  answer, a reply after, nothing to type once the session is gone. */
+function WidgetReplyRow({
+  reply,
+  live,
+  acted,
+}: {
+  reply: ReturnType<typeof useWidgetReply>;
+  live: boolean;
+  acted: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ReplyRow
+      value={reply.draft}
+      onChange={reply.setDraft}
+      placeholder={t(replyPlaceholder(live, acted))}
+      disabled={!live}
+      onSend={acted ? reply.followUp : undefined}
+      maxLength={acted ? undefined : AGENT_WIDGET_LIMITS.note}
+    />
+  );
+}
+
 type Readable = {
   props: NodeViewProps;
   attrs: AgentWidgetAttrs & { kind: string; widgetId: string; taskId: string };
@@ -305,8 +351,8 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   const { widgetId, taskId } = attrs;
   const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
-  const live = useReachable(host, taskId);
   const round = host.useRound({ turnId: attrs.turnId, taskId });
+  const live = useReachable(host, taskId, round.task);
   const entries = useMemo(() => sortEntriesChronologically(round.entries), [round.entries]);
   const reply = useWidgetReply({
     props,
@@ -332,15 +378,7 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
       onRemove={() => props.deleteNode()}
     />
   );
-  const composer = running ? null : (
-    <ReplyRow
-      value={reply.draft}
-      onChange={reply.setDraft}
-      placeholder={t(replyPlaceholder(live, acted))}
-      disabled={!live}
-      onSend={acted ? reply.followUp : undefined}
-    />
-  );
+  const composer = running ? null : <WidgetReplyRow reply={reply} live={live} acted={acted} />;
   const { Face } = face;
   return (
     // not-prose: the widget is chrome in the document's flow, in the
@@ -361,7 +399,7 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
         <Face
           data={data as never}
           state={state as never}
-          update={((next: unknown) => props.updateAttributes({ state: next, source: null })) as never}
+          update={((next: unknown) => writeAttrs(props, { state: next, source: null })) as never}
           act={reply.act as never}
           live={live}
           header={header}

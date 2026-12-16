@@ -160,12 +160,30 @@ describe("place_widget into an open document", () => {
     expect((await placeWidget.execute(ctx, { path: "plan.md", kind: "proposal", data: DATA, after: "Nowhere" })).ok).toBe(false);
     editor.destroy();
   });
+  it("goes where the line is once its claim is granted, after the user typed above it meanwhile", async () => {
+    const editor = new Editor({ extensions: editorExtensions, content: "# Plan\n\nFirst\n\nLater\n" });
+    editors.markdownEditor.mockReturnValue(editor);
+    sync.claimWrite.mockImplementationOnce(async () => {
+      editor.commands.insertContentAt(0, "<p>Typed while the claim was out</p>");
+      return null;
+    });
+    const result = await placeWidget.execute(ctx, { path: "plan.md", kind: "proposal", data: DATA, after: "First" });
+    expect(result.ok).toBe(true);
+    const names: string[] = [];
+    editor.state.doc.forEach((node) => names.push(`${node.type.name}:${node.textContent}`));
+    expect(names).toEqual(["paragraph:Typed while the claim was out", "heading:Plan", "paragraph:First", "agentWidget:", "paragraph:Later"]);
+    editor.destroy();
+  });
 });
 
 describe("insertBlock", () => {
   it("places at the end with a blank line before", () => {
     expect(insertBlock("# A\n", "B")).toBe("# A\n\nB\n");
     expect(insertBlock("", "B")).toBe("B\n");
+  });
+
+  it("finds a line as the open editor does, its markdown taken off", () => {
+    expect(insertBlock("# Plans\n\nC\n", "B", "Plans")).toBe("# Plans\n\nB\n\nC\n");
   });
 
   it("keeps the file's line endings", () => {

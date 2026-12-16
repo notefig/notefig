@@ -14,18 +14,19 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
-import type {
-  ProposalData,
-  ProposalField,
-  ProposalState,
-  ProposalValue,
+import {
+  AGENT_WIDGET_LIMITS,
+  type ProposalData,
+  type ProposalField,
+  type ProposalState,
+  type ProposalValue,
 } from "@notefig/shared/agent";
 import { ControlButton } from "../../../block-controls/control-button";
 import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
 import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
-import { WIDGET_ENTRY, WIDGET_FIELD, WIDGET_ITEM } from "../../caret";
+import { composing, WIDGET_ENTRY, WIDGET_FIELD, WIDGET_ITEM } from "../../caret";
 import { composeProposalReply, formatProposalValue, proposalValues } from "./answer";
 
 type Props = AgentWidgetFaceProps<ProposalData, ProposalState>;
@@ -242,6 +243,7 @@ function TextControl({ id, value, onChange }: ControlProps<string>) {
       rows={1}
       spellCheck={false}
       value={value}
+      maxLength={AGENT_WIDGET_LIMITS.value}
       onChange={(event) => onChange(event.target.value.replace(/\n/g, " "))}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) event.preventDefault();
@@ -257,7 +259,14 @@ function MarkdownControl({ id, field, value, onChange }: ControlProps<string>) {
   const { MarkdownEditor } = usePromptWidgetHost().slots;
   return (
     <div className={cn(FIELD_SHELL, "max-h-72 overflow-y-auto py-[3px]")}>
-      <MarkdownEditor id={id} label={field.label} value={value} onChange={onChange} className={BLOCK_MARKDOWN} />
+      <MarkdownEditor
+        id={id}
+        label={field.label}
+        value={value}
+        // Past what the widget's state holds, the rest isn't kept.
+        onChange={(next) => onChange(next.slice(0, AGENT_WIDGET_LIMITS.value))}
+        className={BLOCK_MARKDOWN}
+      />
     </div>
   );
 }
@@ -273,8 +282,8 @@ function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
     setTyped("");
     const next = [...value];
     for (const part of text.split(",")) {
-      const tag = part.trim();
-      if (tag && !next.includes(tag)) next.push(tag);
+      const tag = part.trim().slice(0, AGENT_WIDGET_LIMITS.chip);
+      if (tag && !next.includes(tag) && next.length < AGENT_WIDGET_LIMITS.tags) next.push(tag);
     }
     if (next.length > value.length) onChange(next);
   };
@@ -320,6 +329,8 @@ function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
         {...ITEM}
         {...{ [WIDGET_ENTRY]: "" }}
         value={typed}
+        maxLength={AGENT_WIDGET_LIMITS.chip}
+        disabled={value.length >= AGENT_WIDGET_LIMITS.tags}
         placeholder={t("proposalAddTag")}
         onChange={(event) => {
           const text = event.target.value;
@@ -328,6 +339,7 @@ function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
         }}
         onBlur={() => add(typed)}
         onKeyDown={(event) => {
+          if (composing(event.nativeEvent)) return;
           if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
             event.preventDefault();
             add(typed);
@@ -365,6 +377,8 @@ function NumberControl({ id, field, value, onChange }: ControlProps<number>) {
           const next = Number(event.target.value);
           if (event.target.value.trim() !== "" && Number.isFinite(next)) onChange(next);
         }}
+        // Left empty or not a number, it shows the value it still holds.
+        onBlur={() => setTyped(String(value))}
         className="min-w-2 max-w-28 bg-transparent text-xs tabular-nums outline-none [field-sizing:content]"
       />
       {field.unit && <span className="text-xs text-muted-foreground">{field.unit}</span>}

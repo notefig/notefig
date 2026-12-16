@@ -25,7 +25,7 @@ import {
   runBlockControl,
 } from "../block-controls/controls";
 import { AGENT_WIDGET_NODE_NAME } from "./node";
-import { enterFields, enterWidget, WIDGET_FIELD, type Direction } from "./caret";
+import { enterFields, enterWidget, typeIntoWidget, WIDGET_FIELD, type Direction } from "./caret";
 
 /** Where the selected agent widget is, if one is. */
 function selectedWidget(state: EditorState): number | null {
@@ -140,7 +140,7 @@ export function agentWidgetKeysPlugin(): Plugin {
         ]);
       },
       handleKeyDown: (view, event) => {
-        if (enterWidget(view, event)) return true;
+        if (enterWidget(view, event) || typeIntoWidget(view, event)) return true;
         const chord = controlChordOf(event);
         if (chord === null) return false;
         const pos = selectedWidget(view.state);

@@ -21,16 +21,23 @@ import { getEditorMarkdown } from "./use-editor-file-sync";
 
 /** The document's schema, without the empty paragraph a document keeps
  *  last for the caret: a field ends where its text does. */
-const FIELD_EXTENSIONS = () =>
-  createSchemaExtensions().map((extension) =>
+let fieldExtensions: ReturnType<typeof createSchemaExtensions> | null = null;
+function FIELD_EXTENSIONS() {
+  // Built once: a new list each render would have every field's editor
+  // reconfigure itself on every keystroke.
+  fieldExtensions ??= createSchemaExtensions().map((extension) =>
     extension.name === StarterKit.name ? StarterKit.configure({ ...STARTER_KIT_OPTIONS, trailingNode: false }) : extension,
   );
+  return fieldExtensions;
+}
 
 /** Whether the caret is on the editor's first (up) or last (down) line,
  *  so an arrow that way leaves it. */
 function atEdge(view: EditorView, direction: "up" | "down"): boolean {
-  if (!view.endOfTextblock(direction)) return false;
   const { $from, $to } = view.state.selection;
+  // All of it selected, or a block as a whole: no line to walk from.
+  if ($from.depth === 0 || $to.depth === 0) return true;
+  if (!view.endOfTextblock(direction)) return false;
   const beyond =
     direction === "up"
       ? Selection.findFrom(view.state.doc.resolve($from.before($from.depth)), -1, true)
