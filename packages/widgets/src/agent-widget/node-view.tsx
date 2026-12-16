@@ -134,7 +134,9 @@ function ReplyRow({
   onSend?: () => void;
 }) {
   return (
-    <div className="mt-1 flex items-start gap-1.5 border-t border-border/60 px-2.5 pt-1.5 pb-1.5">
+    // The prompt widget's reply row (DraftRow), to the pixel: no padding
+    // under the line, which is the draft's own height (1.5em).
+    <div className="mt-1 flex items-start gap-1.5 border-t border-border/60 px-2.5 pt-1.5">
       <textarea
         rows={1}
         {...{ [WIDGET_FIELD]: "" }}
@@ -149,7 +151,7 @@ function ReplyRow({
           event.preventDefault();
           if (value.trim()) onSend?.();
         }}
-        className="block min-w-0 flex-1 resize-none bg-transparent text-xs leading-[1.125rem] text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-60"
+        className="block min-h-[1.5em] min-w-0 flex-1 resize-none bg-transparent p-0 text-xs text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-60"
       />
     </div>
   );

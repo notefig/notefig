@@ -25,7 +25,7 @@ import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
 import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
-import { WIDGET_FIELD } from "../../caret";
+import { WIDGET_ENTRY, WIDGET_FIELD, WIDGET_ITEM } from "../../caret";
 import { composeProposalReply, formatProposalValue, proposalValues } from "./answer";
 
 type Props = AgentWidgetFaceProps<ProposalData, ProposalState>;
@@ -59,11 +59,21 @@ function OpenProposal({ data, state, update, act, live, header, note, composer }
         {data.summary && <p className="text-xs text-muted-foreground">{data.summary}</p>}
         <ProposalFields fields={data.fields} values={values} readOnly={!live} onEdit={edit} />
         {live && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <ChoiceChip control data-proposal-answer="decline" onClick={() => answer(false)}>
+          // A caret stop of its own, between the fields and the reply row:
+          // ArrowLeft/Right between the answers, Enter picks one.
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5" {...{ [WIDGET_FIELD]: "" }}>
+            <ChoiceChip control className={CHIP_FOCUS} {...ITEM} data-proposal-answer="decline" onClick={() => answer(false)}>
               {t("proposalDecline")}
             </ChoiceChip>
-            <ChoiceChip control proposed data-proposal-answer="accept" onClick={() => answer(true)}>
+            <ChoiceChip
+              control
+              proposed
+              className={CHIP_FOCUS}
+              {...ITEM}
+              {...{ [WIDGET_ENTRY]: "" }}
+              data-proposal-answer="accept"
+              onClick={() => answer(true)}
+            >
               {data.action ?? t("proposalAccept")}
             </ChoiceChip>
           </div>
@@ -205,6 +215,8 @@ const FIELD_SHELL = cn(
 
 /** A chip the keys can be on: ringed, as a question's focused option is. */
 const CHIP_FOCUS = "outline-none focus-visible:ring-1 focus-visible:ring-ring";
+/** One of a stop's items, which ArrowLeft/Right go between (../../caret.ts). */
+const ITEM = { [WIDGET_ITEM]: "" };
 
 function FieldControl(props: ControlProps) {
   const { value } = props;
@@ -250,9 +262,10 @@ function MarkdownControl({ id, field, value, onChange }: ControlProps<string>) {
   );
 }
 
-/** Short labels as chips, the question's chips: × takes one off; the
- *  dashed chip after them takes a new one (Enter or a comma adds what is
- *  typed, Backspace in it empty takes the last off). */
+/** Short labels as chips, the question's chips, and a dashed chip after
+ *  them that takes a new one: Enter or a comma adds what is typed. The
+ *  arrows go from chip to chip; Backspace or Delete takes the chip the keys
+ *  are on off, as Backspace in the empty input takes the last; × too. */
 function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
   const { t } = useTranslation();
   const [typed, setTyped] = useState("");
@@ -265,10 +278,29 @@ function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
     }
     if (next.length > value.length) onChange(next);
   };
+  const remove = (tag: string, chip: HTMLElement) => {
+    // The keys stay in the field: on the chip before it, else the input.
+    const items = [...(chip.parentElement?.querySelectorAll<HTMLElement>(`[${WIDGET_ITEM}]`) ?? [])];
+    const at = items.indexOf(chip);
+    const landing = items[at - 1] ?? items[at + 1];
+    onChange(value.filter((each) => each !== tag));
+    requestAnimationFrame(() => (landing?.isConnected ? landing : chip.parentElement?.querySelector("input"))?.focus());
+  };
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-1 py-0.5">
       {value.map((tag) => (
-        <span key={tag} data-proposal-tag={tag} className={cn(choiceChipBaseClass, "h-5 gap-0.5 py-0 pl-2 pr-0.5")}>
+        <span
+          key={tag}
+          tabIndex={-1}
+          {...ITEM}
+          data-proposal-tag={tag}
+          className={cn(choiceChipBaseClass, CHIP_FOCUS, "h-5 gap-0.5 py-0 pl-2 pr-0.5")}
+          onKeyDown={(event) => {
+            if (event.key !== "Backspace" && event.key !== "Delete") return;
+            event.preventDefault();
+            remove(tag, event.currentTarget);
+          }}
+        >
           {tag}
           <button
             type="button"
@@ -285,6 +317,8 @@ function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
         id={id}
         type="text"
         spellCheck={false}
+        {...ITEM}
+        {...{ [WIDGET_ENTRY]: "" }}
         value={typed}
         placeholder={t("proposalAddTag")}
         onChange={(event) => {
@@ -339,30 +373,12 @@ function NumberControl({ id, field, value, onChange }: ControlProps<number>) {
 }
 
 /** One step of an ordered scale, low to high, as the question's chips: the
- *  picked one wears a picked option's look. The arrows move along it, as in
- *  any radio group. */
+ *  picked one wears a picked option's look. The arrows go from step to
+ *  step, as between a question's options; Enter or Space picks. */
 function ScaleControl({ id, field, value, onChange }: ControlProps<string>) {
-  const steps = field.steps ?? [];
-  const at = steps.indexOf(value);
   return (
-    <div
-      id={id}
-      role="radiogroup"
-      aria-label={field.label}
-      tabIndex={-1}
-      className="flex min-h-6 flex-wrap items-center gap-1 py-0.5 outline-none"
-      onKeyDown={(event) => {
-        const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-        const next = steps[at + step];
-        if (step && next !== undefined) {
-          event.preventDefault();
-          onChange(next);
-          const group = event.currentTarget;
-          requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
-        }
-      }}
-    >
-      {steps.map((step) => {
+    <div id={id} role="radiogroup" aria-label={field.label} className="flex min-h-6 flex-wrap items-center gap-1 py-0.5">
+      {(field.steps ?? []).map((step) => {
         const picked = step === value;
         return (
           <button
@@ -371,6 +387,7 @@ function ScaleControl({ id, field, value, onChange }: ControlProps<string>) {
             role="radio"
             aria-checked={picked}
             tabIndex={picked ? 0 : -1}
+            {...ITEM}
             data-proposal-step={step}
             onClick={() => onChange(step)}
             className={cn(choiceChipClass, "h-5 py-0 tabular-nums", CHIP_FOCUS, picked && pickedChipClass)}

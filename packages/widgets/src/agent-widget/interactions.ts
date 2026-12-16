@@ -7,8 +7,15 @@
  * with ⌥⇧) — consumed either way, so ⌥ never types over the block — and
  * now and then, as the keys come onto it, its keycaps flash up. The caret
  * goes into its fields and through them by the arrows (./caret.ts).
+ *
+ * An arrow never leaves the caret on the widget or beside it: whatever
+ * moved it there (the editor's own vertical motion, a prompt widget's draft
+ * letting go, the gap cursor's arrows), it goes on into the widget's
+ * fields, or, a gap cursor against the widget, to the nearest text the way
+ * it was going, as a prompt widget's gap is carried.
  */
-import { NodeSelection, Plugin, type EditorState } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, Selection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
   CONTROL_SCOPE,
@@ -18,7 +25,7 @@ import {
   runBlockControl,
 } from "../block-controls/controls";
 import { AGENT_WIDGET_NODE_NAME } from "./node";
-import { enterWidget } from "./caret";
+import { enterFields, enterWidget, WIDGET_FIELD, type Direction } from "./caret";
 
 /** Where the selected agent widget is, if one is. */
 function selectedWidget(state: EditorState): number | null {
@@ -34,11 +41,60 @@ function scopeAt(view: EditorView, pos: number): Element | null {
   return dom?.querySelector(`[${CONTROL_SCOPE}]`) ?? null;
 }
 
+const isWidget = (node: { type: { name: string } } | null | undefined) => node?.type.name === AGENT_WIDGET_NODE_NAME;
+
+type Arrival = { enter: number; direction: Direction } | { carry: Transaction | null };
+
+/** An arrow that just landed the selection on a widget, or in a gap beside
+ *  one: the widget to go into (its fields, from `direction`), or the text
+ *  to carry a gap to. Null when the selection is none of the widget's. */
+function arrivalAt(oldState: EditorState, state: EditorState, direction: Direction | null): Arrival | null {
+  const { selection } = state;
+  if (selection.eq(oldState.selection)) return null;
+  if (selection instanceof GapCursor) return gapArrival(oldState, state, selection, direction);
+  if (direction && selection instanceof NodeSelection && isWidget(selection.node)) {
+    return { enter: selection.from, direction };
+  }
+  return null;
+}
+
+/** A gap cursor beside a widget: into the widget when the arrow was going
+ *  its way, else on to the nearest text that way (or back where it was). */
+function gapArrival(
+  oldState: EditorState,
+  state: EditorState,
+  gap: GapCursor,
+  direction: Direction | null,
+): Arrival | null {
+  const { $from } = gap;
+  if (!isWidget($from.nodeBefore) && !isWidget($from.nodeAfter)) return null;
+  const forward = direction ? direction === "down" : $from.pos >= oldState.selection.from;
+  const ahead = forward ? $from.nodeAfter : $from.nodeBefore;
+  if (direction && ahead && isWidget(ahead)) {
+    return { enter: forward ? $from.pos : $from.pos - ahead.nodeSize, direction };
+  }
+  const target =
+    Selection.findFrom($from, forward ? 1 : -1, true) ??
+    (oldState.doc.eq(state.doc) ? oldState.selection.map(state.doc, state.tr.mapping) : null);
+  return { carry: target ? state.tr.setSelection(target) : null };
+}
+
 export function agentWidgetKeysPlugin(): Plugin {
+  // The arrow being handled now, while its transaction is applied; and the
+  // widget to go into once the view shows the state it left.
+  let arrow: Direction | null = null;
+  let entering: { pos: number; direction: Direction } | null = null;
+  let current: EditorView | null = null;
   return new Plugin({
     view: (view) => {
+      current = view;
       let keyed: number | null = null;
       const update = () => {
+        if (entering) {
+          const { pos, direction } = entering;
+          entering = null;
+          enterFields(view, pos, direction);
+        }
         const pos = selectedWidget(view.state);
         if (pos === keyed) return;
         keyed = pos;
@@ -46,9 +102,35 @@ export function agentWidgetKeysPlugin(): Plugin {
         if (scope) flashControls(scope);
       };
       update();
-      return { update };
+      return {
+        update,
+        destroy: () => {
+          current = null;
+        },
+      };
+    },
+    appendTransaction: (_transactions, oldState, state) => {
+      const arrival = arrivalAt(oldState, state, arrow);
+      if (!arrival) return null;
+      if ("carry" in arrival) return arrival.carry;
+      // Into its fields, when it has any: the document keeps the selection
+      // it had, and the caret goes to the field once the view updates.
+      const dom = current?.nodeDOM(arrival.enter);
+      if (!(dom instanceof HTMLElement) || !dom.querySelector(`[${WIDGET_FIELD}]`)) return null;
+      entering = { pos: arrival.enter, direction: arrival.direction };
+      return oldState.doc.eq(state.doc) ? state.tr.setSelection(oldState.selection.map(state.doc, state.tr.mapping)) : null;
     },
     props: {
+      handleDOMEvents: {
+        // Seen before any keymap: which arrow, if any, the selection that
+        // follows comes from.
+        keydown: (_view, event) => {
+          const plain = !(event.altKey || event.metaKey || event.ctrlKey || event.shiftKey);
+          arrow = plain && event.key === "ArrowUp" ? "up" : plain && event.key === "ArrowDown" ? "down" : null;
+          if (arrow) queueMicrotask(() => (arrow = null));
+          return false;
+        },
+      },
       decorations: (state) => {
         const pos = selectedWidget(state);
         if (pos === null) return null;

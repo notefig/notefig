@@ -131,6 +131,17 @@
   opacity: 0.25;
   pointer-events: none;
 }
+/* An agent widget's fields are the user's own text boxes, not the
+   document's: the editor hides its own selection while the widget is
+   selected as a block (ProseMirror-hideselection), which would hide theirs
+   with it, and their caret. */
+.ProseMirror .node-agentWidget :is(input, textarea, [contenteditable="true"], [contenteditable="true"] *)::selection {
+  background-color: Highlight;
+  color: HighlightText;
+}
+.ProseMirror .node-agentWidget :is(input, textarea, [contenteditable="true"]) {
+  caret-color: hsl(var(--foreground));
+}
 .ProseMirror .node-aiPrompt[data-widget-selected] [data-prompt-draft] ::selection {
   background-color: transparent;
   color: inherit;

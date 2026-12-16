@@ -38,6 +38,15 @@ const field = (proposal: Locator, label: string) => proposal.locator(`[data-prop
 const answer = (proposal: Locator, which: "accept" | "decline") =>
   proposal.locator(`[data-proposal-answer="${which}"]`);
 
+/** Polls whether the focus is in `selector`, inside the widget. */
+const focusIn = (proposal: Locator) => (selector: string) =>
+  expect.poll(() =>
+    proposal.evaluate(
+      (root, selector) => document.activeElement?.closest(selector) !== null && root.contains(document.activeElement),
+      selector,
+    ),
+  );
+
 /** The file as it is on disk. */
 async function fileText(page: Page, path: string): Promise<string> {
   return page.evaluate(async (path) => {
@@ -119,8 +128,7 @@ test.describe("agent widgets: proposal", () => {
 
   test("the arrows take the caret into its fields, through them, and out", async ({ page }) => {
     const { editor, proposal } = await placed(page, "caret");
-    const focused = (selector: string) =>
-      expect.poll(() => proposal.evaluate((root, selector) => document.activeElement?.closest(selector) !== null && root.contains(document.activeElement), selector));
+    const focused = focusIn(proposal);
     // From the end of the line above: into the first field.
     await editor.getByText("para one").click();
     await page.keyboard.press("End");
@@ -147,6 +155,9 @@ test.describe("agent widgets: proposal", () => {
     await focused('[data-proposal-field="Description"]').toBe(true);
     await page.keyboard.type("!");
     await expect(field(proposal, "Description").locator("li").nth(1)).toHaveText("!Accept sends it back");
+    // The answers are a stop of their own, the keys landing on Accept.
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-answer="accept"]').toBe(true);
     await page.keyboard.press("ArrowDown");
     await focused("[data-agent-widget-reply]").toBe(true);
     // Escape: the widget selected as a block, the keys on it; Enter goes back in.
@@ -160,6 +171,106 @@ test.describe("agent widgets: proposal", () => {
     await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
     await page.keyboard.type("!");
     await expect(editor.locator("> *").nth(2)).toHaveText("para one!");
+    // From the line below, ArrowUp goes in just as ArrowDown did from above:
+    // into its last stop, the reply row.
+    await editor.getByText("para two").click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowUp");
+    await focused("[data-agent-widget-reply]").toBe(true);
+  });
+
+  test("ArrowLeft/Right go between a field's chips; Backspace takes a tag off; Enter picks a step or an answer", async ({
+    page,
+  }) => {
+    const { proposal } = await placed(page, "across");
+    const focused = focusIn(proposal);
+    // Into the scale: on the picked step. The arrows move the keys, Enter picks.
+    await field(proposal, "Title").locator("textarea").focus();
+    await field(proposal, "Title").locator("textarea").evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-step="Medium"]').toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await focused('[data-proposal-step="High"]').toBe(true);
+    await expect(proposal.locator('[data-proposal-step="Medium"]')).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Enter");
+    await expect(proposal.locator('[data-proposal-step="High"]')).toHaveAttribute("aria-checked", "true");
+    // Into the tags: the input that takes a new one, not a chip's ×.
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-field="Labels"] input').toBe(true);
+    await page.keyboard.press("ArrowLeft");
+    await focused('[data-proposal-tag="Agents"]').toBe(true);
+    await page.keyboard.press("ArrowLeft");
+    await focused('[data-proposal-tag="Feature"]').toBe(true);
+    await page.keyboard.press("Backspace");
+    await expect(proposal.locator("[data-proposal-tag]")).toHaveCount(1);
+    await focused('[data-proposal-tag="Agents"]').toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await focused('[data-proposal-field="Labels"] input').toBe(true);
+    // The answers: from Accept, ArrowLeft to Decline.
+    await proposal.locator('[data-proposal-answer="accept"]').focus();
+    await page.keyboard.press("ArrowLeft");
+    await focused('[data-proposal-answer="decline"]').toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await focused('[data-proposal-answer="accept"]').toBe(true);
+  });
+
+  test("no gap cursor beside it: right under a prompt widget, its draft and the widget's fields pass the caret between them", async ({
+    page,
+  }) => {
+    const { editor, proposal } = await placed(page, "gap");
+    const focused = focusIn(proposal);
+    const gaps = editor.locator(".ProseMirror-gapcursor");
+    // Right below the prompt widget: the paragraph between them gone.
+    await editor.evaluate((el: any) => {
+      let range: [number, number] | null = null;
+      el.editor.state.doc.forEach((node: any, offset: number) => {
+        if (!range && node.type.name === "paragraph") range = [offset, offset + node.nodeSize];
+      });
+      el.editor.commands.deleteRange({ from: range![0], to: range![1] });
+    });
+    await expect(editor.locator("> *").nth(1)).toHaveClass(/node-aiPrompt/);
+    await expect(editor.locator("> *").nth(2)).toHaveClass(/node-agentWidget/);
+
+    // Up out of the first field: into the prompt widget's draft; down
+    // again: back into the first field, with no gap either way.
+    await field(proposal, "Title").locator("textarea").focus();
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
+    await expect(gaps).toHaveCount(0);
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-field="Title"]').toBe(true);
+    await expect(gaps).toHaveCount(0);
+    // Selected as a block, ArrowUp goes on past it: no gap against it.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowUp");
+    await expect(gaps).toHaveCount(0);
+  });
+
+  test("its reply row is the prompt widget's, to the pixel; its fields show their selection while it is selected", async ({
+    page,
+  }) => {
+    const { editor, proposal } = await placed(page, "look");
+    const rowHeight = (selector: string) =>
+      page.locator(selector).first().evaluate((el) => el.parentElement!.getBoundingClientRect().height);
+    expect(await rowHeight("[data-agent-widget-reply]")).toBe(await rowHeight("[data-prompt-draft]"));
+
+    // Selected as a block (Escape), then Enter back in: the text selected
+    // in a field still paints.
+    const title = field(proposal, "Title").locator("textarea");
+    await title.focus();
+    await page.keyboard.press("Escape");
+    await expect(editor.locator(".node-agentWidget")).toHaveAttribute("data-widget-selected", "");
+    await expect(editor).toHaveClass(/ProseMirror-hideselection/);
+    await title.focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    const [start, end, painted] = await title.evaluate((el: HTMLTextAreaElement) => [
+      el.selectionStart,
+      el.selectionEnd,
+      getComputedStyle(el, "::selection").backgroundColor,
+    ]);
+    expect(end).toBeGreaterThan(start as number);
+    expect(painted).not.toBe("rgba(0, 0, 0, 0)");
   });
 
   test("⌥ with a digit runs its controls from the reply row or the selected block, the answers on ⌥⇧", async ({ page }) => {
