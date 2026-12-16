@@ -5,7 +5,8 @@
  * selection's tint and the keys are on it. ⌥ with a digit then runs one of
  * its controls (Reset, Remove, Decline, Accept, a permission's option
  * with ⌥⇧) — consumed either way, so ⌥ never types over the block — and
- * now and then, as the keys come onto it, its keycaps flash up.
+ * now and then, as the keys come onto it, its keycaps flash up. The caret
+ * goes into its fields and through them by the arrows (./caret.ts).
  */
 import { NodeSelection, Plugin, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
@@ -17,6 +18,7 @@ import {
   runBlockControl,
 } from "../block-controls/controls";
 import { AGENT_WIDGET_NODE_NAME } from "./node";
+import { enterWidget } from "./caret";
 
 /** Where the selected agent widget is, if one is. */
 function selectedWidget(state: EditorState): number | null {
@@ -56,6 +58,7 @@ export function agentWidgetKeysPlugin(): Plugin {
         ]);
       },
       handleKeyDown: (view, event) => {
+        if (enterWidget(view, event)) return true;
         const chord = controlChordOf(event);
         if (chord === null) return false;
         const pos = selectedWidget(view.state);

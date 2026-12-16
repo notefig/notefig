@@ -125,29 +125,58 @@ test.describe("agent widgets: proposal", () => {
     await expect(proposal).toContainText("Not yet");
   });
 
-  test("the caret selects it, and ⌥ with a digit runs its controls", async ({ page }) => {
-    const { editor, proposal } = await placed(page, "keys");
-    await field(proposal, "Title").locator("textarea").fill("Edited by hand");
-    // From the end of the paragraph before it, the arrow takes the caret
-    // onto the widget: selected, the keys on it.
+  test("the arrows take the caret into its fields, through them, and out", async ({ page }) => {
+    const { editor, proposal } = await placed(page, "caret");
+    const focused = (selector: string) =>
+      expect.poll(() => proposal.evaluate((root, selector) => document.activeElement?.closest(selector) !== null && root.contains(document.activeElement), selector));
+    // From the end of the line above: into the first field.
     await editor.getByText("para one").click();
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowDown");
-    const node = editor.locator(".node-agentWidget");
-    await expect(node).toHaveAttribute("data-widget-selected", "");
-    await expect(node).toHaveAttribute("data-control-keys", "");
+    await focused('[data-proposal-field="Title"]').toBe(true);
+    // Past the end of a text, on to the next field: the scale's step.
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-field="Priority"]').toBe(true);
+    await page.keyboard.press("ArrowDown");
+    await focused('[data-proposal-field="Labels"]').toBe(true);
+    // Escape: the widget selected as a block, the keys on it; Enter goes back in.
+    await page.keyboard.press("Escape");
+    await expect(editor.locator(".node-agentWidget")).toHaveAttribute("data-widget-selected", "");
+    await page.keyboard.press("Enter");
+    await focused('[data-proposal-field="Title"]').toBe(true);
+    // Up from the first field's start: back in the document.
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
+    await page.keyboard.type("!");
+    await expect(editor.locator("> *").nth(2)).toHaveText("para one!");
+  });
 
-    // Its controls are numbered in the order the page shows them.
-    const chordOf = (control: string) =>
-      proposal.evaluate((scope, control) => {
-        const controls = [...scope.querySelectorAll('[data-block-control=""]')];
-        return controls.findIndex((each) => each.matches(control)) + 1;
-      }, control);
-    await page.keyboard.press(`Alt+${await chordOf("[data-proposal-reset]")}`);
+  test("⌥ with a digit runs its controls while the keys are on it, the answers on ⌥⇧", async ({ page }) => {
+    const { editor, proposal } = await placed(page, "keys");
+    await field(proposal, "Title").locator("textarea").fill("Edited by hand");
+    // The keys are on it while the caret is in a field.
+    await expect(editor.locator('[data-agent-widget-kind="proposal"]')).toHaveAttribute("data-control-keys", "");
+
+    // Its controls are numbered in the order the page shows them, each family on its own.
+    const chordOf = (control: string, family: "" | "choice") =>
+      proposal.evaluate(
+        (scope, [control, family]) => {
+          const controls = [...scope.querySelectorAll(`[data-block-control="${family}"]`)];
+          return controls.findIndex((each) => each.matches(control)) + 1;
+        },
+        [control, family] as const,
+      );
+    await page.keyboard.press(`Alt+${await chordOf("[data-proposal-reset]", "")}`);
     await expect(field(proposal, "Title").locator("textarea")).toHaveValue(
       "Agent widgets: one registry, one node, one tool",
     );
-    await page.keyboard.press(`Alt+${await chordOf('[data-proposal-answer="accept"]')}`);
+    // Selected as a block (Escape from a field), the chords still run.
+    await field(proposal, "Title").locator("textarea").click();
+    await page.keyboard.press("Escape");
+    await expect(editor.locator(".node-agentWidget")).toHaveAttribute("data-control-keys", "");
+    await page.keyboard.press(`Alt+Shift+${await chordOf('[data-proposal-answer="accept"]', "choice")}`);
     expect(await sentReply(page)).toContain("Accepted, with these values:");
     await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
   });

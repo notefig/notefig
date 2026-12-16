@@ -20,8 +20,10 @@ import type {
   ProposalValue,
 } from "@notefig/shared/agent";
 import { ControlButton } from "../../../block-controls/control-button";
+import { ChoiceChip } from "../../../prompt/ui/choice-chip";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
+import { WIDGET_FIELD } from "../../caret";
 import {
   composeProposalReply,
   editedCount,
@@ -185,6 +187,7 @@ function ProposalFooter({
       <input
         type="text"
         aria-label={t("proposalNoteLabel")}
+        {...{ [WIDGET_FIELD]: "" }}
         placeholder={t("proposalNote")}
         value={note}
         disabled={!live}
@@ -193,17 +196,12 @@ function ProposalFooter({
       />
       {live ? (
         <>
-          <ControlButton shape="label" data-proposal-answer="decline" onClick={() => onAnswer(false)} className="h-6 px-2 text-xs text-foreground/80">
+          <ChoiceChip control data-proposal-answer="decline" onClick={() => onAnswer(false)}>
             {t("proposalDecline")}
-          </ControlButton>
-          <ControlButton
-            shape="label"
-            data-proposal-answer="accept"
-            onClick={() => onAnswer(true)}
-            className="h-6 bg-primary px-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
-          >
+          </ChoiceChip>
+          <ChoiceChip control proposed data-proposal-answer="accept" onClick={() => onAnswer(true)}>
             {action}
-          </ControlButton>
+          </ChoiceChip>
         </>
       ) : (
         <span className="text-xs text-muted-foreground" data-proposal-ended="">
@@ -247,6 +245,7 @@ function ProposalFields({
             <div
               className="min-w-0"
               data-proposal-field={field.label}
+              {...(readOnly ? {} : { [WIDGET_FIELD]: "" })}
               data-proposal-type={field.type ?? "text"}
               data-proposal-edited={changed || undefined}
             >
@@ -345,7 +344,12 @@ function MarkdownControl({ id, value, changed, onChange }: ControlProps<string>)
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => setEditing(false)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") setEditing(false);
+          if (event.key !== "Escape") return;
+          // Back to the rendered value, the caret on it: a second Escape
+          // leaves the widget (../../caret.ts).
+          event.stopPropagation();
+          setEditing(false);
+          requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));
         }}
         className={cn(shellClass(changed), "block max-h-72 min-h-12 resize-none py-[3px] leading-[1.125rem] [field-sizing:content]")}
       />
@@ -355,7 +359,6 @@ function MarkdownControl({ id, value, changed, onChange }: ControlProps<string>)
     <button
       id={id}
       type="button"
-      onFocus={() => setEditing(true)}
       onClick={() => setEditing(true)}
       className={cn(shellClass(changed), "block max-h-72 cursor-text overflow-y-auto py-[3px] text-left")}
     >

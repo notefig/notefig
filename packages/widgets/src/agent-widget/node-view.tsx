@@ -17,7 +17,10 @@
  * was (the node keeps its source).
  */
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import type { EditorView } from "@tiptap/pm/view";
+import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
+import { moveFromField } from "./caret";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { agentWidgetKind } from "@notefig/shared/agent";
@@ -33,6 +36,31 @@ import { agentWidgetKeysPlugin } from "./interactions";
 import { inertPromptWidgets } from "../prompt/widgets-service";
 import { AgentWidgetNodeBase, type AgentWidgetAttrs } from "./node";
 import { AGENT_WIDGET_FACES } from "./kinds";
+
+/**
+ * Keys in the widget's own fields, which the editor never sees: the caret
+ * moving through them and out (./caret.ts), and the block's chords, the
+ * keys being on it while the caret is in it (../block-controls).
+ */
+function caretHandlers(view: EditorView, getPos: () => number | undefined) {
+  return {
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      const scope = event.currentTarget;
+      const chord = controlChordOf(event.nativeEvent);
+      if (chord) {
+        event.preventDefault();
+        runBlockControl(scope, chord);
+        return;
+      }
+      const pos = getPos();
+      if (pos !== undefined && moveFromField(event.nativeEvent, scope, view, pos)) event.preventDefault();
+    },
+    onFocus: (event: FocusEvent<HTMLElement>) => setControlKeys(event.currentTarget, true),
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setControlKeys(event.currentTarget, false);
+    },
+  };
+}
 
 /** The card every kind sits in. */
 const CARD = "rounded-lg border border-border/60 bg-muted/30 pl-3";
@@ -66,7 +94,7 @@ function useReachable(host: PromptWidgetHost, taskId: string | null): boolean {
   return reachable;
 }
 
-function AgentWidgetView({ node, updateAttributes, deleteNode, extension }: NodeViewProps) {
+function AgentWidgetView({ node, updateAttributes, deleteNode, extension, editor, getPos }: NodeViewProps) {
   const { t } = useTranslation();
   const host = usePromptWidgetHost();
   const { filePath, basePath } = extension.options as WidgetRendererOptions;
@@ -141,6 +169,7 @@ function AgentWidgetView({ node, updateAttributes, deleteNode, extension }: Node
       data-control-scope=""
       contentEditable={false}
       className="not-prose my-1"
+      {...caretHandlers(editor.view, getPos)}
     >
       <section className={cn(CARD, "flex flex-col pt-1.5 pb-2 pr-3 text-foreground")}>
         <Face
