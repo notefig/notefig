@@ -4,12 +4,16 @@
  * instance with the face of its kind. A kind in the shared table without a
  * face here fails to typecheck.
  */
-import type { AgentWidgetKindName } from "@notefig/shared/agent";
+import type { AgentWidgetKindName, ProposalState } from "@notefig/shared/agent";
 import type { AgentWidgetFace } from "../face";
 import { ProposalFace } from "./proposal/face";
 
 export const AGENT_WIDGET_FACES: Record<AgentWidgetKindName, AgentWidgetFace<never, never>> = {
-  proposal: { label: "agentWidgetProposal", Face: ProposalFace as AgentWidgetFace<never, never>["Face"] },
+  proposal: {
+    label: "agentWidgetProposal",
+    Face: ProposalFace as AgentWidgetFace<never, never>["Face"],
+    waiting: ((state: ProposalState | null) => !state?.decision) as AgentWidgetFace<never, never>["waiting"],
+  },
 };
 
 /** The translation keys the faces' shared chrome and the kinds resolve
@@ -23,16 +27,12 @@ export const AGENT_WIDGET_I18N_KEYS = [
   "agentStop",
   "agentWidgetProposal",
   "proposalAccept",
-  "proposalAccepted",
   "proposalAddTag",
   "proposalDecline",
-  "proposalDeclined",
-  "proposalHideValues",
   "proposalNote",
   "proposalNoteLabel",
   "proposalRemoveTag",
   "proposalSent",
   "proposalSessionEnded",
-  "proposalShowValues",
   "proposalYourNote",
 ] as const;

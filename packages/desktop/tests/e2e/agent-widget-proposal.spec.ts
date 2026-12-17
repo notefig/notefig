@@ -98,7 +98,6 @@ test.describe("agent widgets: proposal", () => {
     expect(reply).toContain("- Labels (edited): Feature, Agents, Design");
 
     await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
-    await expect(proposal).toContainText("Accepted");
     await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
     // The widget follows the turn its reply started, as a prompt widget
     // follows its round: the file names it, and once done the agent's
@@ -307,8 +306,25 @@ test.describe("agent widgets: proposal", () => {
     await replyRow.click();
     await page.keyboard.press("Escape");
     await expect(node).toHaveAttribute("data-control-keys", "");
-    await page.keyboard.press(`Alt+${await chordOf("[data-proposal-toggle]", "")}`);
-    await expect(field(proposal, "Priority")).toHaveText("Medium");
+    await page.keyboard.press(`Alt+${await chordOf('[aria-label="Remove"]', "")}`);
+    await expect(editor.locator("[data-agent-widget-kind]")).toHaveCount(0);
+  });
+
+  test("Enter in the reply row, before answering, sends the note as a reply; the proposal still waits", async ({
+    page,
+  }) => {
+    const { proposal, file } = await placed(page, "note");
+    const replyRow = proposal.locator("[data-agent-widget-reply]");
+    await replyRow.fill("Make it urgent first");
+    await replyRow.press("Enter");
+    const reply = await sentReply(page);
+    expect(reply).toMatch(/^\[Widget proposal w_[a-z0-9]+ "New Linear ticket" in notes\.md\]\n\nMake it urgent first$/);
+    await expect(replyRow).toHaveValue("");
+    // Still open: its fields and answers are there, and nothing decided in the file.
+    await expect(proposal.locator('[data-proposal="open"]')).toBeVisible();
+    await expect(answer(proposal, "accept")).toBeVisible();
+    await expect(proposal.locator("[data-reply-status]")).toBeVisible();
+    expect(await fileText(page, file)).not.toContain('"decision"');
   });
 
   test("⌘/Ctrl+Enter in a field accepts", async ({ page }) => {

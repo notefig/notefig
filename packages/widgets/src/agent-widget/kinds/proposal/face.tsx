@@ -21,7 +21,6 @@ import {
   type ProposalState,
   type ProposalValue,
 } from "@notefig/shared/agent";
-import { ControlButton } from "../../../block-controls/control-button";
 import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
 import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
@@ -36,7 +35,7 @@ export function ProposalFace(props: Props) {
 }
 
 /** Waiting on the user: the values to edit, the answers, the reply row. */
-function OpenProposal({ data, state, update, act, live, header, note, composer }: Props) {
+function OpenProposal({ data, state, update, act, live, header, note, composer, reply }: Props) {
   const { t } = useTranslation();
   const values = proposalValues(data.fields, state);
   const edit = (index: number, value: ProposalValue) => {
@@ -80,13 +79,15 @@ function OpenProposal({ data, state, update, act, live, header, note, composer }
           </div>
         )}
       </div>
+      {/* A note sent on its own, before answering: what the session made of it. */}
+      {reply}
       {composer}
     </div>
   );
 }
 
-/** Answered: how, its values a click away, the note that went with it,
- *  what became of the reply, and the reply row. */
+/** Answered: the title, the note that went with the answer, what became
+ *  of the reply, and the reply row. */
 function AnsweredProposal({
   data,
   state,
@@ -96,23 +97,9 @@ function AnsweredProposal({
   decision,
 }: Props & { decision: NonNullable<ProposalState["decision"]> }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-  const declined = decision === "declined";
   return (
     <div className="flex flex-col" data-proposal={decision}>
-      {header(<ProposalTitle title={data.title} outcome={t(declined ? "proposalDeclined" : "proposalAccepted")} />, {
-        tone: declined ? "declined" : "accepted",
-        extra: (
-          <ControlButton shape="label" aria-expanded={expanded} data-proposal-toggle="" onClick={() => setExpanded(!expanded)}>
-            {expanded ? t("proposalHideValues") : t("proposalShowValues")}
-          </ControlButton>
-        ),
-      })}
-      {expanded && (
-        <div className="px-2 pb-1">
-          <ProposalFields fields={data.fields} values={proposalValues(data.fields, state)} readOnly onEdit={() => {}} />
-        </div>
-      )}
+      {header(<ProposalTitle title={data.title} />)}
       {state?.note && (
         <p className="px-2 pb-1 text-xs text-muted-foreground">
           {t("proposalYourNote")} <span className="text-foreground/80">{state.note}</span>
@@ -130,14 +117,9 @@ function answeredState(values: ProposalValue[], accepted: boolean, note: string)
   return { values, decision: accepted ? "accepted" : "declined", ...(typed ? { note: typed } : {}) };
 }
 
-/** The heading: the title, and once answered, how. */
-function ProposalTitle({ title, outcome }: { title: string; outcome?: string }) {
-  return (
-    <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-xs">
-      <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
-      {outcome && <span className="shrink-0 text-muted-foreground">{outcome}</span>}
-    </span>
-  );
+/** The heading: the title. */
+function ProposalTitle({ title }: { title: string }) {
+  return <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{title}</span>;
 }
 
 /** The fields, a label beside each value. Read-only once answered (shown

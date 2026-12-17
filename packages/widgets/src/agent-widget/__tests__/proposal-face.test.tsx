@@ -53,7 +53,7 @@ function render(props: { state?: ProposalState | null; live?: boolean; note?: st
           update,
           act: actOn,
           live: props.live ?? true,
-          header: (heading, options) => createElement("div", null, heading, options?.extra),
+          header: (heading) => createElement("div", { "data-header": "" }, heading),
           note: props.note ?? "",
           composer: createElement("textarea", { "data-composer": "" }),
           reply: createElement("span", { "data-reply": "" }, "reply status"),
@@ -109,12 +109,11 @@ describe("ProposalFace", () => {
     expect($("[data-proposal-step]")).toBeNull();
   });
 
-  it("folds once answered, its values a click away", () => {
+  it("folds once answered to its title alone, one heading line", () => {
     const { $ } = render({ state: { values: ["Agent widgets", "High"], decision: "accepted" } });
     expect($('[data-proposal="accepted"]')).not.toBeNull();
     expect($("[data-proposal-field]")).toBeNull();
-    act(() => $("[data-proposal-toggle]")!.click());
-    expect($('[data-proposal-field="Priority"]')?.textContent).toBe("High");
+    expect($("[data-header]")?.textContent).toBe(DATA.title);
     expect($("[data-reply]")).not.toBeNull();
     expect($("[data-composer]")).not.toBeNull();
   });

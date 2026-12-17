@@ -2,9 +2,9 @@
  * How the session is taking a widget's reply (MET-322), drawn as the prompt
  * widget draws its own round: while the turn runs, its status row (the
  * orb, the tool in flight, the agent's latest words, Stop) and a permission
- * it waits on, answered right here; once done, the answer as the prompt
- * widget's done face shows it (WidgetResponseView: its line, and the body
- * in markdown); a failed turn as its error row.
+ * it waits on, answered right here; once done, the agent's answer in
+ * markdown, under the widget's one heading row; a failed turn as its
+ * error row.
  */
 import { useTranslation } from "react-i18next";
 import { Square, X } from "lucide-react";
@@ -15,7 +15,6 @@ import { ControlButton } from "../block-controls/control-button";
 import { usePromptWidgetHost } from "../prompt/host-context";
 import { deriveActiveToolLine, deriveLatestAssistantLine, deriveWidgetResponse } from "../prompt/state";
 import { PermissionAsk } from "../prompt/ui/permission-ask";
-import { WidgetResponseView } from "../prompt/ui/widget-response-view";
 
 /** Whether a turn is still under way. */
 export function replyRunning(turn: AgentTurn | undefined | null): boolean {
@@ -28,15 +27,12 @@ export function ReplyStatus({
   turn,
   entries,
   permissions,
-  mark,
 }: {
   taskId: string;
   turn: AgentTurn | undefined | null;
   /** The turn's transcript, in order. */
   entries: AgentEntry[];
   permissions: AgentPermissionRequestRow[];
-  /** The session's harness logo, leading the answer's line. */
-  mark: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const status = turn?.status;
@@ -58,14 +54,21 @@ export function ReplyStatus({
       </p>
     );
   }
+  return <DoneReply entries={entries} cancelled={status === "cancelled"} />;
+}
+
+/** The agent's answer, in markdown: the widget's heading is its heading. */
+function DoneReply({ entries, cancelled }: { entries: AgentEntry[]; cancelled: boolean }) {
+  const { t } = useTranslation();
+  const { Markdown } = usePromptWidgetHost().slots;
+  const text = deriveWidgetResponse(entries)?.markdown ?? deriveLatestAssistantLine(entries);
   return (
-    <div data-reply-status={status}>
-      <WidgetResponseView
-        response={deriveWidgetResponse(entries)}
-        fallbackText={deriveLatestAssistantLine(entries)}
-        cancelled={status === "cancelled"}
-        mark={mark}
-      />
+    <div className="px-2 pb-1" data-reply-status={cancelled ? "cancelled" : "completed"}>
+      {text ? (
+        <Markdown text={text} className="max-h-80 overflow-y-auto text-xs leading-relaxed text-foreground/80" />
+      ) : (
+        <p className="text-xs text-muted-foreground">{t(cancelled ? "agentWidgetStopped" : "promptBlobDone")}</p>
+      )}
     </div>
   );
 }

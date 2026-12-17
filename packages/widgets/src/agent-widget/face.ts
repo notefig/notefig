@@ -8,10 +8,6 @@
  */
 import type { ComponentType, ReactNode } from "react";
 
-/** How the heading row's mark (the session's harness logo) is tinted, as
- *  the prompt widget tints its answer's: waiting on the user, or done. */
-export type AgentWidgetTone = "asking" | "accepted" | "declined";
-
 export interface AgentWidgetFaceProps<Data, State> {
   data: Data;
   state: State | null;
@@ -22,17 +18,16 @@ export interface AgentWidgetFaceProps<Data, State> {
   act(state: State, reply: string): void;
   /** Whether its session can still take a reply; false once it ended. */
   live: boolean;
-  /** The heading row, as the prompt widget's: the session's mark (tinted by
-   *  `tone`), the face's `heading`, its `extra` controls, then the
-   *  session's tag and Remove. */
-  header(heading: ReactNode, options?: { tone?: AgentWidgetTone; extra?: ReactNode }): ReactNode;
-  /** What is typed in the reply row: before acting, the note that goes
-   *  with the answer. */
+  /** The heading row, one line: the session's harness logo, the face's
+   *  `heading`, then the session's tag and Remove. */
+  header(heading: ReactNode): ReactNode;
+  /** What is typed in the reply row: while it waits on the user, the note
+   *  that goes with the answer (Enter alone sends it as a reply). */
   note: string;
   /** The reply row, the card's last row, as the prompt widget's. */
   composer: ReactNode;
-  /** Once the user acted: how the session is taking the reply, drawn as
-   *  the prompt widget draws its round (running, a permission, the answer). */
+  /** Once something was sent: how the session is taking it, drawn as the
+   *  prompt widget draws its round (running, a permission, the answer). */
   reply: ReactNode;
 }
 
@@ -40,4 +35,6 @@ export interface AgentWidgetFace<Data = never, State = never> {
   /** The translation key naming the kind ("Proposal"). */
   label: string;
   Face: ComponentType<AgentWidgetFaceProps<Data, State>>;
+  /** Whether it still waits on the user: the card is raised until then. */
+  waiting(state: State | null): boolean;
 }

@@ -23,7 +23,7 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { EditorView } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
-import { Check, X } from "lucide-react";
+import { X } from "lucide-react";
 import { AGENT_WIDGET_LIMITS, agentWidgetKind, sortEntriesChronologically } from "@notefig/shared/agent";
 import { cn } from "@notefig/ui/utils";
 import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
@@ -37,7 +37,6 @@ import { blobCardClass } from "../prompt/state";
 import { SessionTag } from "../prompt/ui/session-button";
 import { inertPromptWidgets } from "../prompt/widgets-service";
 import { composing, moveFromField, WIDGET_FIELD } from "./caret";
-import type { AgentWidgetTone } from "./face";
 import { ReplyStatus, replyRunning } from "./reply-status";
 import { agentWidgetKeysPlugin } from "./interactions";
 import { AgentWidgetNodeBase, type AgentWidgetAttrs } from "./node";
@@ -113,27 +112,17 @@ function useReachable(host: PromptWidgetHost, taskId: string | null, row: unknow
   return reachable;
 }
 
-/** The mark's tint per tone, as the prompt widget tints its answer's and
- *  its error's. */
-const TONES: Record<AgentWidgetTone, string> = {
-  asking: "text-primary",
-  accepted: "text-success/80",
-  declined: "text-muted-foreground",
-};
-
 /** The card, as the prompt widget's in the same moment: raised while it
  *  asks or works, softened once settled. */
-function cardClass(acted: boolean, running: boolean, failed: boolean): string {
-  if (!acted) return blobCardClass("needs-answer", false);
+function cardClass(waiting: boolean, running: boolean, failed: boolean): string {
   if (running) return blobCardClass("running", false);
+  if (waiting) return blobCardClass("needs-answer", false);
   return failed ? blobCardClass("error", false) : blobCardClass("done", false);
 }
 
 /**
- * The reply row, as the prompt widget's: under a rule, a line to type in.
- * Before the widget is answered it is the note that goes with the answer
- * (Enter alone sends nothing: the answer is a choice); after, a reply to
- * the session, sent by Enter. Hidden while the session works on it.
+ * The reply row, as the prompt widget's: under a rule, a line to type in,
+ * sent by Enter. Hidden while the session works on it.
  */
 function ReplyRow({
   value,
@@ -147,8 +136,8 @@ function ReplyRow({
   onChange: (value: string) => void;
   placeholder: string;
   disabled: boolean;
-  /** Enter sends it; absent, Enter only keeps the line one paragraph. */
-  onSend?: () => void;
+  /** Enter sends it. */
+  onSend: () => void;
   /** The most it takes (a note is kept in the widget's state). */
   maxLength?: number;
 }) {
@@ -171,7 +160,7 @@ function ReplyRow({
           // The Enter that confirms an input method's text is its own.
           if (composing(event.nativeEvent)) return;
           event.preventDefault();
-          if (value.trim()) onSend?.();
+          if (value.trim()) onSend();
         }}
         className="block min-h-[1.5em] min-w-0 flex-1 resize-none bg-transparent p-0 text-xs text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-60"
       />
@@ -179,15 +168,13 @@ function ReplyRow({
   );
 }
 
-/** The heading row's mark: asking, the session's logo, as on a question;
- *  answered, the answer (the logo then leads the session's reply below). */
-function WidgetMark({ tone, harnessId }: { tone: AgentWidgetTone; harnessId: string | undefined }) {
+/** The heading row's mark: the session's harness logo. */
+function WidgetMark({ harnessId }: { harnessId: string | undefined }) {
   const { HarnessLogo } = usePromptWidgetHost().slots;
-  const Icon = tone === "accepted" ? Check : tone === "declined" ? X : null;
-  if (!Icon && !harnessId) return null;
+  if (!harnessId) return null;
   return (
-    <span className={cn("flex shrink-0 items-center", TONES[tone])}>
-      {Icon ? <Icon className="size-3.5" strokeWidth={2.4} /> : <HarnessLogo harnessId={harnessId!} className="size-3" />}
+    <span className="flex shrink-0 items-center">
+      <HarnessLogo harnessId={harnessId} className="size-3" />
     </span>
   );
 }
@@ -252,20 +239,16 @@ function useWidgetReply({
   };
 }
 
-type HeaderOptions = { tone?: AgentWidgetTone; extra?: ReactNode };
-
-/** The heading row, as the prompt widget's: the mark, the face's heading
- *  and its controls, then the session's tag and Remove. */
+/** The heading row, one line: the logo, the face's heading, then the
+ *  session's tag and Remove. */
 function WidgetHeader({
   heading,
-  options,
   harnessId,
   session,
   onOpenChat,
   onRemove,
 }: {
   heading: ReactNode;
-  options: HeaderOptions;
   harnessId: string | undefined;
   session: SessionOption | undefined;
   onOpenChat: (intent?: OpenIntent) => void;
@@ -273,42 +256,42 @@ function WidgetHeader({
 }) {
   return (
     <div className="flex items-center gap-1.5 px-2 py-1">
-      <WidgetMark tone={options.tone ?? "asking"} harnessId={harnessId} />
+      <WidgetMark harnessId={harnessId} />
       {heading}
-      {options.extra}
       <SessionTag session={session} onOpenChat={onOpenChat} />
       <RemoveButton onRemove={onRemove} />
     </div>
   );
 }
 
-/** What the reply row asks for: a note with the answer, then a reply;
- *  nothing once the session is gone. */
-function replyPlaceholder(live: boolean, acted: boolean): string {
+/** What the reply row asks for: a note while the widget waits on the
+ *  user, then a reply; nothing once the session is gone. */
+function replyPlaceholder(live: boolean, waiting: boolean): string {
   if (!live) return "proposalSessionEnded";
-  return acted ? "promptBlobReply" : "proposalNote";
+  return waiting ? "proposalNote" : "promptBlobReply";
 }
 
-/** The reply row as the widget's moment wants it: a note before the
- *  answer, a reply after, nothing to type once the session is gone. */
+/** The reply row as the widget's moment wants it: Enter sends what is
+ *  typed, as the prompt widget's does. While the widget waits, it is also
+ *  the note an answer takes along; nothing to type once the session is gone. */
 function WidgetReplyRow({
   reply,
   live,
-  acted,
+  waiting,
 }: {
   reply: ReturnType<typeof useWidgetReply>;
   live: boolean;
-  acted: boolean;
+  waiting: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <ReplyRow
       value={reply.draft}
       onChange={reply.setDraft}
-      placeholder={t(replyPlaceholder(live, acted))}
+      placeholder={t(replyPlaceholder(live, waiting))}
       disabled={!live}
-      onSend={acted ? reply.followUp : undefined}
-      maxLength={acted ? undefined : AGENT_WIDGET_LIMITS.note}
+      onSend={reply.followUp}
+      maxLength={waiting ? AGENT_WIDGET_LIMITS.note : undefined}
     />
   );
 }
@@ -347,7 +330,6 @@ function AgentWidgetView(props: NodeViewProps) {
 function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   const { t } = useTranslation();
   const host = usePromptWidgetHost();
-  const { HarnessLogo } = host.slots;
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   const { widgetId, taskId } = attrs;
   const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
@@ -368,17 +350,17 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   const harnessId = round.task?.harnessId ?? session?.harnessId;
   const acted = attrs.turnId !== null;
   const running = acted && replyRunning(round.turn);
-  const header = (heading: ReactNode, options: HeaderOptions = {}) => (
+  const waiting = face.waiting(state as never);
+  const header = (heading: ReactNode) => (
     <WidgetHeader
       heading={heading}
-      options={options}
       harnessId={harnessId}
       session={session}
       onOpenChat={(intent) => host.openAgentTab(taskId, intent)}
       onRemove={() => props.deleteNode()}
     />
   );
-  const composer = running ? null : <WidgetReplyRow reply={reply} live={live} acted={acted} />;
+  const composer = running ? null : <WidgetReplyRow reply={reply} live={live} waiting={waiting} />;
   const { Face } = face;
   return (
     // not-prose: the widget is chrome in the document's flow, in the
@@ -394,7 +376,7 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
     >
       <section
         aria-label={t(face.label)}
-        className={cn("flex flex-col rounded-lg border text-foreground", cardClass(acted, running, round.turn?.status === "error"))}
+        className={cn("flex flex-col rounded-lg border text-foreground", cardClass(waiting, running, round.turn?.status === "error"))}
       >
         <Face
           data={data as never}
@@ -412,7 +394,6 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
                 turn={round.turn}
                 entries={entries}
                 permissions={round.pendingPermissions}
-                mark={harnessId && <HarnessLogo harnessId={harnessId} className="size-3" />}
               />
             )
           }
