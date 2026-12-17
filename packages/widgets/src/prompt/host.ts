@@ -132,6 +132,9 @@ export interface PromptWidgetHost {
   /** A turn's recorded round (MET-251): what was sent, how it stands, and
    *  once settled what it left behind — what outlives the turn's rows. */
   useStoredRound(turnId: string | null): StoredRound | undefined;
+  /** The newest round recorded under a widget's id, as it changes (none
+   *  for a null id). */
+  useWidgetRound(widgetId: string | null): StoredRound | undefined;
   cancelTask(taskId: string): void;
   /** Answer a session's permission request with one of its options. */
   respondPermission(taskId: string, requestId: string, optionId: string): void;

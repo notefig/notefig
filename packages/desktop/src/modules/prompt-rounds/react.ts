@@ -38,3 +38,19 @@ export function useStoredRound(turnId: string | null): StoredRound | undefined {
   const row = rows[0];
   return useMemo(() => (row ? storedRoundOf(row) : undefined), [row]);
 }
+
+/** The newest round recorded under a widget's id, as it changes (none for
+ *  a null id). */
+export function useWidgetRound(widgetId: string | null): StoredRound | undefined {
+  const { promptRounds } = useCore();
+  const key = widgetId ?? " none";
+  const { data: rows = [] } = useLiveQuery(
+    (q) => q.from({ round: promptRounds.collection }).where(({ round }) => eq(round.blobId, key)),
+    [key],
+  );
+  const newest = rows.reduce<(typeof rows)[number] | undefined>(
+    (last, row) => (!last || row.startedAt > last.startedAt ? row : last),
+    undefined,
+  );
+  return useMemo(() => (newest ? storedRoundOf(newest) : undefined), [newest]);
+}

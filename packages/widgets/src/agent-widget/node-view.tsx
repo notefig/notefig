@@ -373,9 +373,14 @@ function AgentWidgetView({
  * back after a reload, as a prompt widget's is), its turn's live rows, and
  * whether its session can still take a reply.
  */
-function useWidgetRoundState(host: PromptWidgetHost, taskId: string, turnId: string | null) {
+function useWidgetRoundState(host: PromptWidgetHost, widgetId: string, taskId: string, fileTurnId: string | null) {
   // The round of the turn its file names, never another's: a copy, or a
-  // file put back to an older answer, shows its own.
+  // file put back to an older answer, shows its own. A file naming none
+  // may have missed the write that would have (closed before it was
+  // saved): the widget's newest recorded round then, so it isn't answered
+  // twice.
+  const newest = host.useWidgetRound(fileTurnId === null ? widgetId : null);
+  const turnId = fileTurnId ?? newest?.turnId ?? null;
   const stored = host.useStoredRound(turnId);
   const round = host.useRound({ turnId, taskId });
   const live = useReachable(host, taskId, round.task);
@@ -398,7 +403,7 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   const { widgetId, taskId } = attrs;
   const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
-  const { stored, round, entries, live, acted, running, failed } = useWidgetRoundState(host, taskId, attrs.turnId);
+  const { stored, round, entries, live, acted, running, failed } = useWidgetRoundState(host, widgetId, taskId, attrs.turnId);
   const reply = useWidgetReply({
     props,
     widgetId,
@@ -491,8 +496,8 @@ export function createAgentWidgetView(
     addProseMirrorPlugins() {
       const { prompts } = this.options;
       const roundOf = (node: PMNode) => {
-        const { widgetId, turnId } = node.attrs as { widgetId: string | null; turnId: string | null };
-        return widgetId && turnId ? { blobId: widgetId, turnId } : null;
+        const { widgetId, turnId, taskId } = node.attrs as Record<string, string | null>;
+        return widgetId && turnId && taskId ? { blobId: widgetId, turnId, taskId } : null;
       };
       return [
         agentWidgetKeysPlugin(base.name),
@@ -500,7 +505,12 @@ export function createAgentWidgetView(
         // speaking); back (an undo), it is on it again.
         widgetRemovalsPlugin({
           nodeName: base.name,
-          idOf: (node) => (node.attrs.widgetId as string | null) ?? null,
+          // By its round, not its id alone: a copy acted on is a round of
+          // its own, left when the copy goes though the original stays.
+          idOf: (node) => {
+            const round = roundOf(node);
+            return round && `${round.blobId}:${round.turnId}`;
+          },
           removed: (node) => {
             const round = roundOf(node);
             if (round) prompts.roundLeft(round);
