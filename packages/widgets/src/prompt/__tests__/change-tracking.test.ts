@@ -26,7 +26,7 @@ const schema = new Schema({
   nodes: {
     doc: { content: "block+" },
     paragraph: { group: "block", content: "text*", toDOM: () => ["p", 0] },
-    [PROMPT_NODE_NAME]: { group: "block", atom: true, toDOM: () => ["div"] },
+    [PROMPT_NODE_NAME]: { group: "block interactionWidget", atom: true, toDOM: () => ["div"] },
     text: {},
   },
 });

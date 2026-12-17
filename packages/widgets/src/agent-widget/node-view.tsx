@@ -514,7 +514,7 @@ export function createAgentWidgetView(
         // Gone from the document, it leaves its round (no longer listed as
         // speaking); back (an undo), it is on it again.
         widgetRemovalsPlugin({
-          nodeName: base.name,
+          matches: (node) => node.type.name === base.name,
           // By its round, not its id alone: a copy acted on is a round of
           // its own, left when the copy goes though the original stays.
           idOf: (node) => {

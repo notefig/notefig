@@ -38,7 +38,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { AiPromptNodeBase, PromptDraftNodeBase, PROMPT_NODE_NAME } from "./node";
+import { AiPromptNodeBase, isInteractionWidget, PromptDraftNodeBase, PROMPT_NODE_NAME } from "./node";
 import { ENTERED_FROM_ABOVE } from "./state";
 import { UI_ONLY_TRANSACTION_META } from "../define-widget";
 import {
@@ -168,7 +168,7 @@ function draftExitTarget(state: EditorState, dir: -1 | 1): Selection | null {
   const { $from } = state.selection;
   let widgetDepth = -1;
   for (let d = $from.depth; d > 0; d--) {
-    if ($from.node(d).type.name === PROMPT_NODE_NAME) {
+    if (isInteractionWidget($from.node(d))) {
       widgetDepth = d;
       break;
     }
@@ -195,7 +195,7 @@ function gapBesideWidgetTr(
   if (!(selection instanceof GapCursor)) return null;
   const { $from } = selection;
   const beside = [$from.nodeBefore, $from.nodeAfter].some(
-    (node) => node?.type.name === PROMPT_NODE_NAME,
+    (node) => isInteractionWidget(node),
   );
   if (!beside) return null;
   const dir = $from.pos < oldState.selection.from ? -1 : 1;
@@ -223,7 +223,7 @@ function draftEntryTarget(
   const { $from } = state.selection;
   const $edge = state.doc.resolve(dir < 0 ? $from.before(1) : $from.after(1));
   const neighbour = dir < 0 ? $edge.nodeBefore : $edge.nodeAfter;
-  if (neighbour?.type.name !== PROMPT_NODE_NAME) return null;
+  if (!neighbour || !isInteractionWidget(neighbour)) return null;
   const target = Selection.near($edge, dir);
   if (!selectionDraft({ selection: target })) return null;
   const widgetPos = dir < 0 ? $edge.pos - neighbour.nodeSize : $edge.pos;

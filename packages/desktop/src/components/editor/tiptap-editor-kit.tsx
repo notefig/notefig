@@ -9,7 +9,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import CharacterCount from "@tiptap/extension-character-count";
 import { EditorImage } from "./editor-image-node";
 import { FrontmatterNode } from "./frontmatter-node";
-import { NodeIndex, widgetRendererNodes, PROMPT_DRAFT_NODE_NAME, PROMPT_NODE_NAME, selectWidget } from "@notefig/widgets";
+import { NodeIndex, widgetRendererNodes, PROMPT_DRAFT_NODE_NAME, isInteractionWidget, selectWidget } from "@notefig/widgets";
 // By path, not through the barrel: @pierre/diffs registers custom elements
 // on import, and the barrel also loads in the markdown worker, which has none.
 import { codeHighlight } from "@notefig/widgets/code-highlight";
@@ -205,7 +205,7 @@ const LeaveSelectAll = Extension.create({
       const tr = state.tr.setSelection(edge);
       const { $from } = edge;
       for (let depth = $from.depth; depth > 0; depth--) {
-        if ($from.node(depth).type.name === PROMPT_NODE_NAME) selectWidget(tr, $from.before(depth));
+        if (isInteractionWidget($from.node(depth))) selectWidget(tr, $from.before(depth));
       }
       view.dispatch(tr.scrollIntoView());
       return true;
