@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProposalField } from "../kinds/proposal/kind";
 import {
+  answerProposal,
   composeProposalReply,
   formatProposalValue,
   proposalValues,
@@ -66,5 +67,20 @@ describe("composeProposalReply", () => {
     expect(formatProposalValue({}, ["a", "b"])).toBe("a, b");
     expect(formatProposalValue({ unit: "days" }, 2)).toBe("2 days");
     expect(formatProposalValue({}, 2.5)).toBe("2.5");
+  });
+});
+
+describe("answerProposal", () => {
+  it("records the values sent, the decision and the note, and sends them with the note last", () => {
+    const data = { title: "Ticket", fields: FIELDS };
+    const answered = answerProposal(data, { values: ["Renamed", "High"] }, true, " soon ");
+    expect(answered.state).toEqual({
+      values: ["Renamed", "High", ["Feature"], 3, "One.\n\n- two"],
+      decision: "accepted",
+      note: "soon",
+    });
+    expect(answered.reply.startsWith("Accepted, with these values:")).toBe(true);
+    expect(answered.reply.endsWith("\n\nsoon")).toBe(true);
+    expect(answerProposal(data, null, false, "").state).toEqual({ values: agents, decision: "declined" });
   });
 });

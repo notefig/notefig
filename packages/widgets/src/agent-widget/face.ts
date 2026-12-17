@@ -23,7 +23,7 @@ export interface AgentWidgetFaceProps<Data, State> {
    *  `heading`, then the session's tag and Remove. */
   header(heading: ReactNode): ReactNode;
   /** What is typed in the reply row: while it waits on the user, the note
-   *  that goes with the answer (Enter alone sends it as a reply). */
+   *  that goes with the answer (Enter there answers, by `submit`). */
   note: string;
   /** The reply row, the card's last row, as the prompt widget's. */
   composer: ReactNode;
@@ -38,4 +38,7 @@ export interface AgentWidgetFace<Data = never, State = never> {
   Face: ComponentType<AgentWidgetFaceProps<Data, State>>;
   /** Whether it still waits on the user: the card is raised until then. */
   waiting(state: State | null): boolean;
+  /** Enter in the reply row while it waits: the answer it gives, as its
+   *  own submit would, with the typed `note` at the end of the reply. */
+  submit(data: Data, state: State | null, note: string): { state: State; reply: string };
 }

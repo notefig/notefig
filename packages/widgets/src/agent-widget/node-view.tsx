@@ -306,17 +306,21 @@ function replyPlaceholder(live: boolean, waiting: boolean): string {
   return waiting ? "agentWidgetNote" : "promptBlobReply";
 }
 
-/** The reply row as the widget's moment wants it: Enter sends what is
- *  typed, as the prompt widget's does. While the widget waits, it is also
- *  the note an answer takes along; nothing to type once the session is gone. */
+/** The reply row as the widget's moment wants it: while the widget waits,
+ *  the note its answer takes along, and Enter answers (`onSubmit`, as the
+ *  face's own submit, the note at the reply's end); once answered, Enter
+ *  sends what is typed, as the prompt widget's does; nothing to type once
+ *  the session is gone. */
 function WidgetReplyRow({
   reply,
   live,
   waiting,
+  onSubmit,
 }: {
   reply: ReturnType<typeof useWidgetReply>;
   live: boolean;
   waiting: boolean;
+  onSubmit: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -325,7 +329,7 @@ function WidgetReplyRow({
       onChange={reply.setDraft}
       placeholder={t(replyPlaceholder(live, waiting))}
       disabled={!live}
-      onSend={reply.followUp}
+      onSend={waiting ? onSubmit : reply.followUp}
       maxLength={waiting ? AGENT_WIDGET_NOTE_LIMIT : undefined}
     />
   );
@@ -426,7 +430,12 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
       onRemove={() => props.deleteNode()}
     />
   );
-  const composer = running ? null : <WidgetReplyRow reply={reply} live={live} waiting={waiting} />;
+  const submit = () => {
+    if (!live) return;
+    const answered = face.submit(data as never, state as never, reply.draft);
+    reply.act(answered.state, answered.reply);
+  };
+  const composer = running ? null : <WidgetReplyRow reply={reply} live={live} waiting={waiting} onSubmit={submit} />;
   const { Face } = face;
   return (
     // not-prose: the widget is chrome in the document's flow, in the

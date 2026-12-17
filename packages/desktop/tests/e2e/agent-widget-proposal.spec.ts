@@ -321,21 +321,20 @@ test.describe("agent widgets: proposal", () => {
     await expect(editor.locator("[data-agent-widget-kind]")).toHaveCount(0);
   });
 
-  test("Enter in the reply row, before answering, sends the note as a reply; the proposal still waits", async ({
-    page,
-  }) => {
+  test("Enter in the reply row, before answering, accepts: the values, then what was typed", async ({ page }) => {
     const { proposal, file } = await placed(page, "note");
     const replyRow = proposal.locator("[data-agent-widget-reply]");
     await replyRow.fill("Make it urgent first");
     await replyRow.press("Enter");
     const reply = await sentReply(page);
-    expect(reply).toMatch(/^\[Widget proposal w_[a-z0-9]+ "New Linear ticket" in notes\.md\]\n\nMake it urgent first$/);
+    expect(reply).toMatch(/^\[Widget proposal w_[a-z0-9]+ "New Linear ticket" in notes\.md\]\n\nAccepted, with these values:\n/);
+    expect(reply).toMatch(/\n\nMake it urgent first$/);
+    // Answered, as by Accept: the form gone, the decision in the file.
+    await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
+    await expect(answer(proposal, "accept")).toHaveCount(0);
+    await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
+    expect(await fileText(page, file)).toContain('"note": "Make it urgent first"');
     await expect(replyRow).toHaveValue("");
-    // Still open: its fields and answers are there, and nothing decided in the file.
-    await expect(proposal.locator('[data-proposal="open"]')).toBeVisible();
-    await expect(answer(proposal, "accept")).toBeVisible();
-    await expect(proposal.locator("[data-reply-status]")).toBeVisible();
-    expect(await fileText(page, file)).not.toContain('"decision"');
   });
 
   test("⌥↑/⌥↓ jump between every widget, onto a proposal's reply row", async ({ page }) => {

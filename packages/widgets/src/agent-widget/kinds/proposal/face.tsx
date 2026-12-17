@@ -4,8 +4,9 @@
  * the prompt widget's question does: the title as the heading, the values
  * under it as label and value, the answers as the same chips its options
  * are (⌥⇧ and a digit), and the reply row last, for a note that goes with
- * the answer. Accept or Decline sends the session the reply (./answer.ts);
- * the agent acts only on an Accepted one, with the values it lists.
+ * the answer. Accept or Decline sends the session the reply (./answer.ts),
+ * and so does Enter in the reply row, as Accept with what was typed at its
+ * end; the agent acts only on an Accepted one, with the values it lists.
  *
  * The edits are written into the widget's state as they're made, so they
  * are in the file: a reload, or another machine, shows them.
@@ -26,7 +27,7 @@ import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
 import { composing, WIDGET_ENTRY, WIDGET_FIELD, WIDGET_ITEM } from "../../caret";
-import { composeProposalReply, formatProposalValue, proposalValues } from "./answer";
+import { answerProposal, formatProposalValue, proposalValues } from "./answer";
 
 type Props = AgentWidgetFaceProps<ProposalData, ProposalState>;
 
@@ -44,7 +45,9 @@ function OpenProposal({ data, state, update, act, live, header, note, composer, 
     update({ ...state, values: next });
   };
   const answer = (accepted: boolean) => {
-    if (live) act(answeredState(values, accepted, note), composeProposalReply({ fields: data.fields, values, accepted, note }));
+    if (!live) return;
+    const answered = answerProposal(data, state, accepted, note);
+    act(answered.state, answered.reply);
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -79,7 +82,8 @@ function OpenProposal({ data, state, update, act, live, header, note, composer, 
           </div>
         )}
       </div>
-      {/* The session's reply to a note sent on its own, before answering. */}
+      {/* Only a file from before Enter answered: a note it sent alone,
+          still shown (running, its permissions, how it ended). */}
       {reply}
       {composer}
     </div>
@@ -101,12 +105,6 @@ function AnsweredProposal({
       {composer}
     </div>
   );
-}
-
-/** What answering records: the values sent, the decision, the note. */
-function answeredState(values: ProposalValue[], accepted: boolean, note: string): ProposalState {
-  const typed = note.trim();
-  return { values, decision: accepted ? "accepted" : "declined", ...(typed ? { note: typed } : {}) };
 }
 
 /** The heading: the title, muted, as the prompt widget's heading reads. */

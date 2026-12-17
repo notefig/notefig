@@ -4,6 +4,7 @@
  */
 import {
   proposalValueFits,
+  type ProposalData,
   type ProposalField,
   type ProposalState,
   type ProposalValue,
@@ -73,4 +74,21 @@ function shownValue(field: ProposalField, value: ProposalValue): string {
     .split("\n")
     .map((line) => `    ${line}`)
     .join("\n")}`;
+}
+
+/** Answering: what it records (the values sent, the decision, the note)
+ *  and the reply it sends. Accept, Decline and Enter in the reply row all
+ *  answer through this. */
+export function answerProposal(
+  data: ProposalData,
+  state: ProposalState | null,
+  accepted: boolean,
+  note: string,
+): { state: ProposalState; reply: string } {
+  const values = proposalValues(data.fields, state);
+  const typed = note.trim();
+  return {
+    state: { values, decision: accepted ? "accepted" : "declined", ...(typed ? { note: typed } : {}) },
+    reply: composeProposalReply({ fields: data.fields, values, accepted, note }),
+  };
 }
