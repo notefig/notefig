@@ -73,7 +73,7 @@ function caretHandlers(view: EditorView, getPos: () => number | undefined) {
 }
 
 /** The line a reply opens with: which widget, in which document. */
-export function agentWidgetReplyHeading(args: {
+function agentWidgetReplyHeading(args: {
   kind: string;
   widgetId: string;
   title: string;

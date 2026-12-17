@@ -48,11 +48,6 @@ function referencePos(editor: Editor): number {
   return editor.state.selection.from;
 }
 
-/**
- * Resolve which widget position to jump to. Widgets are returned in document
- * order by `collectWidgets`. Next/previous wrap around the document because
- * the user asked to move, not to be told there are no more widgets.
- */
 /** The position of the agent widget whose node view holds `element`. */
 function widgetPosOf(editor: Editor, element: Element): number | null {
   let found: number | null = null;
@@ -75,6 +70,11 @@ function navigableWidgets(doc: PMNode): Array<{ pos: number; node: PMNode }> {
   return found;
 }
 
+/**
+ * Resolve which widget position to jump to, among every widget in document
+ * order. Next/previous wrap around the document because the user asked to
+ * move, not to be told there are no more widgets.
+ */
 function resolveTargetPos(editor: Editor, direction: Direction, from?: number): number | null {
   const widgets = navigableWidgets(editor.state.doc);
   if (widgets.length === 0) return null;

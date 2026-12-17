@@ -1,7 +1,7 @@
 /**
  * What becomes of a widget's reply, under its heading: while the session
- * works, the agent's latest words, else what was sent (as the prompt
- * widget shows its sent prompt); once done, the agent's answer.
+ * works, the agent's latest words, else where the reply is; once done,
+ * the agent's answer, from the round's record after a reload.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { act, createElement } from "react";
@@ -73,6 +73,10 @@ describe("ReplyStatus", () => {
 
   it("shows where a reply is while the turn runs, before the agent's words", () => {
     expect(render("running").textContent).toContain("agentWidgetSent");
+  });
+
+  it("shows nothing once neither the turn nor its record is left (kept a week)", () => {
+    expect(render(null).textContent).toBe("");
   });
 
   it("never shows what was sent", () => {

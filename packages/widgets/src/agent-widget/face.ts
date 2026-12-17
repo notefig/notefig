@@ -1,5 +1,6 @@
 /**
- * What a kind of agent widget draws, and what the one node view hands it.
+ * What a kind of agent widget draws, and what its node view (made for each
+ * kind by `createAgentWidgetView`) hands it.
  * A face draws the kind's data and the user's state; everything shared —
  * reading the file, the session it answers to, the reply's heading, writing
  * the state back, the card, the heading row's chrome, the reply row and

@@ -25,7 +25,7 @@ import { replaceComments } from "../comment-markers";
 
 /** The schema group every agent widget's node is in: what tells one apart
  *  from the document's other nodes, whatever its kind. */
-export const AGENT_WIDGET_GROUP = "agentWidget";
+const AGENT_WIDGET_GROUP = "agentWidget";
 
 /** The node a kind's instances are: `agentWidgetProposal` for "proposal". */
 export function agentWidgetNodeName(kind: string): string {

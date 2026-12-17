@@ -4,8 +4,8 @@
  * view and keys — from what is the kind's alone (its definition and its
  * face). Everything shared lives behind this: the comment format
  * (./marker-codec.ts), the node and its parsing (./node.ts), the card, the
- * heading, the reply row, the session it answers to and the record of what
- * was sent (./node-view.tsx), the caret through its fields (./caret.ts)
+ * heading, the reply row, the session it answers to and the round each
+ * reply starts (./node-view.tsx), the caret through its fields (./caret.ts)
  * and its keys (./interactions.ts). A kind's folder holds what is its own:
  *
  *     export const proposalWidget = createAgentWidget(proposalKind, {

@@ -30,7 +30,7 @@ const text = (what: string, limit: number) =>
  * gives the agent for it. The type decides the value's shape and the
  * control the user edits it with.
  */
-export const PROPOSAL_FIELD_TYPES = {
+const PROPOSAL_FIELD_TYPES = {
   text: "one line of plain text (a title, a name, an address) — the default",
   markdown: "longer text, markdown allowed (a description, a message body)",
   tags: "short labels (labels, recipients): `value` is an array of strings",
@@ -78,7 +78,7 @@ const ProposalFieldSchema = z
 export type ProposalField = z.infer<typeof ProposalFieldSchema>;
 
 /** The kind of value a field of `type` holds. */
-export function proposalValueShape(type: ProposalFieldType): "string" | "number" | "array" {
+function proposalValueShape(type: ProposalFieldType): "string" | "number" | "array" {
   if (type === "tags") return "array";
   if (type === "number") return "number";
   return "string";
@@ -134,6 +134,8 @@ export type ProposalData = z.infer<typeof ProposalDataSchema>;
 const ProposalStateSchema = z.object({
   values: z.array(ProposalValueSchema).optional(),
   decision: z.enum(["accepted", "declined"]).optional(),
+  // The note that went with the answer: shown nowhere now (the reply
+  // carried it), kept as the file's record of what was answered.
   note: z.string().max(PROPOSAL_LIMITS.note).optional(),
 });
 

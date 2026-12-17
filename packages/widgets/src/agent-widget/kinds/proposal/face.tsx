@@ -79,15 +79,14 @@ function OpenProposal({ data, state, update, act, live, header, note, composer, 
           </div>
         )}
       </div>
-      {/* A note sent on its own, before answering: what the session made of it. */}
+      {/* The session's reply to a note sent on its own, before answering. */}
       {reply}
       {composer}
     </div>
   );
 }
 
-/** Answered: the title, what was sent and what became of it, and the
- *  reply row. */
+/** Answered: the title, what became of the answer, and the reply row. */
 function AnsweredProposal({
   data,
   header,

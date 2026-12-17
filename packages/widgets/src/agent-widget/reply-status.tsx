@@ -73,6 +73,10 @@ function ReplyOutcome({
       </div>
     );
   }
+  // No turn row and no record: the turn is long over (its record kept a
+  // week), or this machine never saw it. The file still says it was
+  // answered; nothing more is known.
+  if (!status && !turn) return null;
   if (!status) {
     return (
       <p className="truncate px-2 pb-1.5 text-[0.6875rem] text-muted-foreground" data-reply-status="sent">
