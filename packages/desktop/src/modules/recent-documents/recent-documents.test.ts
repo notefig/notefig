@@ -28,6 +28,17 @@ describe("recent documents", () => {
     });
   });
 
+  it("keeps a moved document's place in the list, at its new path", async () => {
+    await recent.touch("/ws/a/untitled.md", 10);
+    await recent.touch("/ws/a/two.md", 20);
+    await recent.move([{ from: "/ws/a/untitled.md", to: "/ws/a/plan.md" }]);
+    const rows = [...recent.collection.values()];
+    expect(rows.map((r) => [r.path, r.lastOpenedAt]).sort()).toEqual([
+      ["/ws/a/plan.md", 10],
+      ["/ws/a/two.md", 20],
+    ]);
+  });
+
   it("stores a touched document and moves a re-touched one to the front", async () => {
     await recent.touch("/ws/a/one.md", 10);
     await recent.touch("/ws/a/two.md", 20);

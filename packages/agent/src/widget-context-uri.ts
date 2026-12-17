@@ -11,7 +11,11 @@
 const WIDGET_CONTEXT_SCHEME = "notefig://widget-context";
 
 export interface WidgetContextRef {
-  /** Workspace-relative document path. */
+  /** The prompt widget that sent it: the app reads its document's path at
+   *  read time, so a file renamed or moved since the send still resolves.
+   *  Absent on links from before it was kept. */
+  blobId?: string;
+  /** Workspace-relative document path, as it was at send. */
   path: string;
   /** Raw ProseMirror position at send time, used as-is at read time — no
    *  fuzzy re-anchoring (see document-outline.ts). */
@@ -26,6 +30,7 @@ export interface WidgetContextRef {
 
 export function encodeWidgetContextUri(ref: WidgetContextRef): string {
   const params = new URLSearchParams({ path: ref.path, pos: String(ref.pos) });
+  if (ref.blobId) params.set("widget", ref.blobId);
   if (ref.selectedRange) {
     params.set("from", String(ref.selectedRange.from));
     params.set("to", String(ref.selectedRange.to));
@@ -53,5 +58,6 @@ export function decodeWidgetContextUri(
     Number.isFinite(to)
       ? { selectedRange: { from, to } }
       : {};
-  return { path, pos, ...range };
+  const blobId = params.get("widget");
+  return { ...(blobId ? { blobId } : {}), path, pos, ...range };
 }

@@ -11,6 +11,11 @@ describe("encodeWidgetContextUri / decodeWidgetContextUri", () => {
     expect(decodeWidgetContextUri(uri)).toEqual({ path: "notes.md", pos: 42 });
   });
 
+  it("round-trips the sending widget, which the app resolves to its document's path now", () => {
+    const uri = encodeWidgetContextUri({ blobId: "blob_1", path: "notes.md", pos: 3 });
+    expect(decodeWidgetContextUri(uri)).toEqual({ blobId: "blob_1", path: "notes.md", pos: 3 });
+  });
+
   it("round-trips paths with characters that need escaping", () => {
     const uri = encodeWidgetContextUri({
       path: "some folder/a doc.md",

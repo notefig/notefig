@@ -179,9 +179,14 @@ export class DocumentSync {
    *  the bytes of what didn't change. */
   private saved: SavedFile | null = null;
 
-  /** Persists a serialization and its hash; assigned by the editor-side
-   *  hook. */
-  writer: ((markdown: string, hash: string) => Promise<void>) | null = null;
+  /** Persists a serialization and its hash to `target`; assigned by the
+   *  editor-side hook. */
+  writer: ((markdown: string, hash: string, target: string) => Promise<void>) | null =
+    null;
+
+  /** Where saves land: the document's path, until the file moves out from
+   *  under its editor (`retargetDocumentSync`). */
+  target: string;
 
   /** Resolvers waiting for the pipeline to drain (whenClean). */
   private cleanWaiters: (() => void)[] = [];
@@ -192,7 +197,9 @@ export class DocumentSync {
    * after disposal on the tab-close path, when the snapshot is gone. */
   flushPendingEdits: (() => void) | null = null;
 
-  constructor(readonly path: string) {}
+  constructor(readonly path: string) {
+    this.target = path;
+  }
 
   /** Whether a save is pending/in-flight for this document. */
   isDirty(): boolean {
@@ -312,7 +319,7 @@ export class DocumentSync {
         this.lastMarkdown = markdown;
         this.lastHash = hash;
         this.saved = saved;
-        await this.writer?.(markdown, hash);
+        await this.writer?.(markdown, hash, this.target);
       } while (this.dirty);
     } catch (error) {
       console.error(`Autosave failed for ${this.path}:`, error);
@@ -348,6 +355,13 @@ export function flushDocumentSync(path: string): void {
   documentSyncs.get(path)?.flushPendingEdits?.();
 }
 
+
+/** The file at `path` moved to `target` under its open editor: saves still
+ *  in its pipeline land at `target`, never resurrecting `path`. */
+export function retargetDocumentSync(path: string, target: string): void {
+  const sync = documentSyncs.get(path);
+  if (sync) sync.target = target;
+}
 
 /** Resolves once the path's save pipeline is drained (immediately when no
  * sync exists). Capture BEFORE disposing the editor — see whenClean. */

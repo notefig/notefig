@@ -76,7 +76,10 @@ export interface SeenApi {
    *  two clocks. A backgrounded window has nothing in front, so a turn
    *  settling there needs attention. */
   recordSettledTurn(detail: CoreHookMap["agent:turn-settled"]): Promise<void>;
-  /** Boot: the one global listener, plus the window's focus. Returns the
+  /** Documents moved: what was seen of each is the new path's — a moved
+   *  document has nothing new in it for being moved. */
+  recordMoved(detail: CoreHookMap["files:moved"]): Promise<void>;
+  /** Boot: the global listeners, plus the window's focus. Returns the
    *  unsubscribe. */
   track(): () => void;
 }
@@ -156,6 +159,24 @@ export function createSeen({
         await api.markSeen(target, detail.at);
       }
     },
+    async recordMoved({ moves }) {
+      if (!seen.isReady()) await seen.preload();
+      const rows = moves.flatMap(({ from, to }) => {
+        const row = seen.get(seenKey({ kind: "document", id: from }));
+        return row ? [{ row, to: seenKey({ kind: "document", id: to }) }] : [];
+      });
+      if (rows.length === 0) return;
+      const writes = rows.map(({ row, to }) => {
+        const held = seen.get(to);
+        return held
+          ? seen.update(to, (draft) => {
+              draft.lastSeenAt = Math.max(draft.lastSeenAt, row.lastSeenAt);
+            })
+          : seen.insert({ id: to, lastSeenAt: row.lastSeenAt });
+      });
+      writes.push(seen.delete(rows.map(({ row }) => row.id)));
+      await Promise.all(writes.map((write) => write.isPersisted.promise));
+    },
     track() {
       const onFocus = () => {
         windowFocused = true;
@@ -172,11 +193,17 @@ export function createSeen({
           console.error("Failed to mark a settled turn seen:", error);
         });
       });
+      const stopMoved = hooks.on("files:moved", (detail) => {
+        void api.recordMoved(detail).catch((error) => {
+          console.error("Failed to move what was seen of a document:", error);
+        });
+      });
       return () => {
         window.removeEventListener("focus", onFocus);
         window.removeEventListener("blur", onBlur);
         windowFocused = true;
         stopSettled();
+        stopMoved();
       };
     },
   };

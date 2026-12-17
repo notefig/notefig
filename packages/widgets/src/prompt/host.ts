@@ -33,7 +33,11 @@ import type { OpenIntent } from "@notefig/ui/open-intent";
 
 /** Where in the document a widget's prompt was sent from. */
 export interface WidgetPromptTarget {
-  /** Workspace-relative document path (absolute if outside the workspace). */
+  /** The widget that sent it: where its document is now, whatever the file
+   *  is called by the time the agent asks. */
+  blobId: string;
+  /** Workspace-relative document path (absolute if outside the workspace),
+   *  as it was at send. */
   path: string;
   /** Document position the widget sat at when the prompt was sent. */
   pos: number;

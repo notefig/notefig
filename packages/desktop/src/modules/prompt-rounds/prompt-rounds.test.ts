@@ -247,12 +247,64 @@ describe("prompt rounds", () => {
     expect(isLiveRound(rounds[2])).toBe(false);
   });
 
+  it("moves the rounds sent from a document, and their review ranges, with it", async () => {
+    await rounds.recordStarted({ ...started("t1"), blobId: "blob_1" }, 10);
+    await rounds.recordStarted(
+      { ...started("t2"), blobId: "blob_2", documentPath: "/ws/a/other.md" },
+      11,
+    );
+    const changes = [{ blobId: "blob_1", turnId: "t1", from: 1, to: 4 }];
+    rounds.reviewRanges.save("/ws/a/doc.md", { fingerprint: "f1", changes });
+    await vi.waitFor(() => expect(rounds.collection.get("t1")?.changes).toHaveLength(1));
+
+    await rounds.recordMoved({
+      workspacePath: "/ws/a",
+      moves: [{ from: "/ws/a/doc.md", to: "/ws/a/notes/plan.md" }],
+    });
+
+    expect(rounds.collection.get("t1")?.documentPath).toBe("/ws/a/notes/plan.md");
+    expect(rounds.collection.get("t2")?.documentPath).toBe("/ws/a/other.md");
+    const saved = await rounds.reviewRanges.loadAll();
+    expect(saved.get("/ws/a/doc.md")).toBeUndefined();
+    expect(saved.get("/ws/a/notes/plan.md")).toEqual({ fingerprint: "f1", changes });
+    // What the Everything view lists names the new path (MET-262).
+    expect(
+      derivePromptRounds([...rounds.collection.values()], open, []).map(
+        (round) => round.documentPath,
+      ),
+    ).toEqual(["/ws/a/other.md", "/ws/a/notes/plan.md"]);
+  });
+
+  it("keeps the newer ranges when the moved document's were saved under its new path already", async () => {
+    await rounds.recordStarted({ ...started("t1"), blobId: "blob_1" }, 10);
+    const older = [{ blobId: "blob_1", turnId: "t1", from: 1, to: 4 }];
+    const newer = [{ blobId: "blob_1", turnId: "t1", from: 5, to: 8 }];
+    rounds.reviewRanges.save("/ws/a/doc.md", { fingerprint: "old", changes: older });
+    await vi.waitFor(() => expect(rounds.collection.get("t1")?.changes).toHaveLength(1));
+    rounds.reviewRanges.save("/ws/a/plan.md", { fingerprint: "new", changes: newer });
+    await vi.waitFor(() => expect(rounds.collection.get("t1")?.changes).toHaveLength(2));
+    await rounds.recordMoved({
+      workspacePath: "/ws/a",
+      moves: [{ from: "/ws/a/doc.md", to: "/ws/a/plan.md" }],
+    });
+    expect(rounds.collection.get("t1")?.changes).toEqual([
+      { documentPath: "/ws/a/plan.md", fingerprint: "new", ranges: [{ from: 5, to: 8 }] },
+    ]);
+  });
+
   it("the boot listener records rounds from the app events", async () => {
     const stop = rounds.track();
     hooks.emit("widget:round-started", started("t9"));
     await vi.waitFor(() => expect(rounds.collection.get("t9")).toBeDefined());
     hooks.emit("agent:turn-settled", { taskId: "task_1", turnId: "t9", status: "completed", at: 1 });
     await vi.waitFor(() => expect(rounds.collection.get("t9")?.status).toBe("completed"));
+    hooks.emit("files:moved", {
+      workspacePath: "/ws/a",
+      moves: [{ from: "/ws/a/doc.md", to: "/ws/a/moved.md" }],
+    });
+    await vi.waitFor(() =>
+      expect(rounds.collection.get("t9")?.documentPath).toBe("/ws/a/moved.md"),
+    );
     stop();
   });
 });

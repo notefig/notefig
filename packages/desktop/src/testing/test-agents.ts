@@ -78,6 +78,8 @@ export function testAgents(
       succeeded: files.map((file) => file.path),
       failed: [],
     }),
+    moveFile: async () => ({ ok: true, value: undefined }),
+    getMetadata: async () => ({ succeeded: [], failed: [] }),
   };
   const editors = createEditors();
   const documents = createDocuments({ fs, openFiles: () => [], editors });
@@ -103,6 +105,8 @@ export function testAgents(
       editors,
       // Not syncing: nothing is claimed, nothing refused.
       sync: { state: () => INITIAL_SYNC_STATE, claimWrite: async () => null },
+      // No widget mounted: a context link resolves its send-time path.
+      promptWidgets: { get: () => ({ documentPath: null }) },
     }),
     agents: () => agents!,
     hooks,

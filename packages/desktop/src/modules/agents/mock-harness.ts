@@ -35,6 +35,8 @@ import type { WorkspaceFiles } from "@/modules/files";
 import {
   contentWatchIdFor,
   handleContentFileSystemChange,
+  handleMetadataFileSystemChange,
+  metadataWatchIdFor,
 } from "@/modules/files/file-sync";
 import { calculateContentHash } from "@/utils/hash";
 import {
@@ -53,7 +55,7 @@ type Json = any;
  *  its own tools writes it, and each workspace's files, whose watcher
  *  handler `notifyWatcher` drives. Handed in by the agent runtime. */
 export interface MockAgentHost {
-  fs: Pick<FileSystemSurface, "readFiles" | "writeFiles">;
+  fs: Pick<FileSystemSurface, "readFiles" | "writeFiles" | "moveFile" | "getMetadata">;
   filesOf(workspacePath: string): WorkspaceFiles;
 }
 
@@ -65,6 +67,22 @@ async function writeNatively(
 ): Promise<void> {
   const written = await host.fs.writeFiles([{ path, content }]);
   if (written.failed.length > 0) throw new Error(written.failed[0].message);
+}
+
+/** `MockTurnContext.moveNatively`: the move on disk, then the watcher's
+ *  rename event for it, as `mv` in a harness's shell reaches the app. */
+async function moveNatively(
+  host: MockAgentHost,
+  workspacePath: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const moved = await host.fs.moveFile(from, to);
+  if (!moved.ok) throw new Error(moved.error.message);
+  await handleMetadataFileSystemChange(host.filesOf(workspacePath), host.fs, {
+    watchId: metadataWatchIdFor(workspacePath),
+    changes: [{ type: "renamed", path: to, oldPath: from, isDirectory: false }],
+  });
 }
 
 /** `MockTurnContext.notifyWatcher`. */
@@ -416,6 +434,9 @@ export type MockTurnContext = {
   writeNatively: (path: string, content: string) => Promise<void>;
   /** Deliver a watcher event for `path` through the app's real handler. */
   notifyWatcher: (path: string) => Promise<void>;
+  /** Move a file the way a harness's shell does (`mv`): on disk, then the
+   *  watcher's rename event through the app's real handler. */
+  moveNatively: (from: string, to: string) => Promise<void>;
   /** Fires on `session/cancel`; scenarios should return promptly after. */
   signal: AbortSignal;
   /** The next message steered into this turn (its text), or null when none
@@ -1495,6 +1516,7 @@ function attachScenarioAgent(
         writeNatively: (path, content) =>
           writeNatively(needHost(), path, content),
         notifyWatcher: (path) => notifyWatcher(needHost(), workspacePath, path),
+        moveNatively: (from, to) => moveNatively(needHost(), workspacePath, from, to),
         nextSteer: async (timeoutMs) => {
           if (abort.signal.aborted) return null;
           const steered = await Promise.race([

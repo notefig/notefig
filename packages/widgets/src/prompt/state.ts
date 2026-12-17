@@ -195,7 +195,7 @@ export function widgetPromptTarget(params: {
     workspacePath: string,
     absolutePath: string,
   ) => string | undefined;
-}): WidgetPromptTarget {
+}): Omit<WidgetPromptTarget, "blobId"> {
   const {
     documentPath,
     workspacePath,
