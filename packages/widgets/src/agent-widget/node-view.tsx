@@ -113,11 +113,11 @@ function useReachable(host: PromptWidgetHost, taskId: string | null, row: unknow
   return reachable;
 }
 
-/** The card, as the prompt widget's in the same moment: raised while it
- *  asks or works, softened once settled. */
+/** The card, as the prompt widget's: raised (its card's own colour, not
+ *  the darker tint of a question waiting on an answer) while it asks or
+ *  works, softened once settled. */
 function cardClass(waiting: boolean, running: boolean, failed: boolean): string {
-  if (running) return blobCardClass("running", false);
-  if (waiting) return blobCardClass("needs-answer", false);
+  if (running || waiting) return blobCardClass("running", false);
   return failed ? blobCardClass("error", false) : blobCardClass("done", false);
 }
 
