@@ -23,7 +23,7 @@
  * was (the node keeps its source).
  */
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { useEffect, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { EditorView } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
@@ -94,10 +94,15 @@ function writeAttrs(props: NodeViewProps, attrs: Record<string, unknown>): void 
   view.dispatch(tr.setMeta("addToHistory", false));
 }
 
-/** Whether a task can still be prompted, as the host last answered; asked
- *  again whenever its session's row changes (it ended, it was removed). */
-function useReachable(host: PromptWidgetHost, taskId: string, row: unknown): boolean {
-  const [reachable, setReachable] = useState(true);
+/** What an answer leaves to put back if it is taken back. */
+const isRestore = (value: unknown): value is { state: unknown } =>
+  typeof value === "object" && value !== null && "state" in value;
+
+/** Whether a task can still be prompted, as the host last answered (null
+ *  until it has); asked again whenever its session's row changes (it
+ *  ended, it was removed). */
+function useReachable(host: PromptWidgetHost, taskId: string, row: unknown): boolean | null {
+  const [reachable, setReachable] = useState<boolean | null>(null);
   useEffect(() => {
     let current = true;
     void host.isTaskReachable(taskId).then((answer) => {
@@ -212,12 +217,18 @@ function AgentWidgetView({
  * answers and replies as sends to the session that placed it, and the
  * face's fields reached from the draft by the arrows.
  */
-function useInteractionKind({ props, attrs, face, title, data, state }: Readable): InteractionKind {
+function useInteractionKind({ props, attrs, face, title, data, state }: Readable): {
+  kind: InteractionKind;
+  reachable: boolean | null;
+} {
   const host = usePromptWidgetHost();
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   const { blobId, taskId } = attrs;
   const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
-  const live = useReachable(host, taskId, session);
+  // Until the host answers, taken as live: a widget isn't shown ended on a
+  // guess.
+  const reachable = useReachable(host, taskId, session);
+  const live = reachable !== false;
   const heading = agentWidgetReplyHeading({
     kind: attrs.kind,
     blobId,
@@ -234,14 +245,14 @@ function useInteractionKind({ props, attrs, face, title, data, state }: Readable
     shown: answer.shown ?? title,
     typed: note,
     onSent: () => writeAttrs(props, { state: answer.state, source: null }),
-    withdrawn: () => writeAttrs(props, { state: before, source: null }),
+    restore: { state: before },
   });
   const { Face } = face;
   const fieldsFrom = (direction: "up" | "down") => {
     const pos = props.getPos();
     return pos !== undefined && enterFields(props.editor.view, pos, direction);
   };
-  return {
+  const kind: InteractionKind = {
     head: ({ heading: header, send: sendHead, phase }) => (
       <Face
         data={data as never}
@@ -267,6 +278,10 @@ function useInteractionKind({ props, attrs, face, title, data, state }: Readable
     // A reply taken back changes nothing of the widget's: its text comes
     // back to the draft.
     reply: (text) => ({ text: `${heading}\n\n${text}`, shown: text, typed: text }),
+    // An answer taken back: the state from before it, so it waits again.
+    withdrawn: (restore) => {
+      if (isRestore(restore)) writeAttrs(props, { state: restore.state, source: null });
+    },
     // While it waits, its fields are the draft's neighbours: an arrow from
     // above goes on into the first, ArrowUp at the draft's start into the
     // last.
@@ -277,6 +292,7 @@ function useInteractionKind({ props, attrs, face, title, data, state }: Readable
       return false;
     },
   };
+  return { kind, reachable };
 }
 
 function ReadableWidget(readable: Readable) {
@@ -287,10 +303,14 @@ function ReadableWidget(readable: Readable) {
   // Bound to the session its comment names, as a prompt widget restored
   // from its marker is; the comment never changes its session.
   usePromptBinding({ prompts, host, filePath, blobId, persistedTaskId: taskId, writeTaskId: () => {} });
-  const kind = useInteractionKind(readable);
+  const { kind, reachable } = useInteractionKind(readable);
   // Its session gone, the draft is closed for the whole document (typing
-  // on the selected widget, the arrows), not only in the card.
-  useEffect(() => prompts.setClosed(blobId, !kind.live), [prompts, blobId, kind.live]);
+  // on the selected widget, the arrows), not only in the card: set before
+  // paint, and only once the host has answered (until then it stays as
+  // it was, closed if it was).
+  useLayoutEffect(() => {
+    if (reachable !== null) prompts.setClosed(blobId, !reachable);
+  }, [prompts, blobId, reachable]);
   return (
     // not-prose: the widget is chrome in the document's flow, in the
     // widgets' type, as the prompt widget is. Its controls are numbered

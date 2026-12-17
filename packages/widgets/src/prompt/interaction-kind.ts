@@ -29,6 +29,7 @@
  */
 import type { ReactNode } from "react";
 import type { BlobPhase } from "./state";
+import type { PromptWidgetsApi } from "./widgets-service";
 
 /** One send: the text the session gets, what the card shows of it, what
  *  the kind records once it went, and how a Stop before it ran takes it
@@ -36,13 +37,15 @@ import type { BlobPhase } from "./state";
 export type InteractionSend = {
   text: string;
   shown: string;
-  /** What the user typed for it: back into the draft if it is taken back. */
+  /** What goes back into the draft if it is taken back: what was typed
+   *  for it (a note, a reply). */
   typed: string;
   /** Once the send went: the kind records it (the proposal's answer). */
   onSent?: () => void;
-  /** Taken back before it ran: undo what `onSent` recorded (the proposal
-   *  waits on the user again). */
-  withdrawn?: () => void;
+  /** Taken back before it ran: what the kind's `withdrawn` puts back (the
+   *  proposal's state from before its answer). Plain data, kept by the
+   *  widgets service, so the take-back outlives the card. */
+  restore?: unknown;
 };
 
 export interface InteractionHeadProps {
@@ -82,6 +85,29 @@ export interface InteractionKind {
   submit(note: string): InteractionSend | null;
   /** A reply typed once it was sent: what it sends. */
   reply(text: string): InteractionSend;
+  /** A send of its taken back before it ran (Stop): put back what it
+   *  recorded, from the send's `restore`. */
+  withdrawn?(restore: unknown): void;
   /** A key in the draft, before the engine's: true when the kind took it. */
   onComposerKey?(key: string, draft: string): boolean;
+}
+
+/**
+ * A kind's queued send taken back (a Stop withdrew it before it ran): the
+ * kind puts back what the send recorded, and what was typed for it goes
+ * back into the draft — a draft already being typed wins — as a withdrawn
+ * prompt comes back to the prompt widget's. Read off the widgets service,
+ * so it works from whichever card is mounted now.
+ */
+export function takeBackSend(
+  prompts: Pick<PromptWidgetsApi, "get" | "holdTakeBack">,
+  blobId: string,
+  kind: Pick<InteractionKind, "withdrawn"> | undefined,
+  draft: { read(): string; write(text: string): void },
+): void {
+  const { takeBack } = prompts.get(blobId);
+  if (!takeBack) return;
+  prompts.holdTakeBack(blobId, null);
+  kind?.withdrawn?.(takeBack.restore);
+  draft.write(draft.read() || takeBack.typed);
 }

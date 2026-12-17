@@ -45,8 +45,8 @@ export function agentWidgetNodeName(kind: string): string {
 export const UNKNOWN_AGENT_WIDGET = "agentWidgetUnknown";
 
 /** Whether a node is an agent widget, of any kind. */
-export function isAgentWidgetNode(node: { type: { spec: { group?: string } } } | null | undefined): boolean {
-  return node?.type.spec.group?.split(" ").includes(AGENT_WIDGET_GROUP) ?? false;
+export function isAgentWidgetNode(node: { type: { isInGroup(group: string): boolean } } | null | undefined): boolean {
+  return node?.type.isInGroup(AGENT_WIDGET_GROUP) ?? false;
 }
 
 export interface AgentWidgetAttrs {

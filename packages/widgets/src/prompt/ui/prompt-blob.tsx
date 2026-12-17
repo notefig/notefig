@@ -64,7 +64,7 @@ import { SessionTag, type SessionMark } from "./session-button";
 import type { SessionStatus } from "./session-status";
 import { SessionPicker, useTargetHarnessId } from "./session-picker";
 import type { PromptWidget, PromptWidgetsApi } from "../widgets-service";
-import type { InteractionKind, InteractionSend } from "../interaction-kind";
+import { takeBackSend, type InteractionKind, type InteractionSend } from "../interaction-kind";
 import { ControlButton, ControlKey } from "../../block-controls/control-button";
 import { CONTROL_ATTRIBUTE, type ControlFamily } from "../../block-controls/controls";
 import { Kbd } from "@notefig/ui/kbd";
@@ -1541,8 +1541,6 @@ function usePromptSendActions({
   // agent placed it), and a session gone keeps the widget as it is.
   const latestKind = useRef(kind);
   latestKind.current = kind;
-  // The last send that went: what a Stop before it ran takes back.
-  const lastSend = useRef<InteractionSend | null>(null);
   const sendKind = useCallback(
     async (make: (draft: string) => InteractionSend | null) => {
       const current = latestKind.current;
@@ -1560,23 +1558,17 @@ function usePromptSendActions({
         sentPrompt: out.shown,
       }));
       if (!sent) return;
-      lastSend.current = out;
+      prompts.holdTakeBack(blobId, { typed: out.typed, restore: out.restore });
       draftIO.write("");
       draftIO.leave();
       out.onSent?.();
     },
     [prompts, host, blobId, dispatchPrompt, t, draftIO],
   );
-  // A queued send taken back: the send undoes what it recorded, and what
-  // was typed for it goes back into the draft (a draft already being typed
-  // wins), as a withdrawn prompt comes back to the prompt widget's.
-  const takeBackKind = useCallback(() => {
-    const out = lastSend.current;
-    lastSend.current = null;
-    if (!out) return;
-    out.withdrawn?.();
-    draftIO.write(draftIO.read() || out.typed);
-  }, [draftIO]);
+  const takeBackKind = useCallback(
+    () => takeBackSend(prompts, blobId, latestKind.current, draftIO),
+    [prompts, blobId, draftIO],
+  );
   // Enter: while it waits, the kind's submit; after, a reply (a choice
   // answer composed into it as the prompt widget's is).
   const kindSend = useCallback(
