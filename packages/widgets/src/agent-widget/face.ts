@@ -48,7 +48,4 @@ export interface AgentWidgetFace<Data = never, State = never> {
   /** Enter in the reply draft while it waits: the answer it gives, as its
    *  own submit would, with the typed `note` at the end of the reply. */
   submit(data: Data, state: State | null, note: string): AgentWidgetAnswer<State>;
-  /** A sent answer taken back (Stop before it ran): the state it waits
-   *  in again. */
-  reopen(state: State): State;
 }

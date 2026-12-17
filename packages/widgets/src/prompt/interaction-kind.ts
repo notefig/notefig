@@ -30,13 +30,19 @@
 import type { ReactNode } from "react";
 import type { BlobPhase } from "./state";
 
-/** One send: the text the session gets, what the card shows of it, and
- *  what the kind records once it went. */
+/** One send: the text the session gets, what the card shows of it, what
+ *  the kind records once it went, and how a Stop before it ran takes it
+ *  back. */
 export type InteractionSend = {
   text: string;
   shown: string;
+  /** What the user typed for it: back into the draft if it is taken back. */
+  typed: string;
   /** Once the send went: the kind records it (the proposal's answer). */
   onSent?: () => void;
+  /** Taken back before it ran: undo what `onSent` recorded (the proposal
+   *  waits on the user again). */
+  withdrawn?: () => void;
 };
 
 export interface InteractionHeadProps {
@@ -63,6 +69,9 @@ export interface InteractionKind {
   /** The draft's placeholder while it waits (a translation key, with a
    *  `…Dictation` variant naming the hold key). */
   placeholder: string;
+  /** The draft's placeholder once its session can't take a send (a
+   *  translation key). */
+  endedPlaceholder: string;
   /** The session it answers: every send goes there. */
   taskId: string;
   /** Whether that session can still take a send; the draft is closed
@@ -73,8 +82,6 @@ export interface InteractionKind {
   submit(note: string): InteractionSend | null;
   /** A reply typed once it was sent: what it sends. */
   reply(text: string): InteractionSend;
-  /** A queued send taken back (Stop before it ran): it waits again. */
-  withdrawn?(): void;
   /** A key in the draft, before the engine's: true when the kind took it. */
   onComposerKey?(key: string, draft: string): boolean;
 }

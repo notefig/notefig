@@ -29,9 +29,9 @@ export const INTERACTION_WIDGET_GROUP = "interactionWidget";
 
 /** Whether a node is an interaction widget, of any kind. */
 export function isInteractionWidget(
-  node: { type: { spec: { group?: string } } } | null | undefined,
+  node: { type: { isInGroup(group: string): boolean } } | null | undefined,
 ): boolean {
-  return node?.type.spec.group?.split(" ").includes(INTERACTION_WIDGET_GROUP) ?? false;
+  return node?.type.isInGroup(INTERACTION_WIDGET_GROUP) ?? false;
 }
 
 /** The draft child's node name — the composer's text, as document content. */

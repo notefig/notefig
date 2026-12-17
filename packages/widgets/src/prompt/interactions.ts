@@ -63,9 +63,10 @@ export function widgetCapabilities(
   node: PMNode,
 ): WidgetCapabilities {
   const blobId = node.attrs.blobId as string | null;
-  const state = blobId ? prompts.get(blobId).state : undefined;
-  return capabilitiesOf(state ?? { name: "composing", confirmingTrust: false }, {
+  const widget = blobId ? prompts.get(blobId) : undefined;
+  return capabilitiesOf(widget?.state ?? { name: "composing", confirmingTrust: false }, {
     summoned: Boolean(node.attrs.summoned),
+    closed: widget?.closed,
   });
 }
 
@@ -530,8 +531,8 @@ function pasteIntoDraft(
   if (!draft) return false;
   const { selection } = view.state;
   if (selection.from < draft.from || selection.to > draft.to) return false;
-  const { state } = prompts.get(draft.blobId);
-  if (!capabilitiesOf(state, { summoned: false }).fieldEditable) return true;
+  const { state, closed } = prompts.get(draft.blobId);
+  if (!capabilitiesOf(state, { summoned: false, closed }).fieldEditable) return true;
   const text = event.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n");
   // No plain text (e.g. HTML-only clipboard) leaves the parsed slice to
   // ProseMirror's default handling instead of replacing the draft with
@@ -720,8 +721,8 @@ export function promptInteractionsPlugin(prompts: PromptWidgetsApi): Plugin {
         // left there).
         const draft = selectionDraft(view.state);
         if (draft) {
-          const { state } = prompts.get(draft.blobId);
-          return !capabilitiesOf(state, { summoned: false }).fieldEditable;
+          const { state, closed } = prompts.get(draft.blobId);
+          return !capabilitiesOf(state, { summoned: false, closed }).fieldEditable;
         }
         // Typing on a selected widget goes into its field — never replaces
         // the widget, which is what ProseMirror would do to a selected node.

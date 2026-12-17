@@ -14,8 +14,6 @@ export const proposalWidget = createAgentWidget(proposalKind, {
   waiting: (state) => !state?.decision,
   // Enter in the reply draft is Accept, with what was typed at its end.
   submit: (data, state, note) => answerProposal(data, state, true, note),
-  // A sent answer taken back: open again, with the edits it had.
-  reopen: (state) => ({ values: state.values }),
   i18nKeys: [
     "agentWidgetProposal",
     "proposalAccept",

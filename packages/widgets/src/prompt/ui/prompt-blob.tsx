@@ -1286,6 +1286,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
   const phase = phaseOf(state);
   const capabilities = capabilitiesOf(state, {
     summoned: placement.summoned === true,
+    closed: widget.closed,
   });
   // The draft is document content, so it arrives as a prop from the node
   // view rather than from the service. `draftIO` is how the actions write
@@ -1350,13 +1351,13 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
       : null,
   };
 
-  const fieldEditable = draftTakesTyping(capabilities, kind);
+  const { fieldEditable } = capabilities;
   useComposerKeys({
     blobId,
     editor,
     documentPath,
     draftIO,
-    capabilities: { ...capabilities, fieldEditable },
+    capabilities,
     composing: state.name === "composing",
     actions: { ...actions, sendFollowUp, escapeToEditor },
     choiceKey: choice.onKey,
@@ -1407,12 +1408,6 @@ export const PromptBlob = memo(function PromptBlob(
 ) {
   return <PromptBlobFace {...usePromptBlobModel(placement)} />;
 });
-
-/** Whether the draft takes typing now: a kind's whose session is gone
- *  takes nothing. */
-function draftTakesTyping(capabilities: WidgetCapabilities, kind: InteractionKind | undefined): boolean {
-  return capabilities.fieldEditable && (kind === undefined || kind.live);
-}
 
 /**
  * The widget's send paths (round one + reply). The service runs the state
@@ -1546,6 +1541,8 @@ function usePromptSendActions({
   // agent placed it), and a session gone keeps the widget as it is.
   const latestKind = useRef(kind);
   latestKind.current = kind;
+  // The last send that went: what a Stop before it ran takes back.
+  const lastSend = useRef<InteractionSend | null>(null);
   const sendKind = useCallback(
     async (make: (draft: string) => InteractionSend | null) => {
       const current = latestKind.current;
@@ -1563,12 +1560,23 @@ function usePromptSendActions({
         sentPrompt: out.shown,
       }));
       if (!sent) return;
+      lastSend.current = out;
       draftIO.write("");
       draftIO.leave();
       out.onSent?.();
     },
     [prompts, host, blobId, dispatchPrompt, t, draftIO],
   );
+  // A queued send taken back: the send undoes what it recorded, and what
+  // was typed for it goes back into the draft (a draft already being typed
+  // wins), as a withdrawn prompt comes back to the prompt widget's.
+  const takeBackKind = useCallback(() => {
+    const out = lastSend.current;
+    lastSend.current = null;
+    if (!out) return;
+    out.withdrawn?.();
+    draftIO.write(draftIO.read() || out.typed);
+  }, [draftIO]);
   // Enter: while it waits, the kind's submit; after, a reply (a choice
   // answer composed into it as the prompt widget's is).
   const kindSend = useCallback(
@@ -1583,8 +1591,8 @@ function usePromptSendActions({
     [sendKind, prompts, blobId],
   );
 
-  if (kind) return { send: () => kindSend(), sendFollowUp: kindSend, sendKind };
-  return { send, sendFollowUp, sendKind };
+  if (kind) return { send: () => kindSend(), sendFollowUp: kindSend, sendKind, takeBackKind };
+  return { send, sendFollowUp, sendKind, takeBackKind };
 }
 
 /**
@@ -1611,7 +1619,7 @@ function usePromptBlobActions({
   draftIO: DraftIO;
 }) {
   const host = usePromptWidgetHost();
-  const { send, sendFollowUp, sendKind } = usePromptSendActions({
+  const { send, sendFollowUp, sendKind, takeBackKind } = usePromptSendActions({
     prompts,
     blobId,
     workspacePath,
@@ -1660,10 +1668,9 @@ function usePromptBlobActions({
   // cancelled and the widget stays on its round, which settles as Stopped.
   const stop = useCallback(() => {
     if (prompts.stop(blobId, host) !== "withdrawn") return;
-    // A kind's send taken back: it waits on the user again.
-    if (latestKind.current) latestKind.current.withdrawn?.();
+    if (latestKind.current) takeBackKind();
     else restorePromptToDraft();
-  }, [prompts, host, blobId, restorePromptToDraft]);
+  }, [prompts, host, blobId, restorePromptToDraft, takeBackKind]);
 
   // In a doc with real content the widget is transient — ✕ removes the
   // node outright. In an empty doc removal is pointless (the keeper would
@@ -1901,7 +1908,7 @@ function draftPlaceholderKey(phase: BlobPhase, kind?: InteractionKind) {
 function useDraftPlaceholder(phase: BlobPhase, kind?: InteractionKind): string {
   const { t } = useTranslation();
   const dictationKey = usePromptWidgetHost().useDictationKey?.();
-  if (kind && !kind.live) return t("agentWidgetSessionEnded");
+  if (kind && !kind.live) return t(kind.endedPlaceholder);
   const key = draftPlaceholderKey(phase, kind);
   return dictationKey ? t(`${key}Dictation`, { key: dictationKey }) : t(key);
 }

@@ -115,7 +115,7 @@ function arrowAcrossWidget(
   if (!view.endOfTextblock(dir < 0 ? "up" : "down")) return false;
   if (selectionDraft(state)) {
     const target = draftExitTarget(state, dir);
-    if (!target) return dir > 0 && enterKindBelow(view, state);
+    if (!target) return dir > 0 && enterKindBelow(view, state, prompts);
     view.dispatch(state.tr.setSelection(target).scrollIntoView());
     return true;
   }
@@ -168,7 +168,11 @@ function insertDraftHardBreak(editor: NodeViewProps["editor"]): boolean {
  * comes first. False otherwise: onto a prompt widget the key goes on as it
  * always has.
  */
-function enterKindBelow(view: NodeViewProps["editor"]["view"], state: EditorState): boolean {
+function enterKindBelow(
+  view: NodeViewProps["editor"]["view"],
+  state: EditorState,
+  prompts: PromptWidgetsApi,
+): boolean {
   const { $from } = state.selection;
   for (let d = $from.depth; d > 0; d--) {
     if (!isInteractionWidget($from.node(d))) continue;
@@ -177,6 +181,13 @@ function enterKindBelow(view: NodeViewProps["editor"]["view"], state: EditorStat
     if (!below || !isInteractionWidget(below) || below.type.name === PROMPT_NODE_NAME) return false;
     const blobId = below.attrs.blobId as string | null;
     if (!blobId) return false;
+    // A draft that takes no typing is never entered: the widget is
+    // selected instead, as from the text above.
+    const onto = arrowOntoReadOnlyWidget(state, prompts, after);
+    if (onto) {
+      view.dispatch(onto.scrollIntoView());
+      return true;
+    }
     view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, after + 2)).scrollIntoView());
     dispatchComposerKey(blobId, { key: ENTERED_FROM_ABOVE, shiftKey: false });
     return true;

@@ -14,7 +14,6 @@
  *       Face: ProposalFace,
  *       waiting: (state) => !state?.decision,
  *       submit: (data, state, note) => answerProposal(data, state, true, note),
- *       reopen: (state) => ({ values: state.values }),
  *     });
  */
 import { defineEditorWidget, type EditorWidgetDefinition } from "../define-widget";

@@ -252,16 +252,4 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     expect(observation.get()?.status).toBe("live");
     observation.destroy();
   });
-
-  it("announces another widget's round begun, left and back, as a prompt widget's", () => {
-    const a = app();
-    const left = vi.fn();
-    const back = vi.fn();
-    a.hooks.on("widget:round-left", left);
-    a.hooks.on("widget:round-returned", back);
-    a.prompts.roundLeft({ blobId: "w_1", turnId: "trn_1" });
-    a.prompts.roundReturned({ blobId: "w_1", turnId: "trn_1" });
-    expect(left).toHaveBeenCalledWith({ blobId: "w_1", turnId: "trn_1" });
-    expect(back).toHaveBeenCalledWith({ blobId: "w_1", turnId: "trn_1" });
-  });
 });

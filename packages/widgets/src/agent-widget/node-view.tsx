@@ -121,18 +121,27 @@ function RemoveButton({ onRemove }: { onRemove: () => void }) {
 }
 
 /** An instance this build can't draw: a line saying so, and Remove. A
- *  kind's node holds a draft all the same, whose hole stays mounted
- *  (ProseMirror requires it), unseen. */
+ *  kind's node (`blobId` its id) holds a draft all the same, whose hole
+ *  stays mounted (ProseMirror requires it), unseen and closed: no caret or
+ *  typing goes into it. */
 function UnreadableWidget({
   kind,
   interactive,
+  blobId,
+  prompts,
   onRemove,
 }: {
   kind: string | null;
+  /** A kind's node, holding a draft (not the fallback, an atom). */
   interactive: boolean;
+  blobId: string | null;
+  prompts: WidgetRendererOptions["prompts"];
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  useEffect(() => {
+    if (blobId) prompts.setClosed(blobId, true);
+  }, [prompts, blobId]);
   return (
     <NodeViewWrapper
       data-agent-widget=""
@@ -175,7 +184,15 @@ function AgentWidgetView({
   const { kind: name, blobId, taskId } = attrs;
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   if (!kind || !face || !data?.success || !name || !blobId || !taskId || !filePath || !basePath) {
-    return <UnreadableWidget kind={name} interactive={kind !== null} onRemove={() => props.deleteNode()} />;
+    return (
+      <UnreadableWidget
+        kind={name}
+        interactive={kind !== null}
+        blobId={kind === null ? null : blobId}
+        prompts={(props.extension.options as WidgetRendererOptions).prompts}
+        onRemove={() => props.deleteNode()}
+      />
+    );
   }
   const state = kind.state.safeParse(attrs.state ?? undefined);
   return (
@@ -208,12 +225,16 @@ function useInteractionKind({ props, attrs, face, title, data, state }: Readable
     path: host.toRelativePath(basePath, filePath) ?? filePath,
   });
   const waiting = face.waiting(state as never);
-  // What the card says was sent: under the face, which names the widget,
-  // the answer's own words.
-  const send = (answer: AgentWidgetAnswer<unknown>): InteractionSend => ({
+  // An answer: what the card says was sent (under the face, which names
+  // the widget, the answer's own words), its state written once it went,
+  // and the state from before it put back if a Stop takes it back.
+  const before = attrs.state;
+  const send = (answer: AgentWidgetAnswer<unknown>, note: string): InteractionSend => ({
     text: `${heading}\n\n${answer.reply}`,
     shown: answer.shown ?? title,
+    typed: note,
     onSent: () => writeAttrs(props, { state: answer.state, source: null }),
+    withdrawn: () => writeAttrs(props, { state: before, source: null }),
   });
   const { Face } = face;
   const fieldsFrom = (direction: "up" | "down") => {
@@ -229,7 +250,7 @@ function useInteractionKind({ props, attrs, face, title, data, state }: Readable
         answer={((make: (note: string) => AgentWidgetAnswer<unknown> | null) =>
           sendHead((note) => {
             const answer = make(note);
-            return answer && send(answer);
+            return answer && send(answer, note);
           })) as never}
         live={live}
         waiting={waiting}
@@ -239,13 +260,13 @@ function useInteractionKind({ props, attrs, face, title, data, state }: Readable
     ),
     waiting,
     placeholder: "agentWidgetNote",
+    endedPlaceholder: "agentWidgetSessionEnded",
     taskId,
     live,
-    submit: (note) => send(face.submit(data as never, state as never, note) as AgentWidgetAnswer<unknown>),
-    reply: (text) => ({ text: `${heading}\n\n${text}`, shown: text }),
-    withdrawn: () => {
-      if (state) writeAttrs(props, { state: face.reopen(state as never), source: null });
-    },
+    submit: (note) => send(face.submit(data as never, state as never, note) as AgentWidgetAnswer<unknown>, note),
+    // A reply taken back changes nothing of the widget's: its text comes
+    // back to the draft.
+    reply: (text) => ({ text: `${heading}\n\n${text}`, shown: text, typed: text }),
     // While it waits, its fields are the draft's neighbours: an arrow from
     // above goes on into the first, ArrowUp at the draft's start into the
     // last.
@@ -267,6 +288,9 @@ function ReadableWidget(readable: Readable) {
   // from its marker is; the comment never changes its session.
   usePromptBinding({ prompts, host, filePath, blobId, persistedTaskId: taskId, writeTaskId: () => {} });
   const kind = useInteractionKind(readable);
+  // Its session gone, the draft is closed for the whole document (typing
+  // on the selected widget, the arrows), not only in the card.
+  useEffect(() => prompts.setClosed(blobId, !kind.live), [prompts, blobId, kind.live]);
   return (
     // not-prose: the widget is chrome in the document's flow, in the
     // widgets' type, as the prompt widget is. Its controls are numbered
