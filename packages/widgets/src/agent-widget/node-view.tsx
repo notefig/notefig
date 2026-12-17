@@ -27,6 +27,7 @@ import { Square, X } from "lucide-react";
 import { OrbLoader } from "@notefig/ui/orb-loader";
 import { sortEntriesChronologically } from "@notefig/shared/agent";
 import type { Node as TiptapNode } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import { cn } from "@notefig/ui/utils";
 import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
 import { ControlButton } from "../block-controls/control-button";
@@ -41,6 +42,7 @@ import { inertPromptWidgets } from "../prompt/widgets-service";
 import { composing, moveFromField, WIDGET_FIELD } from "./caret";
 import { ReplyStatus, replyRunning } from "./reply-status";
 import { agentWidgetKeysPlugin } from "./interactions";
+import { widgetRemovalsPlugin } from "../prompt/interactions";
 import type { AgentWidgetAttrs } from "./node";
 import { AGENT_WIDGET_NOTE_LIMIT, type AgentWidgetKind } from "./kind";
 import type { AgentWidgetFace } from "./face";
@@ -223,21 +225,32 @@ function useWidgetReply({
   widgetId,
   taskId,
   heading,
+  title,
 }: {
   props: NodeViewProps;
   widgetId: string;
   taskId: string;
   heading: string;
+  /** The widget's title: what its round is listed by. */
+  title: string;
 }) {
   const host = usePromptWidgetHost();
-  const { basePath, filePath } = props.extension.options as WidgetRendererOptions;
+  const { basePath, filePath, prompts } = props.extension.options as WidgetRendererOptions;
   const [draft, setDraft] = useState("");
   const send = (text: string, state?: unknown) => {
-    const { turnId } = host.promptSession({
+    const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${text}` });
+    // Recorded as a prompt widget's round is, under the widget's id: what
+    // it left once it settles is back after a reload, and it is listed
+    // (by the widget's title and what was sent, not the heading the agent
+    // reads) and jumped to as a prompt widget's round is.
+    prompts.roundStarted({
+      blobId: widgetId,
       taskId,
+      turnId,
       workspacePath: basePath,
-      text: `${heading}\n\n${text}`,
-      widget: { widgetId, documentPath: filePath, sent: text },
+      documentPath: filePath,
+      prompt: `${title}: ${text}`,
+      typedPrompt: text,
     });
     setDraft("");
     writeAttrs(props, { ...(state === undefined ? {} : { state }), turnId, source: null });
@@ -360,9 +373,10 @@ function AgentWidgetView({
  * back after a reload, as a prompt widget's is), its turn's live rows, and
  * whether its session can still take a reply.
  */
-function useWidgetRoundState(host: PromptWidgetHost, widgetId: string, taskId: string, fileTurnId: string | null) {
-  const stored = host.useWidgetRound(widgetId);
-  const turnId = fileTurnId ?? stored?.turnId ?? null;
+function useWidgetRoundState(host: PromptWidgetHost, taskId: string, turnId: string | null) {
+  // The round of the turn its file names, never another's: a copy, or a
+  // file put back to an older answer, shows its own.
+  const stored = host.useStoredRound(turnId);
   const round = host.useRound({ turnId, taskId });
   const live = useReachable(host, taskId, round.task);
   const entries = useMemo(() => sortEntriesChronologically(round.entries), [round.entries]);
@@ -384,11 +398,12 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   const { widgetId, taskId } = attrs;
   const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
-  const { stored, round, entries, live, acted, running, failed } = useWidgetRoundState(host, widgetId, taskId, attrs.turnId);
+  const { stored, round, entries, live, acted, running, failed } = useWidgetRoundState(host, taskId, attrs.turnId);
   const reply = useWidgetReply({
     props,
     widgetId,
     taskId,
+    title,
     heading: agentWidgetReplyHeading({
       kind: attrs.kind,
       widgetId,
@@ -474,7 +489,28 @@ export function createAgentWidgetView(
     },
 
     addProseMirrorPlugins() {
-      return [agentWidgetKeysPlugin(base.name)];
+      const { prompts } = this.options;
+      const roundOf = (node: PMNode) => {
+        const { widgetId, turnId } = node.attrs as { widgetId: string | null; turnId: string | null };
+        return widgetId && turnId ? { blobId: widgetId, turnId } : null;
+      };
+      return [
+        agentWidgetKeysPlugin(base.name),
+        // Gone from the document, it leaves its round (no longer listed as
+        // speaking); back (an undo), it is on it again.
+        widgetRemovalsPlugin({
+          nodeName: base.name,
+          idOf: (node) => (node.attrs.widgetId as string | null) ?? null,
+          removed: (node) => {
+            const round = roundOf(node);
+            if (round) prompts.roundLeft(round);
+          },
+          returned: (node) => {
+            const round = roundOf(node);
+            if (round) prompts.roundReturned(round);
+          },
+        }),
+      ];
     },
 
     addNodeView() {

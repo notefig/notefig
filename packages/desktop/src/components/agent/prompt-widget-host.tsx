@@ -21,7 +21,6 @@ import type {
   PromptRound,
   PromptWidgetHost,
   SessionOption,
-  StoredRound,
 } from "@notefig/widgets";
 import { extractMentionPaths } from "@notefig/widgets";
 import type { PromptContextPart, PromptExtras } from "@notefig/shared/agent";
@@ -41,7 +40,7 @@ import { HarnessLogo } from "./harness-logo";
 import { Markdown } from "@/components/ui/markdown";
 import { MarkdownFieldEditor } from "@/components/editor/markdown-field-editor";
 import { useCore } from "@notefig/core/react";
-import { storedRoundOf } from "@/modules/prompt-rounds";
+import { useStoredRound } from "@/modules/prompt-rounds/react";
 import { rankFileRows } from "@/utils/file-score";
 import { useKv } from "@/modules/kv/react";
 import { path as pathutil, relativeTreePath } from "@/utils/path";
@@ -206,23 +205,6 @@ function useRound({
   };
 }
 
-/** A widget's newest recorded round (core.promptRounds), as it changes. */
-function useWidgetRound(widgetId: string): StoredRound | undefined {
-  const { promptRounds } = useCore();
-  const { data: rows = [] } = useLiveQuery(
-    (q) =>
-      q
-        .from({ round: promptRounds.collection })
-        .where(({ round }) => eq(round.blobId, widgetId)),
-    [widgetId],
-  );
-  const newest = rows.reduce<(typeof rows)[number] | undefined>(
-    (last, row) => (!last || row.startedAt > last.startedAt ? row : last),
-    undefined,
-  );
-  return useMemo(() => (newest ? storedRoundOf(newest) : undefined), [newest]);
-}
-
 /** Live sessions for the widget's picker, newest first. */
 /** The document a widget sent a turn's prompt from (its prompt round), or
  *  null for a turn no widget sent. One row, by key. */
@@ -367,21 +349,7 @@ export function usePromptWidgetHost(): PromptWidgetHost {
       // A widget the agent placed was acted on (MET-322): the reply is the
       // session's next prompt, as plain text — no document context rides
       // along, the reply names its widget and file itself.
-      promptSession: ({ taskId, text, workspacePath: path, widget }) => {
-        const { turnId } = agents.task(taskId).prompt(text);
-        // Recorded as a prompt widget's round is (core.promptRounds), under
-        // the widget's id: what was sent now, what it left once it settles.
-        core.hooks.emit("widget:round-started", {
-          blobId: widget.widgetId,
-          taskId,
-          turnId,
-          workspacePath: path,
-          documentPath: widget.documentPath,
-          prompt: text,
-          typedPrompt: widget.sent,
-        });
-        return { turnId };
-      },
+      promptSession: ({ taskId, text }) => ({ turnId: agents.task(taskId).prompt(text).turnId }),
       cancelTask: (taskId) => void agents.task(taskId).cancel(),
       respondPermission: (taskId, requestId, optionId) =>
         agents.task(taskId).respondPermission(requestId, {
@@ -394,7 +362,7 @@ export function usePromptWidgetHost(): PromptWidgetHost {
       ensureRuntime: () => agents.ensureRuntime(),
 
       useRound,
-      useWidgetRound,
+      useStoredRound,
       useSessionList,
       useRoundDocument,
       useDefaultHarness: useHarnessIdentity,

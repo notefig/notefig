@@ -134,7 +134,7 @@ describe("navigateToPromptWidget", () => {
   it("does nothing in a document with no widgets", async () => {
     const editor = await mount("<p>no widgets here</p>");
     editor.commands.setTextSelection(1);
-    expect(navigateToPromptWidget(editor, "next")).toBe(false);
+    expect(navigateToPromptWidget(editor, "next")).toBeNull();
     expect(selectedParentName(editor)).toBe("paragraph");
   });
 
@@ -144,7 +144,7 @@ describe("navigateToPromptWidget", () => {
     );
     editor.commands.setTextSelection(1);
 
-    expect(navigateToPromptWidget(editor, "next")).toBe(true);
+    expect(navigateToPromptWidget(editor, "next")).not.toBeNull();
     expect(selectedBlobId(editor)).toBe("blob_a");
   });
 

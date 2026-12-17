@@ -200,6 +200,15 @@ export interface PromptWidgetsApi {
    *  was cut): it is on its round again. */
   returned(blobId: string): void;
 
+  /**
+   * Another widget's round (an agent widget's reply, MET-322), recorded as
+   * a prompt widget's is — the service keeps no state for it, it only
+   * announces: begun, its widget gone from the document, and back.
+   */
+  roundStarted(round: RoundStart): void;
+  roundLeft(round: { blobId: string; turnId: string }): void;
+  roundReturned(round: { blobId: string; turnId: string }): void;
+
   /** A delete was refused: the widget can't be removed now. */
   refuseRemoval(blobId: string): void;
   /** The user has seen how the bound round ended. */
@@ -583,6 +592,10 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
       const { boundTurnId } = get(blobId);
       if (boundTurnId) deps.announceReturned({ blobId, turnId: boundTurnId });
     },
+
+    roundStarted: (round) => deps.announceRound(round),
+    roundLeft: (round) => deps.announceLeft(round),
+    roundReturned: (round) => deps.announceReturned(round),
 
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),
     markSeen: (blobId) => write(blobId, { seenTurnId: get(blobId).boundTurnId }),

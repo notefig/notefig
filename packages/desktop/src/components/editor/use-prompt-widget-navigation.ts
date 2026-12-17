@@ -245,19 +245,19 @@ function centerScrollTarget(
 }
 
 /**
- * Navigate the document's prompt widgets. Returns whether a widget was
- * found and moved to.
+ * Navigate the document's widgets. Returns where the widget moved to is,
+ * or null when there was none.
  */
 export function navigateToPromptWidget(
   editor: Editor,
   direction: Direction,
   /** Where to count from, when not where the caret is now. */
   from?: number,
-): boolean {
+): number | null {
   const targetPos = resolveTargetPos(editor, direction, from);
-  if (targetPos === null) return false;
+  if (targetPos === null) return null;
   focusAndScrollToWidget(editor, targetPos, direction);
-  return true;
+  return targetPos;
 }
 
 /** Onto an agent widget: into its fields from the end it is reached from
@@ -284,7 +284,6 @@ function enterAgentWidget(editor: Editor, pos: number, direction: Direction): vo
 }
 
 /**
-/**
  * Register the widget navigation hotkeys on the document. They only act when
  * this editor instance currently has focus, so each open document responds
  * only for its own caret.
@@ -304,10 +303,19 @@ export function usePromptWidgetNavigation(editor: Editor): void {
   // up or down onto the next widget as a block, which counted from would
   // be skipped.
   const pressedAt = useRef<number | null>(null);
+  // The widget the last jump went to, while the selection it left is
+  // unchanged: an agent widget's fields take the caret a frame later, and
+  // a key repeating before then counts from the widget, not from beside it.
+  const landed = useRef<{ pos: number; selection: Selection } | null>(null);
   useEffect(() => {
     const record = (event: KeyboardEvent) => {
-      const jump = event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown");
-      pressedAt.current = jump && editor.view.dom.contains(document.activeElement) ? referencePos(editor) : null;
+      const jump =
+        event.altKey && !event.isComposing && (event.key === "ArrowUp" || event.key === "ArrowDown");
+      // A field holding the caret says where it is itself.
+      const inField = document.activeElement?.closest("[data-agent-widget]");
+      const at = !inField && landed.current?.selection === editor.state.selection ? landed.current.pos : null;
+      pressedAt.current =
+        jump && editor.view.dom.contains(document.activeElement) ? (at ?? referencePos(editor)) : null;
     };
     window.addEventListener("keydown", record, true);
     return () => window.removeEventListener("keydown", record, true);
@@ -319,7 +327,8 @@ export function usePromptWidgetNavigation(editor: Editor): void {
       if (!editor.view.dom.contains(document.activeElement)) return;
       const from = pressedAt.current ?? undefined;
       pressedAt.current = null;
-      navigateToPromptWidget(editor, direction, from);
+      const pos = navigateToPromptWidget(editor, direction, from);
+      landed.current = pos === null ? null : { pos, selection: editor.state.selection };
     },
     [editor],
   );

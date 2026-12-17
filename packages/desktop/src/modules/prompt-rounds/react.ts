@@ -2,9 +2,10 @@
  * Prompt rounds from React.
  */
 import { useMemo } from "react";
-import { useLiveQuery } from "@tanstack/react-db";
+import { eq, useLiveQuery } from "@tanstack/react-db";
+import type { StoredRound } from "@notefig/widgets";
 import { useOpenWorkspaces } from "@/modules/workspaces/react";
-import { derivePromptRounds, type PromptRound } from "./prompt-rounds";
+import { derivePromptRounds, storedRoundOf, type PromptRound } from "./prompt-rounds";
 import { useCore } from "@notefig/core/react";
 
 /**
@@ -23,4 +24,17 @@ export function usePromptRounds(limit: number): PromptRound[] {
     () => derivePromptRounds(rows, openWorkspaces, turns).slice(0, limit),
     [rows, openWorkspaces, turns, limit],
   );
+}
+
+/** A turn's recorded round, as it changes; one row, by key. */
+export function useStoredRound(turnId: string | null): StoredRound | undefined {
+  const { promptRounds } = useCore();
+  // A sentinel id keeps the query unconditional, matching nothing.
+  const key = turnId ?? " none";
+  const { data: rows = [] } = useLiveQuery(
+    (q) => q.from({ round: promptRounds.collection }).where(({ round }) => eq(round.turnId, key)),
+    [key],
+  );
+  const row = rows[0];
+  return useMemo(() => (row ? storedRoundOf(row) : undefined), [row]);
 }

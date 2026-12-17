@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Editor } from "@tiptap/core";
-import { AGENT_WIDGETS } from "@notefig/widgets/agent-widget/kinds";
+import { AGENT_WIDGET_KINDS } from "@notefig/widgets/agent-widget/kinds/definitions";
 import { editorExtensions } from "@/components/editor/tiptap-editor-kit";
 import { insertBlock, placeWidget } from "../place-widget";
 
@@ -70,7 +70,7 @@ describe("place_widget input", () => {
   });
 
   it("lists every kind in its description", () => {
-    for (const { kind } of AGENT_WIDGETS) {
+    for (const kind of AGENT_WIDGET_KINDS) {
       expect(placeWidget.description).toContain(`"${kind.kind}"`);
     }
   });

@@ -1,9 +1,10 @@
 /**
  * The kinds of agent widget this build has (MET-322), each its own editor
  * widget made with `createAgentWidget` (../create-agent-widget.ts) in its
- * own folder. A new kind is a folder here and an entry in this list; the
- * editor registers each (../../registry.ts) and the placing tool offers
- * each to the agent.
+ * own folder. A new kind is a folder here and an entry in this list and in
+ * ./definitions.ts (its definition alone, which the placing tool offers
+ * to the agent without loading the views); the editor registers each
+ * (../../registry.ts).
  */
 import { proposalWidget } from "./proposal";
 

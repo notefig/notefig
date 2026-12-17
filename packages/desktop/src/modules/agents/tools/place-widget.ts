@@ -7,13 +7,13 @@ import {
   serializeAgentWidget,
 } from "@notefig/widgets/agent-widget/marker-codec";
 import { agentWidgetAttrs, agentWidgetNodeName } from "@notefig/widgets/agent-widget/node";
-import { AGENT_WIDGETS } from "@notefig/widgets/agent-widget/kinds";
+import { AGENT_WIDGET_KINDS } from "@notefig/widgets/agent-widget/kinds/definitions";
 import { resolveWorkspacePath } from "@/utils/fs";
 
 export const PLACE_WIDGET_TOOL_NAME = "place_widget";
 
 /** The kinds an agent can place: each kind's own editor widget's. */
-const KINDS = new Map(AGENT_WIDGETS.map(({ kind }) => [kind.kind, kind]));
+const KINDS = new Map(AGENT_WIDGET_KINDS.map((kind) => [kind.kind, kind]));
 const KIND_NAMES = [...KINDS.keys()] as [string, ...string[]];
 const dataSchemas = [...KINDS.values()].map((kind) => kind.data as z.ZodTypeAny);
 
@@ -40,7 +40,7 @@ type PlaceWidgetInput = z.infer<typeof InputSchema>;
 
 /**
  * Put a widget into a document (MET-322): the one tool for every kind an
- * agent can place (each kind's editor widget in AGENT_WIDGETS, whose `use`
+ * agent can place (each kind in AGENT_WIDGET_KINDS, whose `use`
  * lines its description lists, so a new kind reaches the agent with no
  * change here).
  *

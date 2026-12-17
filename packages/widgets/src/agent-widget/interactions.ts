@@ -25,6 +25,7 @@ import {
   runBlockControl,
 } from "../block-controls/controls";
 import { enterFields, enterWidget, typeIntoWidget, WIDGET_FIELD, type Direction } from "./caret";
+import { isAgentWidgetNode } from "./node";
 
 /** Where the selected widget of `nodeName` is, if one is. */
 function selectedWidget(state: EditorState, nodeName: string): number | null {
@@ -70,23 +71,34 @@ function gapArrival(
   isWidget: IsWidget,
 ): Arrival | null {
   const { $from } = gap;
-  if (!isWidget($from.nodeBefore) && !isWidget($from.nodeAfter)) return null;
   const forward = direction ? direction === "down" : $from.pos >= oldState.selection.from;
   const ahead = forward ? $from.nodeAfter : $from.nodeBefore;
-  if (direction && ahead && isWidget(ahead)) {
-    return { enter: forward ? $from.pos : $from.pos - ahead.nodeSize, direction };
+  const behind = forward ? $from.nodeBefore : $from.nodeAfter;
+  // Any kind's widget ahead is gone into, by its own kind's keys: carried
+  // past by another's, it would be skipped.
+  if (direction && isAgentWidgetNode(ahead)) {
+    return isWidget(ahead) ? { enter: forward ? $from.pos : $from.pos - ahead!.nodeSize, direction } : null;
   }
+  // Else carried on, by the keys of the widget it leaves.
+  if (!isWidget(behind) && !(isWidget(ahead) && !direction)) return null;
+  return { carry: carryGap(oldState, state, gap, forward) };
+}
+
+/** A gap moved on to the nearest text `forward` or back, else back where
+ *  the selection was. */
+function carryGap(oldState: EditorState, state: EditorState, gap: GapCursor, forward: boolean): Transaction | null {
   const target =
-    Selection.findFrom($from, forward ? 1 : -1, true) ??
+    Selection.findFrom(gap.$from, forward ? 1 : -1, true) ??
     (oldState.doc.eq(state.doc) ? oldState.selection.map(state.doc, state.tr.mapping) : null);
-  return { carry: target ? state.tr.setSelection(target) : null };
+  return target ? state.tr.setSelection(target) : null;
 }
 
 /**
  * One kind's keys, on its own node (`nodeName`): each kind's editor widget
  * adds its own (../create-agent-widget.ts), so each acts on its own
- * instances only. The caret's walk from one widget into the next is the
- * fields' (./caret.ts), and crosses kinds.
+ * instances only — but a gap beside a widget is judged against every kind,
+ * so no kind's keys carry the caret past another's. The caret's walk from
+ * one widget into the next is the fields' (./caret.ts), and crosses kinds.
  */
 export function agentWidgetKeysPlugin(nodeName: string): Plugin {
   const isWidget: IsWidget = (node) => node?.type.name === nodeName;

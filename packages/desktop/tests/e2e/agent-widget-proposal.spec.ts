@@ -150,9 +150,19 @@ test.describe("agent widgets: proposal", () => {
     // (a paragraph, two list items) before going on to the reply row.
     await page.keyboard.press("ArrowDown");
     await focused('[data-proposal-field="Description"]').toBe(true);
+    // Each line once the caret is on it: a key pressed before the field has
+    // placed it would count from wherever it was.
+    const caretLine = () =>
+      page.evaluate(() => {
+        const node = window.getSelection()?.anchorNode;
+        const element = node instanceof Element ? node : node?.parentElement;
+        return element?.closest("li, p")?.textContent ?? null;
+      });
+    await expect.poll(caretLine).toContain("Agents place a");
     await page.keyboard.press("ArrowDown");
+    await expect.poll(caretLine).toBe("the user edits it");
     await page.keyboard.press("ArrowDown");
-    await focused('[data-proposal-field="Description"]').toBe(true);
+    await expect.poll(caretLine).toBe("Accept sends it back");
     await page.keyboard.type("!");
     await expect(field(proposal, "Description").locator("li").nth(1)).toHaveText("!Accept sends it back");
     // The answers are a stop of their own, the keys landing on Accept.

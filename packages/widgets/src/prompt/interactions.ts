@@ -394,65 +394,92 @@ export function arrowOntoReadOnlyWidget(
  * step drops one (it may put it back the same step: a rewrite). Only the
  * replaced ranges are walked, and typing (inside a widget's draft too)
  * replaces none of a widget's edges: two walks of an 8,000-line document
- * cost ~1.5 ms a keystroke.
+ * cost ~1.5 ms a keystroke. Each as it was before the step.
  */
-function replacedWidgets(tr: Transaction): string[] {
-  const blobIds: string[] = [];
+function replacedWidgets(tr: Transaction, nodeName: string): PMNode[] {
+  const found: PMNode[] = [];
   tr.steps.forEach((step, index) => {
     step.getMap().forEach((from, to) => {
       if (from === to) return;
       tr.docs[index].nodesBetween(from, to, (node, pos) => {
-        if (node.type.name !== PROMPT_NODE_NAME) return true;
-        if (from <= pos || to >= pos + node.nodeSize) blobIds.push(node.attrs.blobId as string);
+        if (node.type.name !== nodeName) return true;
+        if (from <= pos || to >= pos + node.nodeSize) found.push(node);
         return false;
       });
     });
   });
-  return blobIds;
+  return found;
 }
 
-const replacedAWidgetEdge = (tr: Transaction) => replacedWidgets(tr).length > 0;
+const replacedAWidgetEdge = (tr: Transaction) => replacedWidgets(tr, PROMPT_NODE_NAME).length > 0;
 
 /**
  * A widget the document lost — deleted, cut, taken by a range delete or a
- * rewrite of the file — leaves its round, as its ✕ does (`prompts.removed`):
- * what the round asked is no longer asked. A widget put back right after
- * (a working one can't be removed) or found again in the rewrite hasn't
- * left: the widgets an edit touched are looked up in the node index once
- * the edit has settled, and only then. Typing touches none. One that
- * comes back later (an undo, a paste of what was cut) is on its round
- * again (`prompts.returned`).
+ * rewrite of the file — is `removed`: what its round asked is no longer
+ * asked. A widget put back right after (a working one can't be removed) or
+ * found again in the rewrite hasn't left: the widgets an edit touched are
+ * looked up in the node index once the edit has settled, and only then.
+ * Typing touches none. One that comes back later (an undo, a paste of what
+ * was cut) has `returned`. For any indexed widget node, by its id.
  */
-export function promptRemovalsPlugin(
-  prompts: Pick<PromptWidgetsApi, "removed" | "returned">,
-): Plugin {
-  let touched: string[] = [];
+export function widgetRemovalsPlugin({
+  nodeName,
+  idOf,
+  removed,
+  returned,
+}: {
+  nodeName: string;
+  idOf: (node: PMNode) => string | null;
+  /** Gone, as it was. */
+  removed: (node: PMNode) => void;
+  /** Back, as it is now. */
+  returned: (node: PMNode) => void;
+}): Plugin {
+  let touched: PMNode[] = [];
   const gone = new Set<string>();
   return new Plugin({
     appendTransaction(transactions) {
-      for (const tr of transactions) touched.push(...replacedWidgets(tr));
+      for (const tr of transactions) touched.push(...replacedWidgets(tr, nodeName));
       return null;
     },
     view: () => ({
       update(view, prevState) {
         const changed = view.state.doc !== prevState.doc;
         if (touched.length === 0 && !(changed && gone.size > 0)) return;
-        const present = new Set(
-          indexedNodes(view.state, PROMPT_NODE_NAME).map(({ node }) => node.attrs.blobId as string),
-        );
-        for (const blobId of gone) {
-          if (!present.has(blobId)) continue;
-          gone.delete(blobId);
-          prompts.returned(blobId);
+        const present = new Map<string, PMNode>();
+        for (const { node } of indexedNodes(view.state, nodeName)) {
+          const id = idOf(node);
+          if (id) present.set(id, node);
         }
-        for (const blobId of new Set(touched)) {
-          if (present.has(blobId) || gone.has(blobId)) continue;
-          gone.add(blobId);
-          prompts.removed(blobId);
+        for (const id of gone) {
+          const node = present.get(id);
+          if (!node) continue;
+          gone.delete(id);
+          returned(node);
+        }
+        for (const node of touched) {
+          const id = idOf(node);
+          if (!id || present.has(id) || gone.has(id)) continue;
+          gone.add(id);
+          removed(node);
         }
         touched = [];
       },
     }),
+  });
+}
+
+/** A prompt widget the document lost leaves its round, as its ✕ does
+ *  (`prompts.removed`); back, it is on it again (`prompts.returned`). */
+export function promptRemovalsPlugin(
+  prompts: Pick<PromptWidgetsApi, "removed" | "returned">,
+): Plugin {
+  const blobIdOf = (node: PMNode) => node.attrs.blobId as string;
+  return widgetRemovalsPlugin({
+    nodeName: PROMPT_NODE_NAME,
+    idOf: blobIdOf,
+    removed: (node) => prompts.removed(blobIdOf(node)),
+    returned: (node) => prompts.returned(blobIdOf(node)),
   });
 }
 
