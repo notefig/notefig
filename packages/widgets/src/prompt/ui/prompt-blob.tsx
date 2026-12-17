@@ -64,6 +64,7 @@ import { SessionTag, type SessionMark } from "./session-button";
 import type { SessionStatus } from "./session-status";
 import { SessionPicker, useTargetHarnessId } from "./session-picker";
 import type { PromptWidget, PromptWidgetsApi } from "../widgets-service";
+import type { InteractionKind, InteractionSend } from "../interaction-kind";
 import { ControlButton, ControlKey } from "../../block-controls/control-button";
 import { CONTROL_ATTRIBUTE, type ControlFamily } from "../../block-controls/controls";
 import { Kbd } from "@notefig/ui/kbd";
@@ -145,6 +146,10 @@ interface PromptBlobPlacement {
    *  the phase decides how the row around it is dressed, not whether it is
    *  there. */
   draftSlot?: React.ReactNode;
+  /** The kind of interaction widget this is, when it isn't the prompt
+   *  widget itself (../interaction-kind.ts): its head, and what its sends
+   *  carry. Absent, the widget is the prompt widget. */
+  kind?: InteractionKind;
 }
 
 /**
@@ -498,14 +503,17 @@ function usePromptBlobFocus({
  */
 function useComposerKeys({
   blobId,
+  editor,
   documentPath,
   draftIO,
   capabilities,
   composing,
   actions,
   choiceKey,
+  kindKey,
 }: {
   blobId: string;
+  editor: Editor;
   documentPath: string;
   draftIO: DraftIO;
   capabilities: WidgetCapabilities;
@@ -522,9 +530,11 @@ function useComposerKeys({
   >;
   /** A choice question's options take the keys first (useChoiceAnswer). */
   choiceKey: ChoiceAnswer["onKey"];
+  /** A kind's own keys come before the engine's (its fields). */
+  kindKey?: (key: string, draft: string) => boolean;
 }) {
-  const latest = useRef({ draftIO, capabilities, composing, actions, choiceKey });
-  latest.current = { draftIO, capabilities, composing, actions, choiceKey };
+  const latest = useRef({ draftIO, capabilities, composing, actions, choiceKey, kindKey });
+  latest.current = { draftIO, capabilities, composing, actions, choiceKey, kindKey };
 
   useEffect(
     () =>
@@ -537,6 +547,7 @@ function useComposerKeys({
         // stale "empty" here would dismiss the widget on the very keypress
         // meant to delete the last character.
         const text = io.read();
+        if (kindTakesKey(editor, input.key, text, latest.current.kindKey)) return true;
         const choice = latest.current.choiceKey(input.key, text);
         if (choice !== null) return choice;
         const action = deriveComposerKeyAction({
@@ -555,8 +566,23 @@ function useComposerKeys({
         runComposerKey(action, can.fieldEditable && (fresh ? live.send : live.sendFollowUp), live);
         return true;
       }),
-    [blobId, documentPath],
+    [blobId, documentPath, editor],
   );
+}
+
+/** Whether a kind takes a key in its draft. An arrow is the kind's only
+ *  from the draft's edge: inside a longer draft it moves the caret line by
+ *  line, as ever. */
+function kindTakesKey(
+  editor: Editor,
+  key: string,
+  text: string,
+  kindKey: ((key: string, draft: string) => boolean) | undefined,
+): boolean {
+  if (!kindKey) return false;
+  const vertical = key === "ArrowUp" ? "up" : key === "ArrowDown" ? "down" : null;
+  if (vertical && !editor.view.endOfTextblock(vertical)) return false;
+  return kindKey(key, text);
 }
 
 /** Carry out a composer key. `send` is how this widget sends now, false
@@ -625,7 +651,10 @@ interface PromptBlobFaceActions {
   answerPermission?: (requestId: string, optionId: string) => void;
   /** The session's permissions set to auto from its ask. */
   autoApprove?: () => void;
-  editPrompt: () => void;
+  /** Absent for a kind (../interaction-kind.ts): nothing to pull back. */
+  editPrompt?: () => void;
+  /** A kind's send from its Head (../interaction-kind.ts). */
+  sendKind?: (make: (draft: string) => InteractionSend | null) => Promise<void>;
   retry: () => void;
   stop: () => void;
   dismiss: () => void;
@@ -845,6 +874,7 @@ export function PromptBlobFace({
   draftSlot,
   reference,
   clearReference,
+  kind,
   actions,
   rules,
 }: {
@@ -863,6 +893,8 @@ export function PromptBlobFace({
   draftSlot?: React.ReactNode;
   reference?: PromptReference | null;
   clearReference?: () => void;
+  /** The kind this widget is, when it isn't the prompt widget. */
+  kind?: InteractionKind;
   actions: PromptBlobFaceActions;
   /** What the widget allows now. Absent for a face with no widget behind
    *  it (the marketing demo, tests): read off the phase. */
@@ -890,10 +922,16 @@ export function PromptBlobFace({
               through every button, and will happily park a caret in a
               status line. The draft below is the one editable island. */}
           <div contentEditable={false}>
-            <ReferenceLine
-              reference={reference}
+            <CardTop
+              kind={kind}
               phase={phase}
-              onRemove={clearReference}
+              task={task}
+              workspacePath={workspacePath}
+              boundTaskId={boundTaskId}
+              display={display}
+              actions={actions}
+              reference={reference}
+              clearReference={clearReference}
             />
             <SentFace
               phase={phase}
@@ -924,6 +962,7 @@ export function PromptBlobFace({
 
           <DraftRow
             phase={phase}
+            kind={kind}
             editable={rules?.fieldEditable}
             draftSlot={draftSlot}
             confirmTrust={confirmTrust}
@@ -948,6 +987,72 @@ interface FaceRules {
   removalRefused: boolean;
   /** When the last delete was refused: each one shakes the face. */
   removalRefusedAt: number | null;
+}
+
+/** The card's first row: a kind's head, or the prompt widget's quoted
+ *  selection. */
+function CardTop({
+  kind,
+  reference,
+  clearReference,
+  ...head
+}: Omit<Parameters<typeof KindHead>[0], "kind"> & {
+  kind?: InteractionKind;
+  reference?: PromptReference | null;
+  clearReference?: () => void;
+}) {
+  if (kind) return <KindHead kind={kind} {...head} />;
+  return <ReferenceLine reference={reference} phase={head.phase} onRemove={clearReference} />;
+}
+
+/**
+ * A kind's head (../interaction-kind.ts), handed the heading row every
+ * face of the widget draws (the harness mark, the session's tag, ✕), and
+ * its way to send.
+ */
+function KindHead({
+  kind,
+  phase,
+  task,
+  workspacePath,
+  boundTaskId,
+  display,
+  actions,
+}: {
+  kind: InteractionKind;
+  phase: BlobPhase;
+  task: AgentTaskRow | undefined;
+  workspacePath: string;
+  boundTaskId: string | null;
+  display: PromptBlobDisplay;
+  actions: PromptBlobFaceActions;
+}) {
+  const { Head } = kind;
+  const sessionId = boundTaskId ?? kind.taskId;
+  const heading = (content: React.ReactNode) => (
+    <WidgetResponseView
+      response={null}
+      mark={<HarnessMark task={task} workspacePath={workspacePath} boundTaskId={sessionId} />}
+      heading={content}
+      actions={
+        <DismissControls
+          session={task}
+          sessionStatus={sessionStatusOf(display)}
+          onOpenChat={(intent) => actions.openAgentTab(sessionId, intent)}
+          onDismiss={actions.dismiss}
+        />
+      }
+    />
+  );
+  return (
+    <Head
+      phase={phase}
+      waiting={kind.waiting}
+      live={kind.live}
+      heading={heading}
+      send={(make) => void actions.sendKind?.(make)}
+    />
+  );
 }
 
 /** The quoted selection a widget was summoned over, when there is one. */
@@ -1193,6 +1298,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
   const reference = placement.reference ?? null;
 
   const { label: harnessLabel } = host.useDefaultHarness();
+  const { kind } = placement;
   const actions = usePromptBlobActions({
     prompts,
     blobId,
@@ -1204,6 +1310,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
     reference,
     removeNode: placement.removeNode,
     draftIO,
+    kind,
   });
 
   const { turn, task, sortedEntries, taskTurns, pendingPermissions } = usePromptBlobRound({
@@ -1246,14 +1353,17 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
       : null,
   };
 
+  const fieldEditable = draftTakesTyping(capabilities, kind);
   useComposerKeys({
     blobId,
+    editor,
     documentPath,
     draftIO,
-    capabilities,
+    capabilities: { ...capabilities, fieldEditable },
     composing: state.name === "composing",
     actions: { ...actions, sendFollowUp, escapeToEditor },
     choiceKey: choice.onKey,
+    kindKey: kind?.onComposerKey,
   });
 
   const openBoundChat = openBoundChatAction(host, boundTaskId);
@@ -1262,7 +1372,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
   return {
     phase,
     rules: {
-      fieldEditable: capabilities.fieldEditable,
+      fieldEditable,
       removalRefused,
       removalRefusedAt: widget.removalRefusedAt,
     },
@@ -1279,6 +1389,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
     draftSlot: placement.draftSlot,
     reference,
     clearReference: placement.clearReference,
+    kind,
     documentPath,
     actions: {
       ...actions,
@@ -1300,6 +1411,12 @@ export const PromptBlob = memo(function PromptBlob(
   return <PromptBlobFace {...usePromptBlobModel(placement)} />;
 });
 
+/** Whether the draft takes typing now: a kind's whose session is gone
+ *  takes nothing. */
+function draftTakesTyping(capabilities: WidgetCapabilities, kind: InteractionKind | undefined): boolean {
+  return capabilities.fieldEditable && (kind === undefined || kind.live);
+}
+
 /**
  * The widget's send paths (round one + reply). The service runs the state
  * machine through `sending` and binds what the dispatch returns; this hook
@@ -1314,6 +1431,7 @@ function usePromptSendActions({
   editor,
   getPos,
   draftIO,
+  kind,
 }: {
   prompts: PromptWidgetsApi;
   blobId: string;
@@ -1322,6 +1440,7 @@ function usePromptSendActions({
   editor: Editor;
   getPos?: () => number | undefined;
   draftIO: DraftIO;
+  kind?: InteractionKind;
 }) {
   const { t } = useTranslation();
   const host = usePromptWidgetHost();
@@ -1425,7 +1544,50 @@ function usePromptSendActions({
     draftIO.leave();
   }, [prompts, host, blobId, dispatchPrompt, t, draftIO]);
 
-  return { send, sendFollowUp };
+  // A kind's sends (../interaction-kind.ts) go to the session it answers,
+  // whatever the widget is bound to now: no picker, no trust gate (the
+  // agent placed it), and a session gone keeps the widget as it is.
+  const latestKind = useRef(kind);
+  latestKind.current = kind;
+  const sendKind = useCallback(
+    async (make: (draft: string) => InteractionSend | null) => {
+      const current = latestKind.current;
+      if (!current) return;
+      const out = make(draftIO.read());
+      if (!out || !host.ensureRuntime()) return;
+      if (!(await host.isTaskReachable(current.taskId))) {
+        toast(t("promptBlobSessionGone"));
+        return;
+      }
+      const sent = await prompts.send(blobId, out.shown, async () => ({
+        ...dispatchPrompt(current.taskId, out.text),
+        // Listed (the rounds, the card) as the kind says, not as the
+        // agent reads it.
+        sentPrompt: out.shown,
+      }));
+      if (!sent) return;
+      draftIO.write("");
+      draftIO.leave();
+      out.onSent?.();
+    },
+    [prompts, host, blobId, dispatchPrompt, t, draftIO],
+  );
+  // Enter: while it waits, the kind's submit; after, a reply (a choice
+  // answer composed into it as the prompt widget's is).
+  const kindSend = useCallback(
+    (compose: (draft: string) => string = (draft) => draft) =>
+      sendKind((draft) => {
+        const current = latestKind.current!;
+        const { state } = prompts.get(blobId);
+        if (current.waiting && state.name === "composing") return current.submit(draft);
+        const text = compose(draft).trim();
+        return text ? current.reply(text) : null;
+      }),
+    [sendKind, prompts, blobId],
+  );
+
+  if (kind) return { send: () => kindSend(), sendFollowUp: kindSend, sendKind };
+  return { send, sendFollowUp, sendKind };
 }
 
 /**
@@ -1445,13 +1607,14 @@ function usePromptBlobActions({
   reference,
   removeNode,
   draftIO,
+  kind,
 }: PromptBlobPlacement & {
   summoned: boolean;
   reference: PromptReference | null;
   draftIO: DraftIO;
 }) {
   const host = usePromptWidgetHost();
-  const { send, sendFollowUp } = usePromptSendActions({
+  const { send, sendFollowUp, sendKind } = usePromptSendActions({
     prompts,
     blobId,
     workspacePath,
@@ -1459,7 +1622,11 @@ function usePromptBlobActions({
     editor,
     getPos,
     draftIO,
+    kind,
   });
+  const isKind = kind !== undefined;
+  const latestKind = useRef(kind);
+  latestKind.current = kind;
 
   // Unbind and pull the sent prompt back into the composer, caret at its
   // end. A draft already being typed (a half-written reply) always wins
@@ -1484,15 +1651,21 @@ function usePromptBlobActions({
   const retry = useCallback(() => {
     const { boundTaskId, boundTurnId } = prompts.get(blobId);
     if (boundTaskId && boundTurnId && host.retryTurn(boundTaskId, boundTurnId)) return;
+    // A kind's send is its own (an answer, a reply to the agent that
+    // placed it): one its session can't run again isn't started over.
+    if (isKind) return;
     editPrompt();
     void send();
-  }, [prompts, blobId, host, editPrompt, send]);
+  }, [prompts, blobId, host, editPrompt, send, isKind]);
 
   // Stop (the button, and Escape while the agent works): a queued turn is
   // withdrawn and its prompt comes back to the composer; a running one is
   // cancelled and the widget stays on its round, which settles as Stopped.
   const stop = useCallback(() => {
-    if (prompts.stop(blobId, host) === "withdrawn") restorePromptToDraft();
+    if (prompts.stop(blobId, host) !== "withdrawn") return;
+    // A kind's send taken back: it waits on the user again.
+    if (latestKind.current) latestKind.current.withdrawn?.();
+    else restorePromptToDraft();
   }, [prompts, host, blobId, restorePromptToDraft]);
 
   // In a doc with real content the widget is transient — ✕ removes the
@@ -1509,11 +1682,11 @@ function usePromptBlobActions({
   // removal with the caret restored — deliberately, a second "/" there
   // dismisses rather than reverting-to-slash.
   const revertToSlash = useMemo(() => {
-    if (!summoned || !removeNode) return undefined;
+    if (!summoned || !removeNode || isKind) return undefined;
     return reference
       ? () => removeNode({ restoreCaret: true })
       : () => removeNode({ insertSlash: true });
-  }, [summoned, reference, removeNode]);
+  }, [summoned, reference, removeNode, isKind]);
 
   // Backspace on an empty composer: the widget just disappears. A summoned
   // instance restores the paragraph the summon consumed (as if "/" was
@@ -1524,7 +1697,8 @@ function usePromptBlobActions({
   // the extension's Backspace clamp swallows the key either way (repro:
   // prompt-widget-backspace.test.tsx).
   const backspaceDismiss = useMemo(() => {
-    if (!removeNode) return undefined;
+    // A kind is in the file: an empty draft never takes it out.
+    if (!removeNode || isKind) return undefined;
     return () => {
       if (summoned) {
         // A selection summon consumed no paragraph — deleting the widget
@@ -1536,7 +1710,7 @@ function usePromptBlobActions({
       }
       if (docHasRealContent(editor.state.doc)) removeNode();
     };
-  }, [summoned, reference, removeNode, editor]);
+  }, [summoned, reference, removeNode, editor, isKind]);
 
   // Picking a session on a widget that already belongs to one re-targets
   // THIS widget (and its document marker), rather than only moving the
@@ -1564,7 +1738,10 @@ function usePromptBlobActions({
   return {
     send,
     sendFollowUp,
-    editPrompt,
+    sendKind,
+    // Edit pulls a prompt back into the composer; a kind has no composer
+    // to pull its send back into.
+    editPrompt: isKind ? undefined : editPrompt,
     retry,
     stop,
     dismiss,
@@ -1623,6 +1800,7 @@ function useDebouncedActiveToolLine(
  */
 function DraftRow({
   phase,
+  kind,
   editable,
   draftSlot,
   confirmTrust,
@@ -1634,6 +1812,9 @@ function DraftRow({
   focusComposer,
 }: {
   phase: BlobPhase;
+  /** A kind's draft is always a reply row: a note while the kind waits,
+   *  then replies; shown closed once its session is gone. */
+  kind?: InteractionKind;
   /** Takes typing; otherwise hidden and closed to the caret. Unset (a
    *  face with no widget behind it): read off the phase. */
   editable?: boolean;
@@ -1648,11 +1829,10 @@ function DraftRow({
   focusComposer: () => void;
 }) {
   const { t } = useTranslation();
-  const placeholder = useDraftPlaceholder(phase);
-  const composing = phase === "composing";
-  const open = editable ?? takesTyping(phase);
+  const placeholder = useDraftPlaceholder(phase, kind);
+  const { composing, open, shown } = draftRowState(phase, kind, editable);
   return (
-    <div className="flex flex-col" hidden={!open}>
+    <div className="flex flex-col" hidden={!shown}>
       <div
         className={cn(
           "flex items-start",
@@ -1703,17 +1883,29 @@ function DraftRow({
   );
 }
 
-function draftPlaceholderKey(phase: BlobPhase) {
+/** How the draft row stands: dressed as the composer (a fresh prompt, never
+ *  a kind's), taking typing, and shown — a kind whose session is gone says
+ *  so where its reply would go, closed. */
+function draftRowState(phase: BlobPhase, kind: InteractionKind | undefined, editable: boolean | undefined) {
+  const open = editable ?? takesTyping(phase);
+  const ended = kind !== undefined && !kind.live && takesTyping(phase);
+  return { composing: phase === "composing" && !kind, open, shown: open || ended };
+}
+
+function draftPlaceholderKey(phase: BlobPhase, kind?: InteractionKind) {
+  if (kind && phase === "composing") return kind.waiting ? kind.placeholder : "promptBlobReply";
   if (phase === "composing") return "promptBlobPlaceholder";
   return phase === "needs-answer" ? "promptBlobAnswer" : "promptBlobReply";
 }
 
 /** The draft's placeholder; with dictation on, the same sentence also says
- *  which key to hold (e.g. "right ⌥"). */
-function useDraftPlaceholder(phase: BlobPhase): string {
+ *  which key to hold (e.g. "right ⌥"). A kind whose session is gone says
+ *  so instead. */
+function useDraftPlaceholder(phase: BlobPhase, kind?: InteractionKind): string {
   const { t } = useTranslation();
   const dictationKey = usePromptWidgetHost().useDictationKey?.();
-  const key = draftPlaceholderKey(phase);
+  if (kind && !kind.live) return t("agentWidgetSessionEnded");
+  const key = draftPlaceholderKey(phase, kind);
   return dictationKey ? t(`${key}Dictation`, { key: dictationKey }) : t(key);
 }
 
@@ -2085,7 +2277,6 @@ export function DoneState({
   onOpenChat: (intent?: OpenIntent) => void;
   onDismiss: () => void;
 }) {
-  const { t } = useTranslation();
   return (
     <WidgetResponseView
       response={response}
@@ -2093,20 +2284,12 @@ export function DoneState({
       cancelled={cancelled}
       mark={mark}
       actions={
-        <>
-          <SessionTag
-            session={session}
-            status={sessionStatus}
-            onOpenChat={onOpenChat}
-          />
-          <ControlButton
-            title={t("promptBlobDismiss")}
-            aria-label={t("promptBlobDismiss")}
-            onClick={onDismiss}
-          >
-            <X />
-          </ControlButton>
-        </>
+        <DismissControls
+          session={session}
+          sessionStatus={sessionStatus}
+          onOpenChat={onOpenChat}
+          onDismiss={onDismiss}
+        />
       }
     >
       {choices}
@@ -2118,6 +2301,37 @@ export function DoneState({
         onOpenFile={onOpenFile}
       />
     </WidgetResponseView>
+  );
+}
+
+/** A settled heading row's end: the session's tag, then ✕. */
+function DismissControls({
+  session,
+  sessionStatus,
+  onOpenChat,
+  onDismiss,
+}: {
+  session?: SessionMark;
+  sessionStatus?: SessionStatus;
+  onOpenChat: (intent?: OpenIntent) => void;
+  onDismiss: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <SessionTag
+        session={session}
+        status={sessionStatus}
+        onOpenChat={onOpenChat}
+      />
+      <ControlButton
+        title={t("promptBlobDismiss")}
+        aria-label={t("promptBlobDismiss")}
+        onClick={onDismiss}
+      >
+        <X />
+      </ControlButton>
+    </>
   );
 }
 
@@ -2135,7 +2349,8 @@ function ErrorState({
 }: {
   message: string | undefined;
   onRetry: () => void;
-  onEdit: () => void;
+  /** Absent for a kind: nothing to pull back into a composer. */
+  onEdit?: () => void;
   /** The bound session: its tag sits before dismiss, as on the done face.
    *  The session lives on after a failed turn, and may need the user. */
   session?: SessionMark;
@@ -2159,13 +2374,15 @@ function ErrorState({
         >
           <RotateCw />
         </ControlButton>
-        <ControlButton
-          title={t("promptBlobEdit")}
-          aria-label={t("promptBlobEdit")}
-          onClick={onEdit}
-        >
-          <Pencil />
-        </ControlButton>
+        {onEdit && (
+          <ControlButton
+            title={t("promptBlobEdit")}
+            aria-label={t("promptBlobEdit")}
+            onClick={onEdit}
+          >
+            <Pencil />
+          </ControlButton>
+        )}
         {session && (
           <SessionTag
             session={session}
