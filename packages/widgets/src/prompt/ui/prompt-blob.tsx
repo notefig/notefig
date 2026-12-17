@@ -44,6 +44,7 @@ import { registerComposerKeyHandler } from "../composer/key-bridge";
 import { choiceChipClass, WidgetResponseView } from "./widget-response-view";
 import { pickedChipClass } from "./choice-chip";
 import { PermissionAsk } from "./permission-ask";
+import { AnimatedHeight } from "./animated-height";
 import { usePromptChangeCounts, type PromptReview } from "../change-store";
 import {
   usePromptChangeNavigation,
@@ -1607,33 +1608,6 @@ function useDebouncedActiveToolLine(
     return () => clearTimeout(timeout);
   }, [label, delay]);
   return debounced;
-}
-
-/**
- * Measured-height wrapper so phase changes glide instead of jumping: the
- * inner content is observed with ResizeObserver and its height applied as an
- * animatable inline style (same measurement idiom as the chat tab's composer
- * overlay). Height "auto" is unanimatable in CSS, hence the observer.
- */
-function AnimatedHeight({ children }: { children: React.ReactNode }) {
-  const innerRef = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const el = innerRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setHeight(el.offsetHeight));
-    observer.observe(el);
-    setHeight(el.offsetHeight);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div
-      className="overflow-hidden transition-[height] duration-200 ease-out"
-      style={height === null ? undefined : { height }}
-    >
-      <div ref={innerRef}>{children}</div>
-    </div>
-  );
 }
 
 /**

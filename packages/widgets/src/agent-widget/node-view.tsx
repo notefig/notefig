@@ -38,6 +38,7 @@ import type { OpenIntent } from "@notefig/ui/open-intent";
 import type { PromptWidgetHost, SessionOption } from "../prompt/host";
 import { blobCardClass } from "../prompt/state";
 import { SessionTag } from "../prompt/ui/session-button";
+import { AnimatedHeight } from "../prompt/ui/animated-height";
 import { inertPromptWidgets } from "../prompt/widgets-service";
 import { composing, moveFromField, WIDGET_FIELD } from "./caret";
 import { ReplyStatus, replyRunning } from "./reply-status";
@@ -451,32 +452,36 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
       className="not-prose my-1"
       {...caretHandlers(props.editor.view, props.getPos)}
     >
-      <section
-        aria-label={t(face.label)}
-        className={cn("flex flex-col rounded-lg border text-foreground", cardClass(waiting, running, failed))}
-      >
-        <Face
-          data={data as never}
-          state={state as never}
-          update={((next: unknown) => writeAttrs(props, { state: next, source: null })) as never}
-          act={reply.act as never}
-          live={live}
-          header={header}
-          note={reply.draft}
-          composer={composer}
-          reply={
-            acted && (
-              <ReplyStatus
-                taskId={taskId}
-                turn={round.turn}
-                entries={entries}
-                permissions={round.pendingPermissions}
-                stored={stored}
-              />
-            )
-          }
-        />
-      </section>
+      {/* Its height glides as it changes (the form going, the reply
+          coming in), as the prompt widget's card does. */}
+      <AnimatedHeight className="rounded-lg">
+        <section
+          aria-label={t(face.label)}
+          className={cn("flex flex-col rounded-lg border text-foreground", cardClass(waiting, running, failed))}
+        >
+          <Face
+            data={data as never}
+            state={state as never}
+            update={((next: unknown) => writeAttrs(props, { state: next, source: null })) as never}
+            act={reply.act as never}
+            live={live}
+            header={header}
+            note={reply.draft}
+            composer={composer}
+            reply={
+              acted && (
+                <ReplyStatus
+                  taskId={taskId}
+                  turn={round.turn}
+                  entries={entries}
+                  permissions={round.pendingPermissions}
+                  stored={stored}
+                />
+              )
+            }
+          />
+        </section>
+      </AnimatedHeight>
     </NodeViewWrapper>
   );
 }
