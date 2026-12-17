@@ -53,7 +53,7 @@ export {
 } from "./agent-widget/marker-codec";
 export { AGENT_WIDGET_I18N_KEYS } from "./agent-widget/kinds";
 export { isAgentWidgetNode } from "./agent-widget/node";
-export { enterFields as enterAgentWidgetFields } from "./agent-widget/caret";
+export { enterReply as enterAgentWidgetReply } from "./agent-widget/caret";
 
 /**
  * Document helpers the host editor also needs: `docHasRealContent` gates the

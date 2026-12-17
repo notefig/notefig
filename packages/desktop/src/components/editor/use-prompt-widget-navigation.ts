@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { Editor } from "@tiptap/core";
 import {
-  enterAgentWidgetFields,
+  enterAgentWidgetReply,
   isAgentWidgetNode,
   PROMPT_NODE_NAME,
   promptDraftRange,
@@ -260,8 +260,10 @@ export function navigateToPromptWidget(
   return targetPos;
 }
 
-/** Onto an agent widget: into its fields from the end it is reached from
- *  (its first going down, its last going up), else selected as a block. */
+/** Onto an agent widget: into its reply row, as onto a prompt widget's
+ *  draft; with the row hidden (a reply running), into its fields from the
+ *  end it is reached from; with no field (its session gone), selected as
+ *  a block. */
 function enterAgentWidget(editor: Editor, pos: number, direction: Direction): void {
   const from = direction === "prev" || direction === "last" ? "up" : "down";
   const { doc } = editor.state;
@@ -277,7 +279,7 @@ function enterAgentWidget(editor: Editor, pos: number, direction: Direction): vo
   // focus was often back on the editor's text by the time the key ended.
   requestAnimationFrame(() => {
     if (editor.isDestroyed || editor.state.doc.nodeAt(pos) !== node) return;
-    if (!enterAgentWidgetFields(editor.view, pos, from)) {
+    if (!enterAgentWidgetReply(editor.view, pos, from)) {
       editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
     }
   });

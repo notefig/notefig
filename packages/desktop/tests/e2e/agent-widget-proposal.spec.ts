@@ -338,7 +338,7 @@ test.describe("agent widgets: proposal", () => {
     expect(await fileText(page, file)).not.toContain('"decision"');
   });
 
-  test("⌥↑/⌥↓ jump between every widget, a proposal's fields included", async ({ page }) => {
+  test("⌥↑/⌥↓ jump between every widget, onto a proposal's reply row", async ({ page }) => {
     const { editor, proposal } = await placed(page, "jump");
     const focused = focusIn(proposal);
     const inDraft = () =>
@@ -346,16 +346,16 @@ test.describe("agent widgets: proposal", () => {
         const { $from } = el.editor.state.selection;
         return document.activeElement === el && $from.parent.type.name === "promptDraft";
       });
-    // From the text under it, up into its last field (the reply row).
+    // From the text under it, up into its reply row.
     await editor.evaluate((el: any) => el.editor.commands.focus("end"));
     await page.keyboard.press("Alt+ArrowUp");
     await focused("[data-agent-widget-reply]").toBe(true);
     // From a field of it, on to the prompt widget above.
     await page.keyboard.press("Alt+ArrowUp");
     await expect.poll(inDraft).toBe(true);
-    // And down again, into its first field.
+    // And down again: into its reply row too, not its first field.
     await page.keyboard.press("Alt+ArrowDown");
-    await focused('[data-proposal-field="Title"]').toBe(true);
+    await focused("[data-agent-widget-reply]").toBe(true);
     // Not tinted as a selected block while the caret is in it.
     await expect(editor.locator(".node-agentWidgetProposal")).not.toHaveAttribute("data-widget-selected", "");
   });

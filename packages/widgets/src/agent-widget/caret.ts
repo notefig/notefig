@@ -6,8 +6,8 @@
  * - An arrow that brings the caret onto the widget, from the line beside
  *   it, a prompt widget's draft or another widget, goes into its first
  *   stop (down) or last (up), never onto the widget as a block or a gap
- *   beside it (./interactions.ts). A widget with no stops (its reply
- *   running) is selected as a block instead.
+ *   beside it (./interactions.ts). A widget with no stops (its session
+ *   gone) is selected as a block instead.
  * - Inside, ArrowUp and ArrowDown go from stop to stop once the caret is at
  *   the edge of the one it is in (a text's start or end: a long one is
  *   walked first), and out of the widget past its first or last.
@@ -16,6 +16,8 @@
  *   text input only from its edge.
  * - Escape leaves a stop with the widget selected, the keys on it.
  * - Enter on the selected widget goes into its first stop.
+ * - A jump onto the widget (⌥↑/⌥↓, ⌘⇧↑/↓) goes into its reply row, as a
+ *   jump onto a prompt widget goes into its draft.
  */
 import { NodeSelection, Selection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
@@ -181,6 +183,22 @@ export function enterFields(view: EditorView, pos: number, direction: Direction)
   return true;
 }
 
+/** The widget's reply row, when it has one that takes the caret now. */
+function replyAt(view: EditorView, pos: number): HTMLElement | undefined {
+  return fieldsAt(view, pos).find((field) => field.matches(`[${WIDGET_REPLY}]`));
+}
+
+/** Into the reply row of the agent widget at `pos`, the caret at its end,
+ *  as a jump onto it lands; else (the row hidden while a reply runs) into
+ *  its fields from `direction`'s side. False when it has neither. */
+export function enterReply(view: EditorView, pos: number, direction: Direction): boolean {
+  if (!isAgentWidgetNode(view.state.doc.nodeAt(pos))) return false;
+  const reply = replyAt(view, pos);
+  if (!reply) return enterFields(view, pos, direction);
+  focusField(reply, true);
+  return true;
+}
+
 /** A character typed with the widget selected as a block: into its reply
  *  row (at its end), where the character lands, as typing on a selected
  *  prompt widget goes into its draft, never over the widget. Consumed
@@ -189,7 +207,7 @@ export function typeIntoWidget(view: EditorView, event: KeyboardEvent, nodeName:
   if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || composing(event)) return false;
   const { selection } = view.state;
   if (!(selection instanceof NodeSelection) || selection.node.type.name !== nodeName) return false;
-  const reply = fieldsAt(view, selection.from).find((field) => field.matches(`[${WIDGET_REPLY}]`));
+  const reply = replyAt(view, selection.from);
   if (!reply) return true;
   focusField(reply, true);
   // Not consumed: the key goes on to the field it now has the focus.
