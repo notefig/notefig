@@ -1,6 +1,7 @@
 /**
- * The proposal's face from plain props: edits go to `update`, the answer to
- * `act` with its reply, and a widget whose session ended can't be answered.
+ * The proposal's face from plain props: edits go to `update`, an answer to
+ * `answer` (made from the reply draft's note), and a widget whose session
+ * ended can't be answered.
  */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { act, createElement } from "react";
@@ -39,7 +40,12 @@ const DATA: ProposalData = {
 
 function render(props: { state?: ProposalState | null; live?: boolean; note?: string } = {}) {
   const update = vi.fn();
+  // What each answer made of the draft's note.
   const actOn = vi.fn();
+  const answer = (make: (note: string) => unknown) => {
+    const made = make(props.note ?? "") as { state: unknown; reply: string } | null;
+    if (made) actOn(made.state, made.reply);
+  };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -51,12 +57,11 @@ function render(props: { state?: ProposalState | null; live?: boolean; note?: st
           data: DATA,
           state: props.state ?? null,
           update,
-          act: actOn,
+          answer: answer as never,
           live: props.live ?? true,
+          waiting: !props.state?.decision,
+          phase: "composing",
           header: (heading) => createElement("div", { "data-header": "" }, heading),
-          note: props.note ?? "",
-          composer: createElement("textarea", { "data-composer": "" }),
-          reply: createElement("span", { "data-reply": "" }, "reply status"),
         }),
       ),
     ),
@@ -94,7 +99,7 @@ describe("ProposalFace", () => {
     expect(acted).toHaveBeenCalledWith({ values: ["Agent widgets", "Low"], decision: "declined" }, "Declined.");
   });
 
-  it("sends the reply row's note with the answer, and keeps it", () => {
+  it("sends the reply draft's note with the answer, and keeps it", () => {
     const { act: acted, $ } = render({ note: " Not yet " });
     act(() => $('[data-proposal-answer="decline"]')!.click());
     expect(acted).toHaveBeenCalledWith(
@@ -109,12 +114,11 @@ describe("ProposalFace", () => {
     expect($("[data-proposal-step]")).toBeNull();
   });
 
-  it("folds once answered to its title alone, one heading line", () => {
+  it("folds once answered: no fields, no answers, and its title in the heading row when no round shows", () => {
     const { $ } = render({ state: { values: ["Agent widgets", "High"], decision: "accepted" } });
     expect($('[data-proposal="accepted"]')).not.toBeNull();
-    expect($("[data-proposal-field]")).toBeNull();
     expect($("[data-header]")?.textContent).toBe(DATA.title);
-    expect($("[data-reply]")).not.toBeNull();
-    expect($("[data-composer]")).not.toBeNull();
+    expect($("[data-proposal-field]")).toBeNull();
+    expect($("[data-proposal-answer]")).toBeNull();
   });
 });

@@ -1027,7 +1027,6 @@ function KindHead({
   display: PromptBlobDisplay;
   actions: PromptBlobFaceActions;
 }) {
-  const { Head } = kind;
   const sessionId = boundTaskId ?? kind.taskId;
   const heading = (content: React.ReactNode) => (
     <WidgetResponseView
@@ -1044,15 +1043,13 @@ function KindHead({
       }
     />
   );
-  return (
-    <Head
-      phase={phase}
-      waiting={kind.waiting}
-      live={kind.live}
-      heading={heading}
-      send={(make) => void actions.sendKind?.(make)}
-    />
-  );
+  return kind.head({
+    phase,
+    waiting: kind.waiting,
+    live: kind.live,
+    heading,
+    send: (make) => void actions.sendKind?.(make),
+  });
 }
 
 /** The quoted selection a widget was summoned over, when there is one. */

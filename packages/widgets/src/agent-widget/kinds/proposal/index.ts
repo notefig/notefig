@@ -12,14 +12,15 @@ export const proposalWidget = createAgentWidget(proposalKind, {
   label: "agentWidgetProposal",
   Face: ProposalFace,
   waiting: (state) => !state?.decision,
-  // Enter in the reply row is Accept, with what was typed at its end.
+  // Enter in the reply draft is Accept, with what was typed at its end.
   submit: (data, state, note) => answerProposal(data, state, true, note),
+  // A sent answer taken back: open again, with the edits it had.
+  reopen: (state) => ({ values: state.values }),
   i18nKeys: [
     "agentWidgetProposal",
     "proposalAccept",
     "proposalAddTag",
     "proposalDecline",
-    "proposalNoteLabel",
     "proposalRemoveTag",
   ],
 });

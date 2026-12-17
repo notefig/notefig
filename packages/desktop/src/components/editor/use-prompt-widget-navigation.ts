@@ -5,30 +5,34 @@
  *
  * Bound globally but guarded by whether the focus is in the editor (its
  * text, or a field of a widget in it), so these only fire while a document
- * is active. A prompt widget with a visible composer lands the caret in its
- * draft; a running/completed one (the composer is hidden) is selected as a
- * node and scrolled into view. An agent widget takes the caret into its
- * fields, from the end it is reached from, as the plain arrows do.
+ * is active. An interaction widget (a prompt widget, an agent widget of a
+ * kind this build has) with a visible draft lands the caret in it; one
+ * whose draft is hidden (its round running) is selected as a node and
+ * scrolled into view, as is an agent widget of a kind this build doesn't
+ * have.
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { Editor } from "@tiptap/core";
 import {
-  enterAgentWidgetReply,
   isAgentWidgetNode,
-  PROMPT_NODE_NAME,
+  isInteractionWidget,
   promptDraftRange,
   selectWidget,
 } from "@notefig/widgets";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
+import { type Selection, TextSelection } from "@tiptap/pm/state";
 
 type Direction = "next" | "prev" | "first" | "last";
 
+/** A widget the keys jump to. */
+const isNavigable = (node: PMNode) => isInteractionWidget(node) || isAgentWidgetNode(node);
+
 /**
  * The position to use as the navigation reference: if the caret is inside
- * a prompt widget, the position directly before that widget node. Otherwise
- * the current selection position. Using the widget's boundary (not the
+ * a widget (its draft, or a field of an agent widget's), the position
+ * directly before that widget node. Otherwise the current selection
+ * position. Using the widget's boundary (not the
  * caret's exact offset) lets "next" and "previous" both skip the widget we
  * are already typing in.
  */
@@ -41,20 +45,20 @@ function referencePos(editor: Editor): number {
   }
   const { $from } = editor.state.selection;
   for (let depth = $from.depth; depth > 0; depth--) {
-    if ($from.node(depth).type.name === PROMPT_NODE_NAME) {
+    if (isInteractionWidget($from.node(depth))) {
       return $from.before(depth);
     }
   }
   return editor.state.selection.from;
 }
 
-/** The position of the agent widget whose node view holds `element`. */
+/** The position of the widget whose node view holds `element`. */
 function widgetPosOf(editor: Editor, element: Element): number | null {
   let found: number | null = null;
   editor.state.doc.descendants((node, pos) => {
     if (found !== null) return false;
-    if (isAgentWidgetNode(node) && editor.view.nodeDOM(pos)?.contains(element)) found = pos;
-    return !isAgentWidgetNode(node) && node.type.name !== PROMPT_NODE_NAME;
+    if (isNavigable(node) && editor.view.nodeDOM(pos)?.contains(element)) found = pos;
+    return !isNavigable(node);
   });
   return found;
 }
@@ -63,7 +67,7 @@ function widgetPosOf(editor: Editor, element: Element): number | null {
 function navigableWidgets(doc: PMNode): Array<{ pos: number; node: PMNode }> {
   const found: Array<{ pos: number; node: PMNode }> = [];
   doc.descendants((node, pos) => {
-    if (node.type.name !== PROMPT_NODE_NAME && !isAgentWidgetNode(node)) return true;
+    if (!isNavigable(node)) return true;
     found.push({ pos, node });
     return false;
   });
@@ -102,16 +106,15 @@ function resolveTargetPos(editor: Editor, direction: Direction, from?: number): 
 }
 
 /**
- * Move the selection and focus to the widget at `pos`. On a prompt widget:
- * when the
- * widget's composer is visible, the caret lands at the end of its draft
- * (matching the existing reveal behavior). When the composer is hidden, the
- * widget node is selected so repeated navigation keeps working.
+ * Move the selection and focus to the widget at `pos`. On an interaction
+ * widget: when its draft is visible, the caret lands at the end of it
+ * (matching the existing reveal behavior). When the draft is hidden, or
+ * the widget has none (an agent widget of a kind this build doesn't have),
+ * the widget node is selected so repeated navigation keeps working.
  */
-function focusAndScrollToWidget(editor: Editor, pos: number, direction: Direction): void {
+function focusAndScrollToWidget(editor: Editor, pos: number): void {
   const node = editor.state.doc.nodeAt(pos);
-  if (node && isAgentWidgetNode(node)) enterAgentWidget(editor, pos, direction);
-  else if (node?.type.name === PROMPT_NODE_NAME) focusPromptWidget(editor, pos, node);
+  if (node && isNavigable(node)) focusPromptWidget(editor, pos, node);
 }
 
 function focusPromptWidget(editor: Editor, pos: number, node: PMNode): void {
@@ -122,7 +125,10 @@ function focusPromptWidget(editor: Editor, pos: number, node: PMNode): void {
     widgetEl instanceof HTMLElement
       ? widgetEl.querySelector<HTMLElement>("[data-prompt-draft]")
       : null;
-  const draftVisible = draftEl && draftEl.getClientRects().length > 0;
+  // Shown and taking typing: an agent widget whose session is gone shows
+  // its draft closed.
+  const draftVisible =
+    draftEl && draftEl.getClientRects().length > 0 && draftEl.getAttribute("contenteditable") !== "false";
 
   let tr = editor.state.tr;
   let caretPos: number | null = null;
@@ -256,33 +262,8 @@ export function navigateToPromptWidget(
 ): number | null {
   const targetPos = resolveTargetPos(editor, direction, from);
   if (targetPos === null) return null;
-  focusAndScrollToWidget(editor, targetPos, direction);
+  focusAndScrollToWidget(editor, targetPos);
   return targetPos;
-}
-
-/** Onto an agent widget: into its reply row, as onto a prompt widget's
- *  draft; with the row hidden (a reply running), into its fields from the
- *  end it is reached from; with no field (its session gone), selected as
- *  a block. */
-function enterAgentWidget(editor: Editor, pos: number, direction: Direction): void {
-  const from = direction === "prev" || direction === "last" ? "up" : "down";
-  const { doc } = editor.state;
-  const node = doc.nodeAt(pos)!;
-  // The document's selection beside it, not on it (a widget typed into
-  // isn't tinted as selected), unless it has no field to go into.
-  const beside = Selection.findFrom(doc.resolve(pos), -1, true) ?? Selection.findFrom(doc.resolve(pos + node.nodeSize), 1, true);
-  editor.view.dispatch(editor.state.tr.setSelection(beside ?? NodeSelection.create(doc, pos)));
-  editor.view.focus();
-  const dom = editor.view.nodeDOM(pos);
-  if (dom instanceof HTMLElement) centerScrollTarget(editor, dom, null);
-  // Into a field once the key's handling is over: entered during it, the
-  // focus was often back on the editor's text by the time the key ended.
-  requestAnimationFrame(() => {
-    if (editor.isDestroyed || editor.state.doc.nodeAt(pos) !== node) return;
-    if (!enterAgentWidgetReply(editor.view, pos, from)) {
-      editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
-    }
-  });
 }
 
 /**

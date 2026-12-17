@@ -81,6 +81,9 @@ describe("answerProposal", () => {
     });
     expect(answered.reply.startsWith("Accepted, with these values:")).toBe(true);
     expect(answered.reply.endsWith("\n\nsoon")).toBe(true);
-    expect(answerProposal(data, null, false, "").state).toEqual({ values: agents, decision: "declined" });
+    expect(answered.shown).toBe("Accepted — soon");
+    const declined = answerProposal(data, null, false, "");
+    expect(declined.state).toEqual({ values: agents, decision: "declined" });
+    expect(declined.shown).toBe("Declined");
   });
 });

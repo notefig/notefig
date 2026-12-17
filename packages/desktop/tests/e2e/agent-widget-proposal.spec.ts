@@ -3,7 +3,8 @@
  * recording's agent calls the real `place_widget` tool, the proposal shows
  * in the open document, the user edits it, and Accept or Decline goes to
  * the placing session as its next prompt, naming the widget. What the user
- * did is written into the widget's comment in the file.
+ * did is written into the widget's comment in the file. Its reply row is
+ * an interaction widget's draft, the prompt widget's: document text.
  */
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { setupTestDatabase } from "../setup/test-helpers";
@@ -37,6 +38,32 @@ async function placed(page: Page, name: string) {
 const field = (proposal: Locator, label: string) => proposal.locator(`[data-proposal-field="${label}"]`);
 const answer = (proposal: Locator, which: "accept" | "decline") =>
   proposal.locator(`[data-proposal-answer="${which}"]`);
+
+/** The proposal's reply draft. */
+const draftOf = (proposal: Locator) => proposal.locator("[data-prompt-draft]");
+
+/** Types into the proposal's reply draft, the caret at its end. */
+async function typeInDraft(page: Page, proposal: Locator, text: string) {
+  await draftOf(proposal).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(text);
+}
+
+/** Polls whether the document's caret is in the draft of the widget named
+ *  `nodeName`. */
+const caretInDraftOf = (editor: Locator, nodeName: string) =>
+  expect.poll(() =>
+    editor.evaluate((el: any, nodeName) => {
+      const { $from } = el.editor.state.selection;
+      return (
+        document.activeElement === el &&
+        $from.parent.type.name === "promptDraft" &&
+        $from.node($from.depth - 1).type.name === nodeName
+      );
+    }, nodeName),
+  );
+const PROPOSAL_NODE = "agentWidgetProposal";
+const PROMPT_NODE = "aiPrompt";
 
 /** Polls whether the focus is in `selector`, inside the widget. */
 const focusIn = (proposal: Locator) => (selector: string) =>
@@ -99,31 +126,33 @@ test.describe("agent widgets: proposal", () => {
 
     await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
     await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
-    // The widget follows the turn its reply started, as a prompt widget
-    // follows its round: the file names it, and once done the agent's
-    // answer shows as the prompt widget's done face shows it.
-    await expect.poll(() => fileText(page, file)).toMatch(/task="task_[^"]+" turn="[^"]+"/);
-    await expect(proposal.locator('[data-reply-status="completed"]')).toContainText("Created MET-341 with priority High.", {
-      timeout: 15_000,
-    });
-    await expect(proposal.locator("[data-agent-widget-reply]")).toHaveAttribute("placeholder", "Reply…");
+    // Then it is the prompt widget's round: what was sent, and the agent's
+    // answer once done, as the prompt widget's done face shows it.
+    const face = proposal.locator("[data-blob-phase]");
+    await expect(face).toHaveAttribute("data-blob-phase", "done", { timeout: 15_000 });
+    await expect(proposal.locator('[data-proposal="accepted"]')).toHaveText("New Linear ticket");
+    await expect(proposal).toContainText("Created MET-341 with priority High.");
+    await expect(proposal.locator("[data-proposal-field]")).toHaveCount(0);
 
     // Answered stays answered: the file says so. The agent's answer comes
     // back from the round's record, as a prompt widget's does.
     await page.reload();
     const reloaded = page.locator('[data-agent-widget-kind="proposal"]');
-    await expect(reloaded.locator('[data-proposal="accepted"]')).toBeVisible({ timeout: 15_000 });
-    await expect(reloaded.locator('[data-reply-status="completed"]')).toContainText("Created MET-341 with priority High.");
+    await expect(reloaded.locator('[data-proposal="accepted"]')).toBeAttached({ timeout: 15_000 });
+    await expect(reloaded.locator("[data-blob-phase]")).toHaveAttribute("data-blob-phase", "done", { timeout: 15_000 });
+    await expect(reloaded).toContainText("Created MET-341 with priority High.");
   });
 
   test("Decline sends only that, with the reply row's note", async ({ page }) => {
     const { proposal } = await placed(page, "decline");
-    await proposal.getByPlaceholder("Note for the agent…").fill("Not yet");
+    await typeInDraft(page, proposal, "Not yet");
     await answer(proposal, "decline").click();
     const reply = await sentReply(page);
     expect(reply.endsWith("\n\nDeclined.\n\nNot yet")).toBe(true);
-    await expect(proposal.locator('[data-proposal="declined"]')).toBeVisible();
-    await expect(proposal).not.toContainText("Not yet");
+    await expect(proposal.locator('[data-proposal="declined"]')).toBeAttached();
+    // Its title over the round; the draft is empty again.
+    await expect(proposal.locator('[data-proposal="declined"]')).toHaveText("New Linear ticket");
+    await expect(draftOf(proposal)).toHaveText("");
   });
 
   test("the arrows take the caret into its fields, through them, and out", async ({ page }) => {
@@ -168,25 +197,37 @@ test.describe("agent widgets: proposal", () => {
     // The answers are a stop of their own, the keys landing on Accept.
     await page.keyboard.press("ArrowDown");
     await focused('[data-proposal-answer="accept"]').toBe(true);
+    // Then the reply draft, the last stop, as a prompt widget's draft is.
     await page.keyboard.press("ArrowDown");
-    await focused("[data-agent-widget-reply]").toBe(true);
-    // Escape: the widget selected as a block, the keys on it; Enter goes back in.
+    await caretInDraftOf(editor, PROPOSAL_NODE).toBe(true);
+    // ArrowUp from the draft: back up into the answers.
+    await page.keyboard.press("ArrowUp");
+    await focused('[data-proposal-answer="accept"]').toBe(true);
+    // Escape in a field: the widget selected as a block, the keys on it;
+    // Enter goes into the draft, as on a prompt widget.
     await page.keyboard.press("Escape");
     await expect(editor.locator(".node-agentWidgetProposal")).toHaveAttribute("data-widget-selected", "");
     await page.keyboard.press("Enter");
-    await focused('[data-proposal-field="Title"]').toBe(true);
+    await caretInDraftOf(editor, PROPOSAL_NODE).toBe(true);
+    // Escape in the draft: back to the document, under the widget, as from
+    // a prompt widget's draft.
+    await page.keyboard.press("Escape");
+    await page.keyboard.type("?");
+    await expect(editor.getByText("para two")).toHaveText("?para two");
+    await page.keyboard.press("Backspace");
     // Up from the first field's start: back in the document.
-    await page.keyboard.press("Home");
+    await field(proposal, "Title").locator("textarea").focus();
+    await field(proposal, "Title").locator("textarea").evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
     await page.keyboard.press("ArrowUp");
     await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
     await page.keyboard.type("!");
     await expect(editor.locator("> *").nth(2)).toHaveText("para one!");
     // From the line below, ArrowUp goes in just as ArrowDown did from above:
-    // into its last stop, the reply row.
+    // into its last stop, the reply draft.
     await editor.getByText("para two").click();
     await page.keyboard.press("Home");
     await page.keyboard.press("ArrowUp");
-    await focused("[data-agent-widget-reply]").toBe(true);
+    await caretInDraftOf(editor, PROPOSAL_NODE).toBe(true);
   });
 
   test("ArrowLeft/Right go between a field's chips; Backspace takes a tag off; Enter picks a step or an answer", async ({
@@ -267,9 +308,9 @@ test.describe("agent widgets: proposal", () => {
     page,
   }) => {
     const { editor, proposal } = await placed(page, "look");
-    const rowHeight = (selector: string) =>
-      page.locator(selector).first().evaluate((el) => el.parentElement!.getBoundingClientRect().height);
-    expect(await rowHeight("[data-agent-widget-reply]")).toBe(await rowHeight("[data-prompt-draft]"));
+    const rowHeight = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().height);
+    const promptDraft = editor.locator('[data-type="ai-prompt"] [data-prompt-draft]').first();
+    expect(await rowHeight(draftOf(proposal))).toBe(await rowHeight(promptDraft));
 
     // Selected as a block (Escape), then Enter back in: the text selected
     // in a field still paints.
@@ -293,7 +334,6 @@ test.describe("agent widgets: proposal", () => {
   test("⌥ with a digit runs its controls from the reply row or the selected block, the answers on ⌥⇧", async ({ page }) => {
     const { editor, proposal } = await placed(page, "keys");
     const node = editor.locator(".node-agentWidgetProposal");
-    const replyRow = proposal.locator("[data-agent-widget-reply]");
     // Its controls are numbered in the order the page shows them, each family on its own.
     const chordOf = (control: string, family: "" | "choice") =>
       proposal.evaluate(
@@ -303,29 +343,31 @@ test.describe("agent widgets: proposal", () => {
         },
         [control, family] as const,
       );
-    // The keys are on it while the caret is in the reply row: the answer's
-    // chord sends it, with the note typed there.
-    await replyRow.fill("Ship it");
-    await expect(proposal).toHaveAttribute("data-control-keys", "");
+    // The keys are on it while the caret is in the reply draft: the
+    // answer's chord sends it, with the note typed there.
+    await typeInDraft(page, proposal, "Ship it");
+    await expect(node).toHaveAttribute("data-control-keys", "");
     await page.keyboard.press(`Alt+Shift+${await chordOf('[data-proposal-answer="accept"]', "choice")}`);
     const reply = await sentReply(page);
     expect(reply).toContain("Accepted, with these values:");
     expect(reply.endsWith("\n\nShip it")).toBe(true);
-    await expect(proposal.locator('[data-reply-status="completed"]')).toBeVisible({ timeout: 15_000 });
+    await expect(proposal.locator("[data-blob-phase]")).toHaveAttribute("data-blob-phase", "done", { timeout: 15_000 });
 
-    // Selected as a block (Escape from the reply row), the chords still run.
-    await replyRow.click();
-    await page.keyboard.press("Escape");
+    // Selected as a block (Backspace from the line below, as a prompt
+    // widget is), the chords still run: the prompt widget's ✕.
+    await editor.getByText("para two").click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Backspace");
+    await expect(node).toHaveAttribute("data-widget-selected", "");
     await expect(node).toHaveAttribute("data-control-keys", "");
-    await page.keyboard.press(`Alt+${await chordOf('[aria-label="Remove"]', "")}`);
+    await page.keyboard.press(`Alt+${await chordOf('[aria-label="Dismiss"]', "")}`);
     await expect(editor.locator("[data-agent-widget-kind]")).toHaveCount(0);
   });
 
   test("Enter in the reply row, before answering, accepts: the values, then what was typed", async ({ page }) => {
     const { proposal, file } = await placed(page, "note");
-    const replyRow = proposal.locator("[data-agent-widget-reply]");
-    await replyRow.fill("Make it urgent first");
-    await replyRow.press("Enter");
+    await typeInDraft(page, proposal, "Make it urgent first");
+    await page.keyboard.press("Enter");
     const reply = await sentReply(page);
     expect(reply).toMatch(/^\[Widget proposal w_[a-z0-9]+ "New Linear ticket" in notes\.md\]\n\nAccepted, with these values:\n/);
     expect(reply).toMatch(/\n\nMake it urgent first$/);
@@ -334,27 +376,21 @@ test.describe("agent widgets: proposal", () => {
     await expect(answer(proposal, "accept")).toHaveCount(0);
     await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
     expect(await fileText(page, file)).toContain('"note": "Make it urgent first"');
-    await expect(replyRow).toHaveValue("");
+    await expect(draftOf(proposal)).toHaveText("");
   });
 
   test("⌥↑/⌥↓ jump between every widget, onto a proposal's reply row", async ({ page }) => {
-    const { editor, proposal } = await placed(page, "jump");
-    const focused = focusIn(proposal);
-    const inDraft = () =>
-      editor.evaluate((el: any) => {
-        const { $from } = el.editor.state.selection;
-        return document.activeElement === el && $from.parent.type.name === "promptDraft";
-      });
-    // From the text under it, up into its reply row.
+    const { editor } = await placed(page, "jump");
+    // From the text under it, up into its reply draft.
     await editor.evaluate((el: any) => el.editor.commands.focus("end"));
     await page.keyboard.press("Alt+ArrowUp");
-    await focused("[data-agent-widget-reply]").toBe(true);
-    // From a field of it, on to the prompt widget above.
+    await caretInDraftOf(editor, PROPOSAL_NODE).toBe(true);
+    // On to the prompt widget above.
     await page.keyboard.press("Alt+ArrowUp");
-    await expect.poll(inDraft).toBe(true);
-    // And down again: into its reply row too, not its first field.
+    await caretInDraftOf(editor, PROMPT_NODE).toBe(true);
+    // And down again: into its reply draft too, not its first field.
     await page.keyboard.press("Alt+ArrowDown");
-    await focused("[data-agent-widget-reply]").toBe(true);
+    await caretInDraftOf(editor, PROPOSAL_NODE).toBe(true);
     // Not tinted as a selected block while the caret is in it.
     await expect(editor.locator(".node-agentWidgetProposal")).not.toHaveAttribute("data-widget-selected", "");
   });
@@ -370,23 +406,24 @@ test.describe("agent widgets: proposal", () => {
     page,
   }) => {
     const { editor, proposal, file } = await placed(page, "undo");
-    // Typing with it selected as a block: into the reply row, the widget kept.
+    // Typing with it selected as a block: into the reply draft, the widget
+    // kept, as on a prompt widget.
     await field(proposal, "Title").locator("textarea").focus();
     await page.keyboard.press("Escape");
     await expect(editor.locator(".node-agentWidgetProposal")).toHaveAttribute("data-widget-selected", "");
     await page.keyboard.type("Soon");
-    await expect(proposal.locator("[data-agent-widget-reply]")).toHaveValue("Soon");
+    await expect(draftOf(proposal)).toHaveText("Soon");
     await expect(editor.locator("[data-agent-widget-kind]")).toHaveCount(1);
 
     await answer(proposal, "accept").click();
     await sentReply(page);
-    await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
+    await expect(proposal.locator('[data-proposal="accepted"]')).toBeAttached();
     // Back in the text, undo, again and again: still answered, in the file too.
     await editor.getByText("para two").click();
     await page.keyboard.press("ControlOrMeta+z");
     await page.keyboard.press("ControlOrMeta+z");
     await page.keyboard.press("ControlOrMeta+z");
-    await expect(proposal.locator('[data-proposal="accepted"]')).toBeVisible();
+    await expect(proposal.locator('[data-proposal="accepted"]')).toBeAttached();
     await expect(editor.locator("[data-agent-widget-kind]")).toHaveCount(1);
     await expect.poll(() => fileText(page, file)).toContain('"decision": "accepted"');
   });

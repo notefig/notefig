@@ -1,18 +1,20 @@
 /**
  * The primitive every kind of agent widget (MET-322) is made with: its own
- * editor widget (../define-widget.ts) — its own node, markdown form, node
- * view and keys — from what is the kind's alone (its definition and its
- * face). Everything shared lives behind this: the comment format
- * (./marker-codec.ts), the node and its parsing (./node.ts), the card, the
- * heading, the reply row, the session it answers to and the round each
- * reply starts (./node-view.tsx), the caret through its fields (./caret.ts)
- * and its keys (./interactions.ts). A kind's folder holds what is its own:
+ * editor widget (../define-widget.ts) — its own node, markdown form and
+ * node view — from what is the kind's alone (its definition and its face).
+ * Everything shared lives behind this: the comment format
+ * (./marker-codec.ts), the node and its parsing (./node.ts), and the node
+ * view (./node-view.tsx), which draws the widget with the interaction
+ * widgets' engine — the prompt widget's card, heading rows, reply draft,
+ * round, Stop and session — the face as its head. A kind's folder holds
+ * what is its own:
  *
  *     export const proposalWidget = createAgentWidget(proposalKind, {
  *       label: "agentWidgetProposal",
  *       Face: ProposalFace,
  *       waiting: (state) => !state?.decision,
  *       submit: (data, state, note) => answerProposal(data, state, true, note),
+ *       reopen: (state) => ({ values: state.values }),
  *     });
  */
 import { defineEditorWidget, type EditorWidgetDefinition } from "../define-widget";

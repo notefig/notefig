@@ -12,7 +12,7 @@
  *
  * A kind brings only what is its own:
  *
- * - `Head`, the top of the card: while the widget `waiting` on the user
+ * - `head`, the top of the card: while the widget `waiting` on the user
  *   (before its first send), its heading row and what the user works on
  *   (a proposal's fields and answers); once sent, a line saying what it
  *   was, above the round the engine draws.
@@ -27,7 +27,7 @@
  * session picker, the trust gate, Edit, the "/" summon and the quoted
  * selection) is what a kind replaces.
  */
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { BlobPhase } from "./state";
 
 /** One send: the text the session gets, what the card shows of it, and
@@ -54,7 +54,10 @@ export interface InteractionHeadProps {
 }
 
 export interface InteractionKind {
-  Head: ComponentType<InteractionHeadProps>;
+  /** The top of the card. A render function, not a component: the kind
+   *  closes over its instance's data, and a component made per render
+   *  would remount (losing a field's focus) on each. */
+  head(props: InteractionHeadProps): ReactNode;
   /** It waits on the user: the Head is open, and the draft is a note. */
   waiting: boolean;
   /** The draft's placeholder while it waits (a translation key, with a

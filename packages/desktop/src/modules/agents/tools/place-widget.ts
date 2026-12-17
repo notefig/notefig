@@ -173,7 +173,9 @@ export function insertionPos(doc: PMNode, after?: string): number | null {
 function insertIntoEditor(editor: Editor, at: number, comment: string): void {
   const attrs = agentWidgetAttrs(comment.slice(4, -3));
   const type = editor.schema.nodes[agentWidgetNodeName(attrs.kind!)];
-  const node = type.create({ ...attrs, source: null });
+  // Filled: a kind's node holds the reply draft, empty to begin with.
+  const node = type.createAndFill({ ...attrs, source: null });
+  if (!node) return;
   // The agent's, not the user's: their undo never takes it out.
   editor.view.dispatch(editor.state.tr.insert(at, node).setMeta("addToHistory", false));
 }

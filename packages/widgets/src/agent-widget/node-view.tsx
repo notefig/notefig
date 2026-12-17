@@ -2,56 +2,57 @@
  * The renderer half every kind's node shares (./node.ts), made per kind by
  * `createAgentWidgetView`: a React node view that reads the instance from
  * its attrs, checks them against the kind's schemas (./kinds/<kind>/kind.ts),
- * and hands the kind's face what every kind gets the same way:
+ * and draws it with the interaction widgets' engine (the prompt widget's,
+ * ../prompt/ui/prompt-blob.tsx) as a kind of its own
+ * (../prompt/interaction-kind.ts). So everything after the user acts on it
+ * is the prompt widget's, the same for every kind: the card, the heading
+ * rows and their keyed controls, the reply draft (dictation, mentions, its
+ * keys), the round, Stop, the session's tag, and a working widget's
+ * refusal to be removed. What the node view adds:
  *
- * - the card and its heading row, as the prompt widget's: the session's
- *   mark, the face's heading, the session's tag (a click opens it), Remove;
- * - `update`: the user's work, written into the node's state attr — an
- *   ordinary document change, so it is saved into the file;
- * - `act`: the reply, sent to that session as its next prompt, opening with
- *   a line naming the widget (kind, id, title, file), so the agent knows
- *   which of the widgets it placed was answered;
- * - `live`: whether the session can still take that reply;
- * - the reply row (a note with the answer, then replies to the session) and
- *   what became of the reply (./reply-status.tsx).
+ * - the head: the kind's face (./face.ts), handed the heading row;
+ * - the sends: an answer, then replies, each opening with a line naming the
+ *   widget (kind, id, title, file), so the agent knows which of the widgets
+ *   it placed was answered — to the session the widget's comment names;
+ * - the state: the user's work on it, written into the node's state attr —
+ *   an ordinary document change, so it is saved into the file;
+ * - the caret through the face's fields (./caret.ts).
  *
  * An instance this build can't draw (a kind it doesn't know, a body the
  * schema refuses) shows as a line saying so, and stays in the file as it
  * was (the node keeps its source).
  */
-import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
+import { useEffect, useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { EditorView } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
-import { Square, X } from "lucide-react";
-import { OrbLoader } from "@notefig/ui/orb-loader";
-import { sortEntriesChronologically } from "@notefig/shared/agent";
+import { X } from "lucide-react";
 import type { Node as TiptapNode } from "@tiptap/core";
-import type { Node as PMNode } from "@tiptap/pm/model";
 import { cn } from "@notefig/ui/utils";
 import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
 import { ControlButton } from "../block-controls/control-button";
 import { reactNodeView } from "../react-node-view";
 import type { WidgetRendererOptions } from "../define-widget";
 import { usePromptWidgetHost } from "../prompt/host-context";
-import type { OpenIntent } from "@notefig/ui/open-intent";
-import type { PromptWidgetHost, SessionOption } from "../prompt/host";
-import { blobCardClass } from "../prompt/state";
-import { SessionTag } from "../prompt/ui/session-button";
-import { AnimatedHeight } from "../prompt/ui/animated-height";
+import type { PromptWidgetHost } from "../prompt/host";
+import { blobCardClass, ENTERED_FROM_ABOVE } from "../prompt/state";
 import { inertPromptWidgets } from "../prompt/widgets-service";
-import { composing, moveFromField, WIDGET_FIELD } from "./caret";
-import { ReplyStatus, replyRunning } from "./reply-status";
+import { widgetCapabilities } from "../prompt/interactions";
+import { usePromptBinding } from "../prompt/node-view";
+import { PromptBlob } from "../prompt/ui/prompt-blob";
+import { readDraftNode } from "../prompt/composer/draft-text";
+import type { InteractionKind, InteractionSend } from "../prompt/interaction-kind";
+import { enterFields, moveFromField } from "./caret";
 import { agentWidgetKeysPlugin } from "./interactions";
-import { widgetRemovalsPlugin } from "../prompt/interactions";
 import type { AgentWidgetAttrs } from "./node";
-import { AGENT_WIDGET_NOTE_LIMIT, type AgentWidgetKind } from "./kind";
-import type { AgentWidgetFace } from "./face";
+import type { AgentWidgetKind } from "./kind";
+import type { AgentWidgetAnswer, AgentWidgetFace } from "./face";
 
 /**
- * Keys in the widget's own fields, which the editor never sees: the caret
+ * Keys in the face's own fields, which the editor never sees: the caret
  * moving through them and out (./caret.ts), and the block's chords, the
- * keys being on it while the caret is in it (../block-controls).
+ * keys being on it while the caret is in a field (../block-controls). The
+ * draft's keys are the editor's, as in a prompt widget.
  */
 function caretHandlers(view: EditorView, getPos: () => number | undefined) {
   return {
@@ -73,14 +74,9 @@ function caretHandlers(view: EditorView, getPos: () => number | undefined) {
   };
 }
 
-/** The line a reply opens with: which widget, in which document. */
-function agentWidgetReplyHeading(args: {
-  kind: string;
-  widgetId: string;
-  title: string;
-  path: string;
-}): string {
-  return `[Widget ${args.kind} ${args.widgetId} ${JSON.stringify(args.title)} in ${args.path}]`;
+/** The line every send opens with: which widget, in which document. */
+function agentWidgetReplyHeading(args: { kind: string; blobId: string; title: string; path: string }): string {
+  return `[Widget ${args.kind} ${args.blobId} ${JSON.stringify(args.title)} in ${args.path}]`;
 }
 
 /**
@@ -99,14 +95,10 @@ function writeAttrs(props: NodeViewProps, attrs: Record<string, unknown>): void 
 }
 
 /** Whether a task can still be prompted, as the host last answered; asked
- *  again whenever the task's row changes (it ended, it was removed). */
-function useReachable(host: PromptWidgetHost, taskId: string | null, row: unknown): boolean {
+ *  again whenever its session's row changes (it ended, it was removed). */
+function useReachable(host: PromptWidgetHost, taskId: string, row: unknown): boolean {
   const [reachable, setReachable] = useState(true);
   useEffect(() => {
-    if (!taskId) {
-      setReachable(false);
-      return;
-    }
     let current = true;
     void host.isTaskReachable(taskId).then((answer) => {
       if (current) setReachable(answer);
@@ -118,75 +110,7 @@ function useReachable(host: PromptWidgetHost, taskId: string | null, row: unknow
   return reachable;
 }
 
-/** The card, as the prompt widget's: raised (its card's own colour, not
- *  the darker tint of a question waiting on an answer) while it asks or
- *  works, softened once settled. */
-function cardClass(waiting: boolean, running: boolean, failed: boolean): string {
-  if (running || waiting) return blobCardClass("running", false);
-  return failed ? blobCardClass("error", false) : blobCardClass("done", false);
-}
-
-/**
- * The reply row, as the prompt widget's: under a rule, a line to type in,
- * sent by Enter. Hidden while the session works on it.
- */
-function ReplyRow({
-  value,
-  onChange,
-  placeholder,
-  disabled,
-  onSend,
-  maxLength,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  disabled: boolean;
-  /** Enter sends it. */
-  onSend: () => void;
-  /** The most it takes (a note is kept in the widget's state). */
-  maxLength?: number;
-}) {
-  return (
-    // The prompt widget's reply row (DraftRow), to the pixel: no padding
-    // under the line, which is the draft's own height (1.5em).
-    <div className="mt-1 flex items-start gap-1.5 border-t border-border/60 px-2.5 pt-1.5">
-      <textarea
-        rows={1}
-        {...(disabled ? {} : { [WIDGET_FIELD]: "" })}
-        aria-label={placeholder}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        value={value}
-        disabled={disabled}
-        data-agent-widget-reply=""
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
-          // The Enter that confirms an input method's text is its own.
-          if (composing(event.nativeEvent)) return;
-          event.preventDefault();
-          if (value.trim()) onSend();
-        }}
-        className="block min-h-[1.5em] min-w-0 flex-1 resize-none bg-transparent p-0 text-xs text-foreground outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-60"
-      />
-    </div>
-  );
-}
-
-/** The heading row's mark: the session's harness logo, in the tint the
- *  prompt widget's settled heading gives it. */
-function WidgetMark({ harnessId }: { harnessId: string | undefined }) {
-  const { HarnessLogo } = usePromptWidgetHost().slots;
-  if (!harnessId) return null;
-  return (
-    <span className="flex shrink-0 items-center text-success/80">
-      <HarnessLogo harnessId={harnessId} className="size-3" />
-    </span>
-  );
-}
-
-/** Remove, ending the heading row. */
+/** Remove, ending the fallback's row. */
 function RemoveButton({ onRemove }: { onRemove: () => void }) {
   const { t } = useTranslation();
   return (
@@ -196,149 +120,41 @@ function RemoveButton({ onRemove }: { onRemove: () => void }) {
   );
 }
 
-/** An instance this build can't draw: a line saying so, and Remove. */
-function UnreadableWidget({ kind, onRemove }: { kind: string | null; onRemove: () => void }) {
+/** An instance this build can't draw: a line saying so, and Remove. A
+ *  kind's node holds a draft all the same, whose hole stays mounted
+ *  (ProseMirror requires it), unseen. */
+function UnreadableWidget({
+  kind,
+  interactive,
+  onRemove,
+}: {
+  kind: string | null;
+  interactive: boolean;
+  onRemove: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <NodeViewWrapper
       data-agent-widget=""
       data-agent-widget-kind={kind ?? ""}
       data-control-scope=""
-      contentEditable={false}
       className="not-prose my-1"
     >
-      <div className={cn("flex items-center gap-2 rounded-lg border px-2 py-1 text-xs text-muted-foreground", blobCardClass("done", false))}>
+      <div
+        contentEditable={false}
+        className={cn("flex items-center gap-2 rounded-lg border px-2 py-1 text-xs text-muted-foreground", blobCardClass("done", false))}
+      >
         <span className="flex-1">{t("agentWidgetUnreadable")}</span>
         <RemoveButton onRemove={onRemove} />
       </div>
+      {interactive && <NodeViewContent hidden />}
     </NodeViewWrapper>
-  );
-}
-
-/**
- * What goes to the session: the answer (`act`, with the state it records)
- * and, once answered, replies typed in the reply row (`followUp`). Each
- * opens with the widget's heading line, and the widget follows the turn it
- * started.
- */
-function useWidgetReply({
-  props,
-  widgetId,
-  taskId,
-  heading,
-  title,
-}: {
-  props: NodeViewProps;
-  widgetId: string;
-  taskId: string;
-  heading: string;
-  /** The widget's title: what its round is listed by. */
-  title: string;
-}) {
-  const host = usePromptWidgetHost();
-  const { basePath, filePath, prompts } = props.extension.options as WidgetRendererOptions;
-  const [draft, setDraft] = useState("");
-  const send = (text: string, state?: unknown) => {
-    const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${text}` });
-    // Recorded as a prompt widget's round is, under the widget's id: what
-    // it left once it settles is back after a reload, and it is listed
-    // (by the widget's title and what was sent, not the heading the agent
-    // reads) and jumped to as a prompt widget's round is.
-    prompts.roundStarted({
-      blobId: widgetId,
-      taskId,
-      turnId,
-      workspacePath: basePath,
-      documentPath: filePath,
-      prompt: `${title}: ${text}`,
-      typedPrompt: text,
-    });
-    setDraft("");
-    writeAttrs(props, { ...(state === undefined ? {} : { state }), turnId, source: null });
-  };
-  return {
-    draft,
-    setDraft,
-    act: (state: unknown, reply: string) => send(reply, state),
-    followUp: () => send(draft.trim()),
-  };
-}
-
-/** The heading row, one line, as the prompt widget's: the session's logo
- *  (the orb while the session works on a reply), the face's heading, then
- *  Stop while it works, the session's tag, and Remove once settled. */
-function WidgetHeader({
-  heading,
-  harnessId,
-  session,
-  running,
-  onStop,
-  onOpenChat,
-  onRemove,
-}: {
-  heading: ReactNode;
-  harnessId: string | undefined;
-  session: SessionOption | undefined;
-  running: boolean;
-  onStop: () => void;
-  onOpenChat: (intent?: OpenIntent) => void;
-  onRemove: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex items-center gap-1.5 px-2 py-1">
-      {running ? <OrbLoader state="connecting" className="text-muted-foreground" /> : <WidgetMark harnessId={harnessId} />}
-      {heading}
-      {running && (
-        <ControlButton title={t("agentStop")} aria-label={t("agentStop")} onClick={onStop}>
-          <Square className="fill-current" />
-        </ControlButton>
-      )}
-      <SessionTag session={session} onOpenChat={onOpenChat} />
-      {!running && <RemoveButton onRemove={onRemove} />}
-    </div>
-  );
-}
-
-/** What the reply row asks for: a note while the widget waits on the
- *  user, then a reply; nothing once the session is gone. */
-function replyPlaceholder(live: boolean, waiting: boolean): string {
-  if (!live) return "agentWidgetSessionEnded";
-  return waiting ? "agentWidgetNote" : "promptBlobReply";
-}
-
-/** The reply row as the widget's moment wants it: while the widget waits,
- *  the note its answer takes along, and Enter answers (`onSubmit`, as the
- *  face's own submit, the note at the reply's end); once answered, Enter
- *  sends what is typed, as the prompt widget's does; nothing to type once
- *  the session is gone. */
-function WidgetReplyRow({
-  reply,
-  live,
-  waiting,
-  onSubmit,
-}: {
-  reply: ReturnType<typeof useWidgetReply>;
-  live: boolean;
-  waiting: boolean;
-  onSubmit: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <ReplyRow
-      value={reply.draft}
-      onChange={reply.setDraft}
-      placeholder={t(replyPlaceholder(live, waiting))}
-      disabled={!live}
-      onSend={waiting ? onSubmit : reply.followUp}
-      maxLength={waiting ? AGENT_WIDGET_NOTE_LIMIT : undefined}
-    />
   );
 }
 
 type Readable = {
   props: NodeViewProps;
-  attrs: AgentWidgetAttrs & { kind: string; widgetId: string; taskId: string };
+  attrs: AgentWidgetAttrs & { kind: string; blobId: string; taskId: string };
   face: AgentWidgetFace<never, never>;
   title: string;
   data: unknown;
@@ -356,15 +172,16 @@ function AgentWidgetView({
 }) {
   const attrs = props.node.attrs as AgentWidgetAttrs;
   const data = kind?.data.safeParse(attrs.data);
-  const { kind: name, widgetId, taskId } = attrs;
-  if (!kind || !face || !data?.success || !name || !widgetId || !taskId) {
-    return <UnreadableWidget kind={name} onRemove={() => props.deleteNode()} />;
+  const { kind: name, blobId, taskId } = attrs;
+  const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
+  if (!kind || !face || !data?.success || !name || !blobId || !taskId || !filePath || !basePath) {
+    return <UnreadableWidget kind={name} interactive={kind !== null} onRemove={() => props.deleteNode()} />;
   }
   const state = kind.state.safeParse(attrs.state ?? undefined);
   return (
     <ReadableWidget
       props={props}
-      attrs={{ ...attrs, kind: name, widgetId, taskId }}
+      attrs={{ ...attrs, kind: name, blobId, taskId }}
       face={face}
       title={kind.title(data.data as never)}
       data={data.data}
@@ -374,123 +191,121 @@ function AgentWidgetView({
 }
 
 /**
- * Where the widget's round stands: the round as recorded (what it left,
- * back after a reload, as a prompt widget's is), its turn's live rows, and
- * whether its session can still take a reply.
+ * The kind the engine draws this instance as: its face as the head, its
+ * answers and replies as sends to the session that placed it, and the
+ * face's fields reached from the draft by the arrows.
  */
-function useWidgetRoundState(host: PromptWidgetHost, taskId: string, turnId: string | null) {
-  // The round of the turn its file names, never another's: the file is
-  // what the widget is (a copy, or a file put back to an older answer,
-  // shows its own; one naming none was never acted on).
-  const stored = host.useStoredRound(turnId);
-  const round = host.useRound({ turnId, taskId });
-  const live = useReachable(host, taskId, round.task);
-  const entries = useMemo(() => sortEntriesChronologically(round.entries), [round.entries]);
-  const acted = turnId !== null;
+function useInteractionKind({ props, attrs, face, title, data, state }: Readable): InteractionKind {
+  const host = usePromptWidgetHost();
+  const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
+  const { blobId, taskId } = attrs;
+  const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
+  const live = useReachable(host, taskId, session);
+  const heading = agentWidgetReplyHeading({
+    kind: attrs.kind,
+    blobId,
+    title,
+    path: host.toRelativePath(basePath, filePath) ?? filePath,
+  });
+  const waiting = face.waiting(state as never);
+  // What the card says was sent: under the face, which names the widget,
+  // the answer's own words.
+  const send = (answer: AgentWidgetAnswer<unknown>): InteractionSend => ({
+    text: `${heading}\n\n${answer.reply}`,
+    shown: answer.shown ?? title,
+    onSent: () => writeAttrs(props, { state: answer.state, source: null }),
+  });
+  const { Face } = face;
+  const fieldsFrom = (direction: "up" | "down") => {
+    const pos = props.getPos();
+    return pos !== undefined && enterFields(props.editor.view, pos, direction);
+  };
   return {
-    stored,
-    round,
-    entries,
+    head: ({ heading: header, send: sendHead, phase }) => (
+      <Face
+        data={data as never}
+        state={state as never}
+        update={((next: unknown) => writeAttrs(props, { state: next, source: null })) as never}
+        answer={((make: (note: string) => AgentWidgetAnswer<unknown> | null) =>
+          sendHead((note) => {
+            const answer = make(note);
+            return answer && send(answer);
+          })) as never}
+        live={live}
+        waiting={waiting}
+        phase={phase}
+        header={header}
+      />
+    ),
+    waiting,
+    placeholder: "agentWidgetNote",
+    taskId,
     live,
-    acted,
-    running: acted && replyRunning(round.turn),
-    failed: (round.turn?.status ?? stored?.status) === "error",
+    submit: (note) => send(face.submit(data as never, state as never, note) as AgentWidgetAnswer<unknown>),
+    reply: (text) => ({ text: `${heading}\n\n${text}`, shown: text }),
+    withdrawn: () => {
+      if (state) writeAttrs(props, { state: face.reopen(state as never), source: null });
+    },
+    // While it waits, its fields are the draft's neighbours: an arrow from
+    // above goes on into the first, ArrowUp at the draft's start into the
+    // last.
+    onComposerKey: (key) => {
+      if (!waiting || !live) return false;
+      if (key === ENTERED_FROM_ABOVE) return fieldsFrom("down");
+      if (key === "ArrowUp") return fieldsFrom("up");
+      return false;
+    },
   };
 }
 
-function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
-  const { t } = useTranslation();
+function ReadableWidget(readable: Readable) {
+  const { props, attrs } = readable;
   const host = usePromptWidgetHost();
-  const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
-  const { widgetId, taskId } = attrs;
-  const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
-  const { stored, round, entries, live, acted, running, failed } = useWidgetRoundState(host, taskId, attrs.turnId);
-  const reply = useWidgetReply({
-    props,
-    widgetId,
-    taskId,
-    title,
-    heading: agentWidgetReplyHeading({
-      kind: attrs.kind,
-      widgetId,
-      title,
-      path: host.toRelativePath(basePath, filePath) ?? filePath,
-    }),
-  });
-
-  const harnessId = round.task?.harnessId ?? session?.harnessId;
-  const waiting = face.waiting(state as never);
-  const header = (heading: ReactNode) => (
-    <WidgetHeader
-      heading={heading}
-      harnessId={harnessId}
-      running={running}
-      onStop={() => host.cancelTask(taskId)}
-      session={session}
-      onOpenChat={(intent) => host.openAgentTab(taskId, intent)}
-      onRemove={() => props.deleteNode()}
-    />
-  );
-  const submit = () => {
-    if (!live) return;
-    const answered = face.submit(data as never, state as never, reply.draft);
-    reply.act(answered.state, answered.reply);
-  };
-  const composer = running ? null : <WidgetReplyRow reply={reply} live={live} waiting={waiting} onSubmit={submit} />;
-  const { Face } = face;
+  const { filePath, basePath, prompts } = props.extension.options as WidgetRendererOptions;
+  const { blobId, taskId } = attrs;
+  // Bound to the session its comment names, as a prompt widget restored
+  // from its marker is; the comment never changes its session.
+  usePromptBinding({ prompts, host, filePath, blobId, persistedTaskId: taskId, writeTaskId: () => {} });
+  const kind = useInteractionKind(readable);
   return (
     // not-prose: the widget is chrome in the document's flow, in the
     // widgets' type, as the prompt widget is. Its controls are numbered
-    // here; the keys go on the node around it (./interactions.ts).
+    // here; the keys go on the node around it (../prompt/interactions.ts).
     <NodeViewWrapper
-      data-agent-widget={widgetId}
+      data-agent-widget={blobId}
       data-agent-widget-kind={attrs.kind}
+      // An interaction widget's, as the prompt widget's: the app's styles
+      // for the widget key on it.
+      data-interaction-widget=""
       // What a jump to one of its rounds reveals (the Everything list).
-      data-blob-id={widgetId}
+      data-blob-id={blobId}
       data-control-scope=""
-      contentEditable={false}
       className="not-prose my-1"
       {...caretHandlers(props.editor.view, props.getPos)}
     >
-      {/* Its height glides as it changes (the form going, the reply
-          coming in), as the prompt widget's card does. */}
-      <AnimatedHeight className="rounded-lg">
-        <section
-          aria-label={t(face.label)}
-          className={cn("flex flex-col rounded-lg border text-foreground", cardClass(waiting, running, failed))}
-        >
-          <Face
-            data={data as never}
-            state={state as never}
-            update={((next: unknown) => writeAttrs(props, { state: next, source: null })) as never}
-            act={reply.act as never}
-            live={live}
-            header={header}
-            note={reply.draft}
-            composer={composer}
-            reply={
-              acted && (
-                <ReplyStatus
-                  taskId={taskId}
-                  turn={round.turn}
-                  entries={entries}
-                  permissions={round.pendingPermissions}
-                  stored={stored}
-                />
-              )
-            }
-          />
-        </section>
-      </AnimatedHeight>
+      <PromptBlob
+        prompts={prompts}
+        blobId={blobId}
+        workspacePath={basePath}
+        documentPath={filePath}
+        editor={props.editor}
+        getPos={props.getPos}
+        removeNode={() => props.deleteNode()}
+        draft={props.node.firstChild ? readDraftNode(props.node.firstChild) : ""}
+        draftSlot={<NodeViewContent />}
+        kind={kind}
+      />
     </NodeViewWrapper>
   );
 }
 
 /**
  * The renderer half for one kind's node (`base`, ./node.ts): the node view
- * drawing its instances with the kind's face, and the kind's keys. With
- * `kind` null, the fallback node's: a line saying this build can't draw
- * it, and Remove.
+ * drawing its instances with the kind's face. With `kind` null, the
+ * fallback node's: a line saying this build can't draw it, and Remove,
+ * with keys of its own (./interactions.ts). A kind's keys, the caret's way
+ * in and out, and its removal are the interaction widgets', registered
+ * once by the prompt widget's extension.
  */
 export function createAgentWidgetView(
   base: TiptapNode,
@@ -504,40 +319,19 @@ export function createAgentWidgetView(
     },
 
     addProseMirrorPlugins() {
-      const { prompts } = this.options;
-      const roundOf = (node: PMNode) => {
-        const { widgetId, turnId } = node.attrs as Record<string, string | null>;
-        return widgetId && turnId ? { blobId: widgetId, turnId } : null;
-      };
-      return [
-        agentWidgetKeysPlugin(base.name),
-        // Gone from the document, it leaves its round (no longer listed as
-        // speaking); back (an undo), it is on it again.
-        widgetRemovalsPlugin({
-          matches: (node) => node.type.name === base.name,
-          // By its round, not its id alone: a copy acted on is a round of
-          // its own, left when the copy goes though the original stays.
-          idOf: (node) => {
-            const round = roundOf(node);
-            return round && `${round.blobId}:${round.turnId}`;
-          },
-          removed: (node) => {
-            const round = roundOf(node);
-            if (round) prompts.roundLeft(round);
-          },
-          returned: (node) => {
-            const round = roundOf(node);
-            if (round) prompts.roundReturned(round);
-          },
-        }),
-      ];
+      return kind === null ? [agentWidgetKeysPlugin(base.name)] : [];
     },
 
     addNodeView() {
-      // Its controls are the user's: no event in it is the editor's to
-      // take (a click selecting the block would pull focus out of a
-      // field). The block is still selected by the keys, as any atom is.
-      return reactNodeView(View, { stopEvent: () => true });
+      const { prompts } = this.options;
+      return reactNodeView(View, {
+        // As the prompt widget's: typing in the draft renders the face only
+        // when the widget's state reads the draft's text.
+        update: ({ oldNode, newNode, updateProps }) => {
+          if (!oldNode.sameMarkup(newNode) || widgetCapabilities(prompts, newNode).liveDraft) updateProps();
+          return true;
+        },
+      });
     },
   });
 }
