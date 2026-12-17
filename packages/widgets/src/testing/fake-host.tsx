@@ -55,7 +55,6 @@ export function fakePromptWidgetHost(
 
     useRound: vi.fn(() => EMPTY_ROUND),
     useStoredRound: vi.fn(() => undefined),
-    useWidgetRound: vi.fn(() => undefined),
     useSessionList: vi.fn(() => []),
     useRoundDocument: vi.fn(() => null),
     useDefaultHarness: vi.fn(() => ({ id: "claude", label: "Claude Code" })),

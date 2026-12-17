@@ -54,7 +54,6 @@ const demoHost: PromptWidgetHost = {
   useSessionList: () => [],
   useRoundDocument: () => null,
   useStoredRound: () => undefined,
-  useWidgetRound: () => undefined,
   useDefaultHarness: () => HARNESSES[0],
   useHarnessList: () => HARNESSES,
   useTrust: () => ({ isTrusted: true, grant: noop }),

@@ -40,7 +40,7 @@ import { HarnessLogo } from "./harness-logo";
 import { Markdown } from "@/components/ui/markdown";
 import { MarkdownFieldEditor } from "@/components/editor/markdown-field-editor";
 import { useCore } from "@notefig/core/react";
-import { useStoredRound, useWidgetRound } from "@/modules/prompt-rounds/react";
+import { useStoredRound } from "@/modules/prompt-rounds/react";
 import { rankFileRows } from "@/utils/file-score";
 import { useKv } from "@/modules/kv/react";
 import { path as pathutil, relativeTreePath } from "@/utils/path";
@@ -363,7 +363,6 @@ export function usePromptWidgetHost(): PromptWidgetHost {
 
       useRound,
       useStoredRound,
-      useWidgetRound,
       useSessionList,
       useRoundDocument,
       useDefaultHarness: useHarnessIdentity,

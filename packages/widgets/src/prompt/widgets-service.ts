@@ -206,9 +206,7 @@ export interface PromptWidgetsApi {
    * announces: begun, its widget gone from the document, and back.
    */
   roundStarted(round: RoundStart): void;
-  /** Its widget is gone. Not while its turn still runs: what it answers is
-   *  still awaited (the agent may remove the widget it is acting on). */
-  roundLeft(round: { blobId: string; turnId: string; taskId: string }): void;
+  roundLeft(round: { blobId: string; turnId: string }): void;
   roundReturned(round: { blobId: string; turnId: string }): void;
 
   /** A delete was refused: the widget can't be removed now. */
@@ -596,13 +594,7 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     },
 
     roundStarted: (round) => deps.announceRound(round),
-    roundLeft({ blobId, turnId, taskId }) {
-      const watch = deps.observeRound({ turnId, taskId }, () => {});
-      const status = watch.get().turn?.status;
-      watch.destroy();
-      if (status === "queued" || status === "running") return;
-      deps.announceLeft({ blobId, turnId });
-    },
+    roundLeft: (round) => deps.announceLeft(round),
     roundReturned: (round) => deps.announceReturned(round),
 
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),

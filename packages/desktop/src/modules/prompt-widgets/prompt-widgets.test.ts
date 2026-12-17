@@ -253,17 +253,15 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     observation.destroy();
   });
 
-  it("leaves another widget's round once it is gone, but not while its turn still runs", () => {
+  it("announces another widget's round begun, left and back, as a prompt widget's", () => {
     const a = app();
     const left = vi.fn();
+    const back = vi.fn();
     a.hooks.on("widget:round-left", left);
-    a.store.turns.insert(turn("running"));
-    a.prompts.roundLeft({ blobId: "w_1", turnId: "trn_1", taskId: "task_1" });
-    expect(left).not.toHaveBeenCalled();
-    a.store.turns.update("trn_1", (draft) => {
-      draft.status = "completed";
-    });
-    a.prompts.roundLeft({ blobId: "w_1", turnId: "trn_1", taskId: "task_1" });
+    a.hooks.on("widget:round-returned", back);
+    a.prompts.roundLeft({ blobId: "w_1", turnId: "trn_1" });
+    a.prompts.roundReturned({ blobId: "w_1", turnId: "trn_1" });
     expect(left).toHaveBeenCalledWith({ blobId: "w_1", turnId: "trn_1" });
+    expect(back).toHaveBeenCalledWith({ blobId: "w_1", turnId: "trn_1" });
   });
 });
