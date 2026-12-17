@@ -1,34 +1,15 @@
-import { z } from "zod";
-
 /**
- * The widgets an agent places in a document (MET-322), one entry per kind.
- *
- * A placed widget is a block of the user's file, kept there as one comment
- * (`<!-- notefig:widget kind="…" id="…" task="…"` + its JSON + `-->`), and
- * bound to the session that placed it: acting on it (accepting a proposal)
- * sends that session a prompt. An agent places one with the app's one
- * placing tool, whatever the kind; a new kind is a new entry here plus its
- * face in @notefig/widgets (agent-widget/kinds), never a new tool.
- *
- * Each entry says when the agent should reach for the kind (`use`, which the
- * tool's description lists), what the agent hands it (`data`), and what the
- * user's acting on it records (`state`, written into the same comment, so
- * an answered widget shows as answered wherever the file is opened). Both
- * schemas live here, beside each other, because the tool validates `data`
- * and the widget reads both from the file.
+ * The proposal kind (MET-322), worker-safe: what the agent hands it, what
+ * the user's answer records, and when the agent should place one. Its
+ * face is ./face.tsx; it is put together as an editor widget in
+ * ./index.ts.
  */
-export interface AgentWidgetKind<Data = unknown, State = unknown> {
-  use: string;
-  data: z.ZodType<Data, z.ZodTypeDef, unknown>;
-  state: z.ZodType<State, z.ZodTypeDef, unknown>;
-  /** The few words naming one instance: its heading, and how a reply to
-   *  the session refers to it. */
-  title(data: Data): string;
-}
+import { z } from "zod";
+import { AGENT_WIDGET_NOTE_LIMIT, defineAgentWidgetKind, shorten } from "../../kind";
 
 /** What fits a heading, a label and a chip; past these, the call fails and
  *  the agent is told to shorten it. */
-export const AGENT_WIDGET_LIMITS = {
+export const PROPOSAL_LIMITS = {
   title: 80,
   summary: 200,
   action: 40,
@@ -38,12 +19,8 @@ export const AGENT_WIDGET_LIMITS = {
   fields: 12,
   tags: 20,
   steps: 10,
-  note: 2000,
+  note: AGENT_WIDGET_NOTE_LIMIT,
 };
-
-function shorten(what: string, limit: number): string {
-  return `${what} is at most ${limit} characters — shorten it and call again`;
-}
 
 const text = (what: string, limit: number) =>
   z.string().trim().min(1).max(limit, shorten(what, limit));
@@ -71,9 +48,9 @@ const FIELD_TYPES = Object.keys(PROPOSAL_FIELD_TYPES) as [
 ];
 
 const ProposalValueSchema = z.union([
-  z.string().max(AGENT_WIDGET_LIMITS.value, shorten("a value", AGENT_WIDGET_LIMITS.value)),
+  z.string().max(PROPOSAL_LIMITS.value, shorten("a value", PROPOSAL_LIMITS.value)),
   z.number(),
-  z.array(text("a tag", AGENT_WIDGET_LIMITS.chip)).max(AGENT_WIDGET_LIMITS.tags),
+  z.array(text("a tag", PROPOSAL_LIMITS.chip)).max(PROPOSAL_LIMITS.tags),
 ]);
 
 /** A field's value, whatever its type. */
@@ -82,13 +59,13 @@ export type ProposalValue = z.infer<typeof ProposalValueSchema>;
 /** One field of a proposal: what the agent filled in, as the user edits it. */
 const ProposalFieldSchema = z
   .object({
-    label: text("a label", AGENT_WIDGET_LIMITS.label),
+    label: text("a label", PROPOSAL_LIMITS.label),
     type: z.enum(FIELD_TYPES).optional(),
     value: ProposalValueSchema,
     steps: z
-      .array(text("a step", AGENT_WIDGET_LIMITS.chip))
+      .array(text("a step", PROPOSAL_LIMITS.chip))
       .min(2)
-      .max(AGENT_WIDGET_LIMITS.steps)
+      .max(PROPOSAL_LIMITS.steps)
       .optional(),
     unit: z.string().trim().min(1).max(20).optional(),
   })
@@ -141,10 +118,10 @@ function fieldProblems(field: ProposalField): { path: string; message: string }[
 }
 
 const ProposalDataSchema = z.object({
-  title: text("a title", AGENT_WIDGET_LIMITS.title),
-  summary: text("a summary", AGENT_WIDGET_LIMITS.summary).optional(),
-  action: text("an action", AGENT_WIDGET_LIMITS.action).optional(),
-  fields: z.array(ProposalFieldSchema).min(1).max(AGENT_WIDGET_LIMITS.fields),
+  title: text("a title", PROPOSAL_LIMITS.title),
+  summary: text("a summary", PROPOSAL_LIMITS.summary).optional(),
+  action: text("an action", PROPOSAL_LIMITS.action).optional(),
+  fields: z.array(ProposalFieldSchema).min(1).max(PROPOSAL_LIMITS.fields),
 });
 
 export type ProposalData = z.infer<typeof ProposalDataSchema>;
@@ -157,12 +134,13 @@ export type ProposalData = z.infer<typeof ProposalDataSchema>;
 const ProposalStateSchema = z.object({
   values: z.array(ProposalValueSchema).optional(),
   decision: z.enum(["accepted", "declined"]).optional(),
-  note: z.string().max(AGENT_WIDGET_LIMITS.note).optional(),
+  note: z.string().max(PROPOSAL_LIMITS.note).optional(),
 });
 
 export type ProposalState = z.infer<typeof ProposalStateSchema>;
 
-const proposal: AgentWidgetKind<ProposalData, ProposalState> = {
+export const proposalKind = defineAgentWidgetKind<ProposalData, ProposalState>({
+  kind: "proposal",
   use:
     "before an action with effects outside this workspace (create a ticket, " +
     "send a message, book something), show what you will send, then end " +
@@ -177,21 +155,4 @@ const proposal: AgentWidgetKind<ProposalData, ProposalState> = {
   data: ProposalDataSchema,
   state: ProposalStateSchema,
   title: (data) => data.title,
-};
-
-export const AGENT_WIDGET_KINDS = { proposal };
-
-export type AgentWidgetKindName = keyof typeof AGENT_WIDGET_KINDS;
-
-export const AGENT_WIDGET_KIND_NAMES = Object.keys(AGENT_WIDGET_KINDS) as [
-  AgentWidgetKindName,
-  ...AgentWidgetKindName[],
-];
-
-/** The entry for `kind`, or null for a kind this build doesn't know (a
- *  file written by a newer app). */
-export function agentWidgetKind(kind: string): AgentWidgetKind | null {
-  return Object.prototype.hasOwnProperty.call(AGENT_WIDGET_KINDS, kind)
-    ? (AGENT_WIDGET_KINDS[kind as AgentWidgetKindName] as AgentWidgetKind)
-    : null;
-}
+});

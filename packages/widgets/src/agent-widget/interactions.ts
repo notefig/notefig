@@ -24,15 +24,12 @@ import {
   flashControls,
   runBlockControl,
 } from "../block-controls/controls";
-import { AGENT_WIDGET_NODE_NAME } from "./node";
 import { enterFields, enterWidget, typeIntoWidget, WIDGET_FIELD, type Direction } from "./caret";
 
-/** Where the selected agent widget is, if one is. */
-function selectedWidget(state: EditorState): number | null {
+/** Where the selected widget of `nodeName` is, if one is. */
+function selectedWidget(state: EditorState, nodeName: string): number | null {
   const { selection } = state;
-  return selection instanceof NodeSelection && selection.node.type.name === AGENT_WIDGET_NODE_NAME
-    ? selection.from
-    : null;
+  return selection instanceof NodeSelection && selection.node.type.name === nodeName ? selection.from : null;
 }
 
 /** The controls' scope inside the widget at `pos`. */
@@ -41,17 +38,22 @@ function scopeAt(view: EditorView, pos: number): Element | null {
   return dom?.querySelector(`[${CONTROL_SCOPE}]`) ?? null;
 }
 
-const isWidget = (node: { type: { name: string } } | null | undefined) => node?.type.name === AGENT_WIDGET_NODE_NAME;
+type IsWidget = (node: { type: { name: string } } | null | undefined) => boolean;
 
 type Arrival = { enter: number; direction: Direction } | { carry: Transaction | null };
 
 /** An arrow that just landed the selection on a widget, or in a gap beside
  *  one: the widget to go into (its fields, from `direction`), or the text
  *  to carry a gap to. Null when the selection is none of the widget's. */
-function arrivalAt(oldState: EditorState, state: EditorState, direction: Direction | null): Arrival | null {
+function arrivalAt(
+  oldState: EditorState,
+  state: EditorState,
+  direction: Direction | null,
+  isWidget: IsWidget,
+): Arrival | null {
   const { selection } = state;
   if (selection.eq(oldState.selection)) return null;
-  if (selection instanceof GapCursor) return gapArrival(oldState, state, selection, direction);
+  if (selection instanceof GapCursor) return gapArrival(oldState, state, selection, direction, isWidget);
   if (direction && selection instanceof NodeSelection && isWidget(selection.node)) {
     return { enter: selection.from, direction };
   }
@@ -65,6 +67,7 @@ function gapArrival(
   state: EditorState,
   gap: GapCursor,
   direction: Direction | null,
+  isWidget: IsWidget,
 ): Arrival | null {
   const { $from } = gap;
   if (!isWidget($from.nodeBefore) && !isWidget($from.nodeAfter)) return null;
@@ -79,7 +82,14 @@ function gapArrival(
   return { carry: target ? state.tr.setSelection(target) : null };
 }
 
-export function agentWidgetKeysPlugin(): Plugin {
+/**
+ * One kind's keys, on its own node (`nodeName`): each kind's editor widget
+ * adds its own (../create-agent-widget.ts), so each acts on its own
+ * instances only. The caret's walk from one widget into the next is the
+ * fields' (./caret.ts), and crosses kinds.
+ */
+export function agentWidgetKeysPlugin(nodeName: string): Plugin {
+  const isWidget: IsWidget = (node) => node?.type.name === nodeName;
   // The arrow being handled now, while its transaction is applied; and the
   // widget to go into once the view shows the state it left.
   let arrow: Direction | null = null;
@@ -95,7 +105,7 @@ export function agentWidgetKeysPlugin(): Plugin {
           entering = null;
           enterFields(view, pos, direction);
         }
-        const pos = selectedWidget(view.state);
+        const pos = selectedWidget(view.state, nodeName);
         if (pos === keyed) return;
         keyed = pos;
         const scope = pos === null ? null : scopeAt(view, pos);
@@ -110,7 +120,7 @@ export function agentWidgetKeysPlugin(): Plugin {
       };
     },
     appendTransaction: (_transactions, oldState, state) => {
-      const arrival = arrivalAt(oldState, state, arrow);
+      const arrival = arrivalAt(oldState, state, arrow, isWidget);
       if (!arrival) return null;
       if ("carry" in arrival) return arrival.carry;
       // Into its fields, when it has any: the document keeps the selection
@@ -132,7 +142,7 @@ export function agentWidgetKeysPlugin(): Plugin {
         },
       },
       decorations: (state) => {
-        const pos = selectedWidget(state);
+        const pos = selectedWidget(state, nodeName);
         if (pos === null) return null;
         const node = state.doc.nodeAt(pos)!;
         return DecorationSet.create(state.doc, [
@@ -140,10 +150,10 @@ export function agentWidgetKeysPlugin(): Plugin {
         ]);
       },
       handleKeyDown: (view, event) => {
-        if (enterWidget(view, event) || typeIntoWidget(view, event)) return true;
+        if (enterWidget(view, event, nodeName) || typeIntoWidget(view, event, nodeName)) return true;
         const chord = controlChordOf(event);
         if (chord === null) return false;
-        const pos = selectedWidget(view.state);
+        const pos = selectedWidget(view.state, nodeName);
         if (pos === null) return false;
         const scope = scopeAt(view, pos);
         if (scope) runBlockControl(scope, chord);

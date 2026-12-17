@@ -82,6 +82,12 @@ export function parseAgentWidgetData(data: string): AgentWidgetMarker | null {
 }
 
 /** Whether a comment's inner text claims to be one of ours. */
+/** The kind a comment's head names, however its body reads; null when
+ *  the head names none. */
+export function agentWidgetKindOf(data: string): string | null {
+  return new RegExp(String.raw`^\s*${SENTINEL}\s+kind="(${KIND})"`).exec(data)?.[1] ?? null;
+}
+
 export function isAgentWidgetData(data: string): boolean {
   return OURS_PATTERN.test(data);
 }

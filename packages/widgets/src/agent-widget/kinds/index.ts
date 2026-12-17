@@ -1,38 +1,30 @@
 /**
- * The faces of the agent widget kinds, keyed as AGENT_WIDGET_KINDS
- * (@notefig/shared/agent) is: the one node view (../node-view.tsx) draws an
- * instance with the face of its kind. A kind in the shared table without a
- * face here fails to typecheck.
+ * The kinds of agent widget this build has (MET-322), each its own editor
+ * widget made with `createAgentWidget` (../create-agent-widget.ts) in its
+ * own folder. A new kind is a folder here and an entry in this list; the
+ * editor registers each (../../registry.ts) and the placing tool offers
+ * each to the agent.
  */
-import type { AgentWidgetKindName, ProposalState } from "@notefig/shared/agent";
-import type { AgentWidgetFace } from "../face";
-import { ProposalFace } from "./proposal/face";
+import { proposalWidget } from "./proposal";
 
-export const AGENT_WIDGET_FACES: Record<AgentWidgetKindName, AgentWidgetFace<never, never>> = {
-  proposal: {
-    label: "agentWidgetProposal",
-    Face: ProposalFace as AgentWidgetFace<never, never>["Face"],
-    waiting: ((state: ProposalState | null) => !state?.decision) as AgentWidgetFace<never, never>["waiting"],
-  },
-};
+export const AGENT_WIDGETS = [proposalWidget];
 
-/** The translation keys the faces' shared chrome and the kinds resolve
- *  (see ../../prompt/i18n-keys.ts for why the app asserts them). */
-export const AGENT_WIDGET_I18N_KEYS = [
+/** The translation keys the widgets' shared chrome resolves. */
+const CHROME_I18N_KEYS = [
   "agentWidgetRemove",
   "agentWidgetUnreadable",
   "agentWidgetQueued",
   "agentWidgetStopped",
   "agentWidgetFailed",
   "agentStop",
-  "agentWidgetProposal",
-  "proposalAccept",
-  "proposalAddTag",
-  "proposalDecline",
-  "proposalNote",
-  "proposalNoteLabel",
-  "proposalRemoveTag",
-  "proposalSent",
-  "proposalSessionEnded",
-  "proposalYourNote",
-] as const;
+  "agentWidgetNote",
+  "agentWidgetSent",
+  "agentWidgetSessionEnded",
+];
+
+/** The translation keys the agent widgets resolve, the chrome's and each
+ *  kind's (see ../../prompt/i18n-keys.ts for why the app asserts them). */
+export const AGENT_WIDGET_I18N_KEYS: readonly string[] = [
+  ...CHROME_I18N_KEYS,
+  ...AGENT_WIDGETS.flatMap((widget) => widget.i18nKeys),
+];

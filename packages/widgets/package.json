@@ -27,7 +27,8 @@
     "lucide-react": "^0.454.0",
     "pele": "1.13.0",
     "shiki": "^4.4.3",
-    "sonner": "^1.7.4"
+    "sonner": "^1.7.4",
+    "zod": "^3.23.0"
   },
   "peerDependencies": {
     "@tiptap/core": "3.30.2",

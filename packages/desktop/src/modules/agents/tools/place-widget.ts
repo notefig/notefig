@@ -1,27 +1,26 @@
 import { z } from "zod";
 import type { AgentTool } from "@notefig/agent";
-import {
-  AGENT_WIDGET_KIND_NAMES,
-  AGENT_WIDGET_KINDS,
-  type AgentWidgetKindName,
-} from "@notefig/shared/agent";
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import {
   mintAgentWidgetId,
   serializeAgentWidget,
 } from "@notefig/widgets/agent-widget/marker-codec";
-import { agentWidgetAttrs, AGENT_WIDGET_NODE_NAME } from "@notefig/widgets/agent-widget/node";
+import { agentWidgetAttrs, agentWidgetNodeName } from "@notefig/widgets/agent-widget/node";
+import { AGENT_WIDGETS } from "@notefig/widgets/agent-widget/kinds";
 import { resolveWorkspacePath } from "@/utils/fs";
 
 export const PLACE_WIDGET_TOOL_NAME = "place_widget";
 
-const dataSchemas = AGENT_WIDGET_KIND_NAMES.map((kind) => AGENT_WIDGET_KINDS[kind].data) as z.ZodTypeAny[];
+/** The kinds an agent can place: each kind's own editor widget's. */
+const KINDS = new Map(AGENT_WIDGETS.map(({ kind }) => [kind.kind, kind]));
+const KIND_NAMES = [...KINDS.keys()] as [string, ...string[]];
+const dataSchemas = [...KINDS.values()].map((kind) => kind.data as z.ZodTypeAny);
 
 const InputSchema = z
   .object({
     path: z.string().min(1),
-    kind: z.enum(AGENT_WIDGET_KIND_NAMES),
+    kind: z.enum(KIND_NAMES),
     data: dataSchemas.length === 1
       ? dataSchemas[0]
       : z.union(dataSchemas as [z.ZodTypeAny, z.ZodTypeAny, ...z.ZodTypeAny[]]),
@@ -30,7 +29,7 @@ const InputSchema = z
   .superRefine((input, ctx) => {
     // The union above lets the data of any kind through; the kind named
     // decides which.
-    const parsed = AGENT_WIDGET_KINDS[input.kind as AgentWidgetKindName].data.safeParse(input.data);
+    const parsed = KINDS.get(input.kind)!.data.safeParse(input.data);
     if (parsed.success) return;
     for (const issue of parsed.error.issues) {
       ctx.addIssue({ ...issue, path: ["data", ...issue.path] });
@@ -41,8 +40,9 @@ type PlaceWidgetInput = z.infer<typeof InputSchema>;
 
 /**
  * Put a widget into a document (MET-322): the one tool for every kind an
- * agent can place (AGENT_WIDGET_KINDS, whose `use` lines its description
- * lists, so a new kind reaches the agent with no change here).
+ * agent can place (each kind's editor widget in AGENT_WIDGETS, whose `use`
+ * lines its description lists, so a new kind reaches the agent with no
+ * change here).
  *
  * The widget is its comment in the file (the widgets package's marker
  * codec), bound to the calling session: the user's acting on it comes back
@@ -62,7 +62,7 @@ export const placeWidget: AgentTool<PlaceWidgetInput, { id: string; path: string
     "Place a widget in a workspace markdown document, where the user sees it and can act on it. " +
     "`path` is the document; `after` is the exact text of a line in it to place the widget after " +
     "(the end of that paragraph or block), or leave it out to place it at the end. Pick its `kind`: " +
-    AGENT_WIDGET_KIND_NAMES.map((kind) => `"${kind}" — ${AGENT_WIDGET_KINDS[kind].use}`).join(". ") +
+    [...KINDS.values()].map((kind) => `"${kind.kind}" — ${kind.use}`).join(". ") +
     ". When the user acts on it, this session gets a prompt that opens with " +
     "`[Widget <kind> <id> \"<title>\" in <path>]`, the id this call returns. Never write or edit " +
     "a widget's `<!-- notefig:widget … -->` comment in the file yourself.",
@@ -171,8 +171,9 @@ export function insertionPos(doc: PMNode, after?: string): number | null {
 }
 
 function insertIntoEditor(editor: Editor, at: number, comment: string): void {
-  const type = editor.schema.nodes[AGENT_WIDGET_NODE_NAME];
-  const node = type.create({ ...agentWidgetAttrs(comment.slice(4, -3)), source: null });
+  const attrs = agentWidgetAttrs(comment.slice(4, -3));
+  const type = editor.schema.nodes[agentWidgetNodeName(attrs.kind!)];
+  const node = type.create({ ...attrs, source: null });
   // The agent's, not the user's: their undo never takes it out.
   editor.view.dispatch(editor.state.tr.insert(at, node).setMeta("addToHistory", false));
 }

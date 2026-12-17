@@ -1,8 +1,8 @@
 /**
- * The renderer half of the one agent-widget node (./node.ts): a React node
- * view that draws any kind. It reads the instance from its attrs, checks
- * them against the kind's schemas (@notefig/shared/agent, AGENT_WIDGET_KINDS),
- * and hands the face (./kinds) what every kind gets the same way:
+ * The renderer half every kind's node shares (./node.ts), made per kind by
+ * `createAgentWidgetView`: a React node view that reads the instance from
+ * its attrs, checks them against the kind's schemas (./kinds/<kind>/kind.ts),
+ * and hands the kind's face what every kind gets the same way:
  *
  * - the card and its heading row, as the prompt widget's: the session's
  *   mark, the face's heading, the session's tag (a click opens it), Remove;
@@ -25,7 +25,8 @@ import type { EditorView } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
 import { Square, X } from "lucide-react";
 import { OrbLoader } from "@notefig/ui/orb-loader";
-import { AGENT_WIDGET_LIMITS, agentWidgetKind, sortEntriesChronologically } from "@notefig/shared/agent";
+import { sortEntriesChronologically } from "@notefig/shared/agent";
+import type { Node as TiptapNode } from "@tiptap/core";
 import { cn } from "@notefig/ui/utils";
 import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
 import { ControlButton } from "../block-controls/control-button";
@@ -40,8 +41,9 @@ import { inertPromptWidgets } from "../prompt/widgets-service";
 import { composing, moveFromField, WIDGET_FIELD } from "./caret";
 import { ReplyStatus, replyRunning } from "./reply-status";
 import { agentWidgetKeysPlugin } from "./interactions";
-import { AgentWidgetNodeBase, type AgentWidgetAttrs } from "./node";
-import { AGENT_WIDGET_FACES } from "./kinds";
+import type { AgentWidgetAttrs } from "./node";
+import { AGENT_WIDGET_NOTE_LIMIT, type AgentWidgetKind } from "./kind";
+import type { AgentWidgetFace } from "./face";
 
 /**
  * Keys in the widget's own fields, which the editor never sees: the caret
@@ -169,14 +171,13 @@ function ReplyRow({
   );
 }
 
-/** The heading row's mark: the session's harness logo, tinted as the
- *  prompt widget tints it: a question's while it waits on the user, an
- *  answer's once settled. */
-function WidgetMark({ harnessId, waiting }: { harnessId: string | undefined; waiting: boolean }) {
+/** The heading row's mark: the session's harness logo, in the tint the
+ *  prompt widget's settled heading gives it. */
+function WidgetMark({ harnessId }: { harnessId: string | undefined }) {
   const { HarnessLogo } = usePromptWidgetHost().slots;
   if (!harnessId) return null;
   return (
-    <span className={cn("flex shrink-0 items-center", waiting ? "text-primary" : "text-success/80")}>
+    <span className="flex shrink-0 items-center text-success/80">
       <HarnessLogo harnessId={harnessId} className="size-3" />
     </span>
   );
@@ -219,27 +220,29 @@ function UnreadableWidget({ kind, onRemove }: { kind: string | null; onRemove: (
  */
 function useWidgetReply({
   props,
+  widgetId,
   taskId,
   heading,
 }: {
   props: NodeViewProps;
+  widgetId: string;
   taskId: string;
   heading: string;
 }) {
   const host = usePromptWidgetHost();
-  const { basePath } = props.extension.options as WidgetRendererOptions;
+  const { basePath, filePath } = props.extension.options as WidgetRendererOptions;
   const [draft, setDraft] = useState("");
-  // What was sent, for the running row's second line until the agent's
-  // own words arrive, as the prompt widget shows its sent prompt.
-  const [sent, setSent] = useState<string | null>(null);
   const send = (text: string, state?: unknown) => {
-    const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${text}` });
+    const { turnId } = host.promptSession({
+      taskId,
+      workspacePath: basePath,
+      text: `${heading}\n\n${text}`,
+      widget: { widgetId, documentPath: filePath, sent: text },
+    });
     setDraft("");
-    setSent(text);
     writeAttrs(props, { ...(state === undefined ? {} : { state }), turnId, source: null });
   };
   return {
-    sent,
     draft,
     setDraft,
     act: (state: unknown, reply: string) => send(reply, state),
@@ -254,7 +257,6 @@ function WidgetHeader({
   heading,
   harnessId,
   session,
-  waiting,
   running,
   onStop,
   onOpenChat,
@@ -263,7 +265,6 @@ function WidgetHeader({
   heading: ReactNode;
   harnessId: string | undefined;
   session: SessionOption | undefined;
-  waiting: boolean;
   running: boolean;
   onStop: () => void;
   onOpenChat: (intent?: OpenIntent) => void;
@@ -272,7 +273,7 @@ function WidgetHeader({
   const { t } = useTranslation();
   return (
     <div className="flex items-center gap-1.5 px-2 py-1">
-      {running ? <OrbLoader state="connecting" className="text-muted-foreground" /> : <WidgetMark harnessId={harnessId} waiting={waiting} />}
+      {running ? <OrbLoader state="connecting" className="text-muted-foreground" /> : <WidgetMark harnessId={harnessId} />}
       {heading}
       {running && (
         <ControlButton title={t("agentStop")} aria-label={t("agentStop")} onClick={onStop}>
@@ -288,8 +289,8 @@ function WidgetHeader({
 /** What the reply row asks for: a note while the widget waits on the
  *  user, then a reply; nothing once the session is gone. */
 function replyPlaceholder(live: boolean, waiting: boolean): string {
-  if (!live) return "proposalSessionEnded";
-  return waiting ? "proposalNote" : "promptBlobReply";
+  if (!live) return "agentWidgetSessionEnded";
+  return waiting ? "agentWidgetNote" : "promptBlobReply";
 }
 
 /** The reply row as the widget's moment wants it: Enter sends what is
@@ -312,7 +313,7 @@ function WidgetReplyRow({
       placeholder={t(replyPlaceholder(live, waiting))}
       disabled={!live}
       onSend={reply.followUp}
-      maxLength={waiting ? AGENT_WIDGET_LIMITS.note : undefined}
+      maxLength={waiting ? AGENT_WIDGET_NOTE_LIMIT : undefined}
     />
   );
 }
@@ -320,17 +321,23 @@ function WidgetReplyRow({
 type Readable = {
   props: NodeViewProps;
   attrs: AgentWidgetAttrs & { kind: string; widgetId: string; taskId: string };
-  face: (typeof AGENT_WIDGET_FACES)[keyof typeof AGENT_WIDGET_FACES];
+  face: AgentWidgetFace<never, never>;
   title: string;
   data: unknown;
   state: unknown;
 };
 
-function AgentWidgetView(props: NodeViewProps) {
+function AgentWidgetView({
+  props,
+  kind,
+  face,
+}: {
+  props: NodeViewProps;
+  kind: AgentWidgetKind<never, never> | null;
+  face: AgentWidgetFace<never, never> | null;
+}) {
   const attrs = props.node.attrs as AgentWidgetAttrs;
-  const kind = attrs.kind ? agentWidgetKind(attrs.kind) : null;
   const data = kind?.data.safeParse(attrs.data);
-  const face = attrs.kind ? AGENT_WIDGET_FACES[attrs.kind as keyof typeof AGENT_WIDGET_FACES] : undefined;
   const { kind: name, widgetId, taskId } = attrs;
   if (!kind || !face || !data?.success || !name || !widgetId || !taskId) {
     return <UnreadableWidget kind={name} onRemove={() => props.deleteNode()} />;
@@ -341,11 +348,34 @@ function AgentWidgetView(props: NodeViewProps) {
       props={props}
       attrs={{ ...attrs, kind: name, widgetId, taskId }}
       face={face}
-      title={kind.title(data.data)}
+      title={kind.title(data.data as never)}
       data={data.data}
       state={state.success ? state.data : null}
     />
   );
+}
+
+/**
+ * Where the widget's round stands: the round as recorded (what it left,
+ * back after a reload, as a prompt widget's is), its turn's live rows, and
+ * whether its session can still take a reply.
+ */
+function useWidgetRoundState(host: PromptWidgetHost, widgetId: string, taskId: string, fileTurnId: string | null) {
+  const stored = host.useWidgetRound(widgetId);
+  const turnId = fileTurnId ?? stored?.turnId ?? null;
+  const round = host.useRound({ turnId, taskId });
+  const live = useReachable(host, taskId, round.task);
+  const entries = useMemo(() => sortEntriesChronologically(round.entries), [round.entries]);
+  const acted = turnId !== null;
+  return {
+    stored,
+    round,
+    entries,
+    live,
+    acted,
+    running: acted && replyRunning(round.turn),
+    failed: (round.turn?.status ?? stored?.status) === "error",
+  };
 }
 
 function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
@@ -354,11 +384,10 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   const { widgetId, taskId } = attrs;
   const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
-  const round = host.useRound({ turnId: attrs.turnId, taskId });
-  const live = useReachable(host, taskId, round.task);
-  const entries = useMemo(() => sortEntriesChronologically(round.entries), [round.entries]);
+  const { stored, round, entries, live, acted, running, failed } = useWidgetRoundState(host, widgetId, taskId, attrs.turnId);
   const reply = useWidgetReply({
     props,
+    widgetId,
     taskId,
     heading: agentWidgetReplyHeading({
       kind: attrs.kind,
@@ -369,14 +398,11 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   });
 
   const harnessId = round.task?.harnessId ?? session?.harnessId;
-  const acted = attrs.turnId !== null;
-  const running = acted && replyRunning(round.turn);
   const waiting = face.waiting(state as never);
   const header = (heading: ReactNode) => (
     <WidgetHeader
       heading={heading}
       harnessId={harnessId}
-      waiting={waiting}
       running={running}
       onStop={() => host.cancelTask(taskId)}
       session={session}
@@ -393,6 +419,8 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
     <NodeViewWrapper
       data-agent-widget={widgetId}
       data-agent-widget-kind={attrs.kind}
+      // What a jump to one of its rounds reveals (the Everything list).
+      data-blob-id={widgetId}
       data-control-scope=""
       contentEditable={false}
       className="not-prose my-1"
@@ -400,7 +428,7 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
     >
       <section
         aria-label={t(face.label)}
-        className={cn("flex flex-col rounded-lg border text-foreground", cardClass(waiting, running, round.turn?.status === "error"))}
+        className={cn("flex flex-col rounded-lg border text-foreground", cardClass(waiting, running, failed))}
       >
         <Face
           data={data as never}
@@ -418,7 +446,7 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
                 turn={round.turn}
                 entries={entries}
                 permissions={round.pendingPermissions}
-                sent={reply.sent}
+                stored={stored}
               />
             )
           }
@@ -428,19 +456,32 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
   );
 }
 
-export const AgentWidgetNode = AgentWidgetNodeBase.extend<WidgetRendererOptions>({
-  addOptions() {
-    return { filePath: "", basePath: "", prompts: inertPromptWidgets() };
-  },
+/**
+ * The renderer half for one kind's node (`base`, ./node.ts): the node view
+ * drawing its instances with the kind's face, and the kind's keys. With
+ * `kind` null, the fallback node's: a line saying this build can't draw
+ * it, and Remove.
+ */
+export function createAgentWidgetView(
+  base: TiptapNode,
+  kind: AgentWidgetKind<never, never> | null,
+  face: AgentWidgetFace<never, never> | null,
+): TiptapNode {
+  const View = (props: NodeViewProps) => <AgentWidgetView props={props} kind={kind} face={face} />;
+  return base.extend<WidgetRendererOptions>({
+    addOptions() {
+      return { filePath: "", basePath: "", prompts: inertPromptWidgets() };
+    },
 
-  addProseMirrorPlugins() {
-    return [agentWidgetKeysPlugin()];
-  },
+    addProseMirrorPlugins() {
+      return [agentWidgetKeysPlugin(base.name)];
+    },
 
-  addNodeView() {
-    // Its controls are the user's: no event in it is the editor's to take
-    // (a click selecting the block would pull focus out of a field). The
-    // block is still selected by the keys, as any atom is.
-    return reactNodeView(AgentWidgetView, { stopEvent: () => true });
-  },
-});
+    addNodeView() {
+      // Its controls are the user's: no event in it is the editor's to
+      // take (a click selecting the block would pull focus out of a
+      // field). The block is still selected by the keys, as any atom is.
+      return reactNodeView(View, { stopEvent: () => true });
+    },
+  });
+}

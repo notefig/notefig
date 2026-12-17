@@ -19,7 +19,7 @@
  */
 import { NodeSelection, Selection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { AGENT_WIDGET_NODE_NAME } from "./node";
+import { isAgentWidgetNode } from "./node";
 
 /** Marks a caret stop in a face: a field, or the element around one. */
 export const WIDGET_FIELD = "data-widget-field";
@@ -173,7 +173,7 @@ function fieldsAt(view: EditorView, pos: number): HTMLElement[] {
 /** Into the fields of the agent widget at `pos`, arriving from above
  *  (down: its first) or below (up: its last). False when it has none. */
 export function enterFields(view: EditorView, pos: number, direction: Direction): boolean {
-  if (view.state.doc.nodeAt(pos)?.type.name !== AGENT_WIDGET_NODE_NAME) return false;
+  if (!isAgentWidgetNode(view.state.doc.nodeAt(pos))) return false;
   const fields = fieldsAt(view, pos);
   const field = direction === "down" ? fields[0] : fields[fields.length - 1];
   if (!field) return false;
@@ -185,10 +185,10 @@ export function enterFields(view: EditorView, pos: number, direction: Direction)
  *  row (at its end), where the character lands, as typing on a selected
  *  prompt widget goes into its draft, never over the widget. Consumed
  *  when the widget has no reply row now (its reply running). */
-export function typeIntoWidget(view: EditorView, event: KeyboardEvent): boolean {
+export function typeIntoWidget(view: EditorView, event: KeyboardEvent, nodeName: string): boolean {
   if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || composing(event)) return false;
   const { selection } = view.state;
-  if (!(selection instanceof NodeSelection) || selection.node.type.name !== AGENT_WIDGET_NODE_NAME) return false;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== nodeName) return false;
   const reply = fieldsAt(view, selection.from).find((field) => field.matches(`[${WIDGET_REPLY}]`));
   if (!reply) return true;
   focusField(reply, true);
@@ -199,10 +199,10 @@ export function typeIntoWidget(view: EditorView, event: KeyboardEvent): boolean 
 /** Enter on the selected widget: into its first field, the document's
  *  selection off it (so the widget isn't tinted while typed into). True
  *  when it went in. */
-export function enterWidget(view: EditorView, event: KeyboardEvent): boolean {
+export function enterWidget(view: EditorView, event: KeyboardEvent, nodeName: string): boolean {
   if (event.key !== "Enter" || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return false;
   const { selection, doc } = view.state;
-  if (!(selection instanceof NodeSelection) || selection.node.type.name !== AGENT_WIDGET_NODE_NAME) return false;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== nodeName) return false;
   if (fieldsAt(view, selection.from).length === 0) return false;
   const text =
     Selection.findFrom(doc.resolve(selection.from), -1, true) ?? Selection.findFrom(doc.resolve(selection.to), 1, true);

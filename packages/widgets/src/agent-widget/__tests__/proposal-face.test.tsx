@@ -11,7 +11,7 @@ vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty" as const, init: () => {} },
 }));
 
-import type { ProposalData, ProposalState } from "@notefig/shared/agent";
+import type { ProposalData, ProposalState } from "../kinds/proposal/kind";
 import { ProposalFace } from "../kinds/proposal/face";
 import { fakePromptWidgetHost, withHost } from "../../testing/fake-host";
 

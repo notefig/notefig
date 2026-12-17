@@ -1,23 +1,10 @@
 /**
- * The widgets an agent places in a document (MET-322), assembled per the
- * protocol in ../define-widget.ts: one node for every kind, whose faces
- * live in ./kinds and whose schemas in @notefig/shared/agent.
+ * The widgets an agent places in a document (MET-322): one editor widget
+ * per kind (./kinds), each made with `createAgentWidget`
+ * (./create-agent-widget.ts), and the fallback for a kind this build
+ * doesn't have.
  */
-import { defineEditorWidget } from "../define-widget";
-import { AgentWidgetNodeBase, AGENT_WIDGET_NODE_NAME } from "./node";
-import { AgentWidgetNode } from "./node-view";
-import { parseAgentWidgetData, serializeAgentWidget, stripAgentWidgets, type AgentWidgetMarker } from "./marker-codec";
+import { createUnknownAgentWidget } from "./create-agent-widget";
 
-export const agentWidget = defineEditorWidget({
-  name: AGENT_WIDGET_NODE_NAME,
-  base: AgentWidgetNodeBase,
-  view: AgentWidgetNode,
-  codec: {
-    serialize: (marker) => serializeAgentWidget(marker as AgentWidgetMarker),
-    parse: (text) => {
-      const inner = /^<!--([\s\S]*)-->$/.exec(text.trim());
-      return inner ? parseAgentWidgetData(inner[1]) : null;
-    },
-    strip: stripAgentWidgets,
-  },
-});
+export { AGENT_WIDGETS } from "./kinds";
+export const unknownAgentWidget = createUnknownAgentWidget();

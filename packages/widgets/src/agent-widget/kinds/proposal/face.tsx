@@ -15,12 +15,12 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
 import {
-  AGENT_WIDGET_LIMITS,
+  PROPOSAL_LIMITS,
   type ProposalData,
   type ProposalField,
   type ProposalState,
   type ProposalValue,
-} from "@notefig/shared/agent";
+} from "./kind";
 import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
 import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
@@ -86,25 +86,18 @@ function OpenProposal({ data, state, update, act, live, header, note, composer, 
   );
 }
 
-/** Answered: the title, the note that went with the answer, what became
- *  of the reply, and the reply row. */
+/** Answered: the title, what was sent and what became of it, and the
+ *  reply row. */
 function AnsweredProposal({
   data,
-  state,
   header,
   composer,
   reply,
   decision,
 }: Props & { decision: NonNullable<ProposalState["decision"]> }) {
-  const { t } = useTranslation();
   return (
     <div className="flex flex-col" data-proposal={decision}>
-      {header(<ProposalTitle title={data.title} settled />)}
-      {state?.note && (
-        <p className="px-2 pb-1 text-xs text-muted-foreground">
-          {t("proposalYourNote")} <span className="text-foreground/80">{state.note}</span>
-        </p>
-      )}
+      {header(<ProposalTitle title={data.title} />)}
       {reply}
       {composer}
     </div>
@@ -117,11 +110,10 @@ function answeredState(values: ProposalValue[], accepted: boolean, note: string)
   return { values, decision: accepted ? "accepted" : "declined", ...(typed ? { note: typed } : {}) };
 }
 
-/** The heading: the title, as the prompt widget's heading reads — in the
- *  text's colour while it asks, muted once settled. */
-function ProposalTitle({ title, settled = false }: { title: string; settled?: boolean }) {
+/** The heading: the title, muted, as the prompt widget's heading reads. */
+function ProposalTitle({ title }: { title: string }) {
   return (
-    <span className={cn("min-w-0 flex-1 truncate text-xs", settled ? "text-muted-foreground" : "text-foreground")}>{title}</span>
+    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</span>
   );
 }
 
@@ -228,7 +220,7 @@ function TextControl({ id, value, onChange }: ControlProps<string>) {
       rows={1}
       spellCheck={false}
       value={value}
-      maxLength={AGENT_WIDGET_LIMITS.value}
+      maxLength={PROPOSAL_LIMITS.value}
       onChange={(event) => onChange(event.target.value.replace(/\n/g, " "))}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) event.preventDefault();
@@ -249,7 +241,7 @@ function MarkdownControl({ id, field, value, onChange }: ControlProps<string>) {
         label={field.label}
         value={value}
         // Past what the widget's state holds, the rest isn't kept.
-        onChange={(next) => onChange(next.slice(0, AGENT_WIDGET_LIMITS.value))}
+        onChange={(next) => onChange(next.slice(0, PROPOSAL_LIMITS.value))}
         className={BLOCK_MARKDOWN}
       />
     </div>
@@ -267,8 +259,8 @@ function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
     setTyped("");
     const next = [...value];
     for (const part of text.split(",")) {
-      const tag = part.trim().slice(0, AGENT_WIDGET_LIMITS.chip);
-      if (tag && !next.includes(tag) && next.length < AGENT_WIDGET_LIMITS.tags) next.push(tag);
+      const tag = part.trim().slice(0, PROPOSAL_LIMITS.chip);
+      if (tag && !next.includes(tag) && next.length < PROPOSAL_LIMITS.tags) next.push(tag);
     }
     if (next.length > value.length) onChange(next);
   };
@@ -314,8 +306,8 @@ function TagsControl({ id, value, onChange }: ControlProps<string[]>) {
         {...ITEM}
         {...{ [WIDGET_ENTRY]: "" }}
         value={typed}
-        maxLength={AGENT_WIDGET_LIMITS.chip}
-        disabled={value.length >= AGENT_WIDGET_LIMITS.tags}
+        maxLength={PROPOSAL_LIMITS.chip}
+        disabled={value.length >= PROPOSAL_LIMITS.tags}
         placeholder={t("proposalAddTag")}
         onChange={(event) => {
           const text = event.target.value;

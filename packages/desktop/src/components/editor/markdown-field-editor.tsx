@@ -50,8 +50,10 @@ function handleKeyDown(view: EditorView, event: KeyboardEvent): boolean {
   // The widget's: answering, not a line break.
   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) return true;
   const direction = event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : null;
-  // Inside, a line at a time: the widget never sees it.
-  if (direction && !event.shiftKey && !atEdge(view, direction)) event.stopPropagation();
+  // Inside, a line at a time: the widget never sees it. A modified arrow
+  // (⌥ jumps between widgets) is never a line's.
+  const plain = !(event.shiftKey || event.altKey || event.metaKey || event.ctrlKey);
+  if (direction && plain && !atEdge(view, direction)) event.stopPropagation();
   return false;
 }
 

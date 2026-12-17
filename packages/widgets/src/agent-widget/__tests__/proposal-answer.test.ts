@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProposalField } from "@notefig/shared/agent";
+import type { ProposalField } from "../kinds/proposal/kind";
 import {
   composeProposalReply,
   formatProposalValue,

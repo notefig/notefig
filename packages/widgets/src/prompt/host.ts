@@ -21,6 +21,7 @@
  * icon, and a harness's brand mark. They cross as components rather than as duplicated code.
  */
 import type { ComponentType } from "react";
+import type { StoredRound } from "./widgets-service";
 import type {
   AgentEntry,
   AgentPermissionRequestRow,
@@ -125,9 +126,20 @@ export interface PromptWidgetHost {
    * Send a session a prompt from a widget it placed in a document
    * (MET-322): the user acted on it, and `text` says how. Infallible like
    * `dispatchPrompt`; a sleeping session is revived to take it. Returns
-   * the turn the reply started, for the widget to follow.
+   * the turn the reply started, for the widget to follow. The round is
+   * recorded under the widget's id, as a prompt widget's is (what was
+   * sent, then what it left behind), so the widget reads it back after a
+   * reload through `useWidgetRound`.
    */
-  promptSession(args: { taskId: string; workspacePath: string; text: string }): { turnId: string };
+  promptSession(args: {
+    taskId: string;
+    workspacePath: string;
+    text: string;
+    widget: { widgetId: string; documentPath: string; sent: string };
+  }): { turnId: string };
+  /** The newest round a widget an agent placed started, as recorded: what
+   *  was sent, how it stands, and once settled what it left behind. */
+  useWidgetRound(widgetId: string): StoredRound | undefined;
   cancelTask(taskId: string): void;
   /** Answer a session's permission request with one of its options. */
   respondPermission(taskId: string, requestId: string, optionId: string): void;

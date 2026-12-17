@@ -8,7 +8,7 @@ import { z } from "zod";
  * options, an approval — is a new entry here plus the fields it carries in
  * the schema below; the tool's description and the widget follow. These
  * are the prompt widget's round endings only: a widget the agent places in
- * a document on its own is a kind in AGENT_WIDGET_KINDS (./agent-widgets.ts).
+ * a document on its own is an agent widget kind (@notefig/widgets agent-widget/kinds).
  */
 export const WIDGET_RESPONSE_KINDS = {
   answer: {

@@ -7,7 +7,7 @@ import {
   type ProposalField,
   type ProposalState,
   type ProposalValue,
-} from "@notefig/shared/agent";
+} from "./kind";
 
 /** Each field's value now: the user's, where it still fits the field (a
  *  file edited by hand can hold anything), else the agent's. */

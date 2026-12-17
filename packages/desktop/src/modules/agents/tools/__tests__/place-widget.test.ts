@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Editor } from "@tiptap/core";
-import { AGENT_WIDGET_KIND_NAMES } from "@notefig/shared/agent";
+import { AGENT_WIDGETS } from "@notefig/widgets/agent-widget/kinds";
 import { editorExtensions } from "@/components/editor/tiptap-editor-kit";
 import { insertBlock, placeWidget } from "../place-widget";
 
@@ -70,8 +70,8 @@ describe("place_widget input", () => {
   });
 
   it("lists every kind in its description", () => {
-    for (const kind of AGENT_WIDGET_KIND_NAMES) {
-      expect(placeWidget.description).toContain(`"${kind}"`);
+    for (const { kind } of AGENT_WIDGETS) {
+      expect(placeWidget.description).toContain(`"${kind.kind}"`);
     }
   });
 });
@@ -147,7 +147,7 @@ describe("place_widget into an open document", () => {
     expect(result.ok).toBe(true);
     const names: string[] = [];
     editor.state.doc.forEach((node) => names.push(node.type.name));
-    expect(names).toEqual(["heading", "paragraph", "bulletList", "agentWidget", "paragraph"]);
+    expect(names).toEqual(["heading", "paragraph", "bulletList", "agentWidgetProposal", "paragraph"]);
     const widget = editor.state.doc.child(3);
     expect(widget.attrs).toMatchObject({ kind: "proposal", taskId: "task_9f8e", widgetId: result.ok ? result.value.id : "" });
     expect(documents.write).not.toHaveBeenCalled();
@@ -156,7 +156,7 @@ describe("place_widget into an open document", () => {
     // Markdown's own formatting doesn't stop a line matching.
     const again = await placeWidget.execute(ctx, { path: "plan.md", kind: "proposal", data: DATA, after: "First **line**" });
     expect(again.ok).toBe(true);
-    expect(editor.state.doc.child(2).type.name).toBe("agentWidget");
+    expect(editor.state.doc.child(2).type.name).toBe("agentWidgetProposal");
     expect((await placeWidget.execute(ctx, { path: "plan.md", kind: "proposal", data: DATA, after: "Nowhere" })).ok).toBe(false);
     editor.destroy();
   });
@@ -171,7 +171,7 @@ describe("place_widget into an open document", () => {
     expect(result.ok).toBe(true);
     const names: string[] = [];
     editor.state.doc.forEach((node) => names.push(`${node.type.name}:${node.textContent}`));
-    expect(names).toEqual(["paragraph:Typed while the claim was out", "heading:Plan", "paragraph:First", "agentWidget:", "paragraph:Later"]);
+    expect(names).toEqual(["paragraph:Typed while the claim was out", "heading:Plan", "paragraph:First", "agentWidgetProposal:", "paragraph:Later"]);
     editor.destroy();
   });
 });

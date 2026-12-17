@@ -35,7 +35,7 @@ function markdownOf(editor: Editor): string {
 function widgetsOf(editor: Editor): Array<Record<string, unknown>> {
   const found: Array<Record<string, unknown>> = [];
   editor.state.doc.descendants((node) => {
-    if (node.type.name === "agentWidget") found.push(node.attrs);
+    if (node.type.name === "agentWidgetProposal") found.push(node.attrs);
   });
   return found;
 }
@@ -72,7 +72,7 @@ describe("agent widget round trip", () => {
     const editor = documentEditor(`${WIDGET}\n\nAfter\n`);
     let pos = -1;
     editor.state.doc.descendants((node, at) => {
-      if (node.type.name === "agentWidget") pos = at;
+      if (node.type.name === "agentWidgetProposal") pos = at;
     });
     editor.view.dispatch(
       editor.state.tr
@@ -91,6 +91,18 @@ describe("agent widget round trip", () => {
     const codec = createMarkdownCodec();
     const source = `Before\n\n${unknown}\n\nAfter`;
     expect(codec.serialize(codec.parse(source))).toBe(source);
+  });
+
+  it("gives each kind its own node, and a kind this build doesn't have the fallback, kept whole", () => {
+    const unknown = '<!-- notefig:widget kind="chart" id="w_9" task="task_9"\n{ "series": [1, 2] }\n-->';
+    const unreadable = '<!-- notefig:widget kind="proposal" id="w_8" task="task_9"\n{ "title": 3 }\n-->';
+    const source = `Before\n\n${WIDGET}\n\n${unknown}\n\n${unreadable}\n\nAfter`;
+    const editor = documentEditor(source);
+    const names: string[] = [];
+    editor.state.doc.forEach((node) => names.push(node.type.name));
+    expect(names).toEqual(["paragraph", "agentWidgetProposal", "agentWidgetUnknown", "agentWidgetProposal", "paragraph"]);
+    expect(markdownOf(editor)).toBe(source);
+    editor.destroy();
   });
 
   // A widget pasted into a list item or a quote: its comment spans lines,

@@ -6,15 +6,15 @@
  * registration ORDER can influence schema construction, so it is worth
  * reading in one place.
  *
- * Agent-placed widgets (MET-322) are one entry here, `agentWidget`: one
- * node for every kind an agent can place, drawn by its kind's face
- * (./agent-widget/kinds), with its schemas in AGENT_WIDGET_KINDS
- * (@notefig/shared/agent). An agent places one with the app's one placing
- * tool (`place_widget`), never by writing it. The file holds the whole
- * widget, as one `notefig:widget` comment: the kind's data and what the
- * user did with it. It is bound to the placing session, which acting on it
- * prompts. A new kind is a new entry in that table plus its face — no new
- * node here, no new tool. (The prompt widget keeps its own node for now.)
+ * Agent-placed widgets (MET-322) are one entry per kind (`AGENT_WIDGETS`,
+ * ./agent-widget/kinds), each its own node made with `createAgentWidget`,
+ * then the fallback that keeps a kind this build doesn't have. An agent
+ * places one with the app's one placing tool (`place_widget`), never by
+ * writing it. The file holds the whole widget, as one `notefig:widget`
+ * comment: the kind's data and what the user did with it. It is bound to
+ * the placing session, which acting on it prompts. A new kind is a folder
+ * in ./agent-widget/kinds and an entry in its list — no new tool. (The
+ * prompt widget keeps its own node for now.)
  */
 import type {
   EditorWidgetDefinition,
@@ -25,13 +25,13 @@ import {
   type PromptWidgetsApi,
 } from "./prompt/widgets-service";
 import { promptWidget } from "./prompt";
-import { agentWidget } from "./agent-widget";
+import { AGENT_WIDGETS, unknownAgentWidget } from "./agent-widget";
 import { WidgetMinimapExtension } from "./minimap/extension";
 import type { MinimapSource } from "./minimap/contract";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 
-export const editorWidgets: EditorWidgetDefinition[] = [promptWidget, agentWidget];
+export const editorWidgets: EditorWidgetDefinition[] = [promptWidget, ...AGENT_WIDGETS, unknownAgentWidget];
 
 /**
  * The worker-safe halves — schema + markdown spec only. This is what the

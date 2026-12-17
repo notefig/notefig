@@ -13,6 +13,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 import type { AgentTurn } from "@notefig/shared/agent";
+import type { StoredRound } from "../../prompt/widgets-service";
 import { ReplyStatus } from "../reply-status";
 import { fakePromptWidgetHost, withHost } from "../../testing/fake-host";
 
@@ -35,7 +36,7 @@ const turn = (status: AgentTurn["status"]): AgentTurn => ({
   startedAt: 0,
 });
 
-function render(status: AgentTurn["status"] | null, sent: string | null) {
+function render(status: AgentTurn["status"] | null, stored?: StoredRound) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -48,7 +49,7 @@ function render(status: AgentTurn["status"] | null, sent: string | null) {
           turn: status ? turn(status) : null,
           entries: [],
           permissions: [],
-          sent,
+          stored,
         }),
       ),
     ),
@@ -56,16 +57,26 @@ function render(status: AgentTurn["status"] | null, sent: string | null) {
   return container;
 }
 
+const storedRound = (status: StoredRound["status"], answer: string | null): StoredRound => ({
+  turnId: "trn_1",
+  taskId: "task_1",
+  status,
+  prompt: "Accepted.",
+  outcome: answer === null ? null : { response: null, summary: answer, error: null, touchedFiles: [] },
+});
+
 describe("ReplyStatus", () => {
-  it("shows what was sent while the session works, before its own words", () => {
-    expect(render("running", "Accepted, with these values:").textContent).toContain("Accepted, with these values:");
+  it("shows the agent's answer from the round's record once its turn row is gone (a reload)", () => {
+    const root = render(null, storedRound("completed", "Created MET-341."));
+    expect(root.querySelector('[data-reply-status="completed"]')?.textContent).toBe("Created MET-341.");
   });
 
-  it("shows what was sent before the turn is recorded", () => {
-    expect(render(null, "Make it urgent").textContent).toBe("Make it urgent");
+  it("shows where a reply is while the turn runs, before the agent's words", () => {
+    expect(render("running").textContent).toContain("agentWidgetSent");
   });
 
-  it("says Sent when this run didn't send it (after a reload)", () => {
-    expect(render("running", null).textContent).toContain("proposalSent");
+  it("never shows what was sent", () => {
+    const root = render(null, storedRound("completed", "Done."));
+    expect(root.textContent).not.toContain("Accepted.");
   });
 });
