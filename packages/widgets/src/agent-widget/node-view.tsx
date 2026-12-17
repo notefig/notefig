@@ -225,10 +225,11 @@ function useInteractionKind({ props, attrs, face, title, data, state }: Readable
   const { filePath, basePath } = props.extension.options as WidgetRendererOptions;
   const { blobId, taskId } = attrs;
   const session = host.useSessionList(basePath).find((each) => each.taskId === taskId);
-  // Until the host answers, taken as live: a widget isn't shown ended on a
-  // guess.
+  // Until the host answers, as it last stood (the service's closed flag,
+  // from an earlier mount); a widget never seen before is taken as live.
   const reachable = useReachable(host, taskId, session);
-  const live = reachable !== false;
+  const { prompts } = props.extension.options as WidgetRendererOptions;
+  const live = reachable ?? !prompts.get(blobId).closed;
   const heading = agentWidgetReplyHeading({
     kind: attrs.kind,
     blobId,
