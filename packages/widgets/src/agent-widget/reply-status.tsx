@@ -7,11 +7,8 @@
  * error row.
  */
 import { useTranslation } from "react-i18next";
-import { Square, X } from "lucide-react";
-import { OrbLoader } from "@notefig/ui/orb-loader";
-import { cn } from "@notefig/ui/utils";
+import { X } from "lucide-react";
 import type { AgentEntry, AgentPermissionRequestRow, AgentTurn } from "@notefig/shared/agent";
-import { ControlButton } from "../block-controls/control-button";
 import { usePromptWidgetHost } from "../prompt/host-context";
 import { deriveActiveToolLine, deriveLatestAssistantLine, deriveWidgetResponse } from "../prompt/state";
 import { PermissionAsk } from "../prompt/ui/permission-ask";
@@ -27,17 +24,20 @@ export function ReplyStatus({
   turn,
   entries,
   permissions,
+  sent,
 }: {
   taskId: string;
   turn: AgentTurn | undefined | null;
   /** The turn's transcript, in order. */
   entries: AgentEntry[];
   permissions: AgentPermissionRequestRow[];
+  /** What the user sent, when this run of the app sent it. */
+  sent: string | null;
 }) {
   const { t } = useTranslation();
   const status = turn?.status;
   if (replyRunning(turn)) {
-    return <RunningReply taskId={taskId} queued={status === "queued"} entries={entries} permissions={permissions} />;
+    return <RunningReply taskId={taskId} queued={status === "queued"} entries={entries} permissions={permissions} sent={sent} />;
   }
   if (status === "error") {
     return (
@@ -49,8 +49,8 @@ export function ReplyStatus({
   }
   if (!status) {
     return (
-      <p className="px-2 py-1 text-xs text-muted-foreground" data-reply-status="sent">
-        {t("proposalSent")}
+      <p className="truncate px-2 pb-1.5 text-[0.6875rem] text-muted-foreground" data-reply-status="sent">
+        {sent ?? t("proposalSent")}
       </p>
     );
   }
@@ -73,36 +73,34 @@ function DoneReply({ entries, cancelled }: { entries: AgentEntry[]; cancelled: b
   );
 }
 
-/** While the turn runs: the prompt widget's status row — the orb, the tool
- *  in flight (shimmering), the agent's latest words, Stop — and the
- *  permission it waits on. */
+/** While the turn runs, under the heading (which has the orb and Stop):
+ *  the prompt widget's status lines — the tool in flight (shimmering), the
+ *  agent's latest words — and the permission it waits on. */
 function RunningReply({
   taskId,
   queued,
   entries,
   permissions,
+  sent,
 }: {
   taskId: string;
   queued: boolean;
   entries: AgentEntry[];
   permissions: AgentPermissionRequestRow[];
+  sent: string | null;
 }) {
   const { t } = useTranslation();
   const host = usePromptWidgetHost();
   const permission = permissions[0];
   const tool = deriveActiveToolLine(entries);
-  const words = deriveLatestAssistantLine(entries) ?? t(queued ? "agentWidgetQueued" : "proposalSent");
+  // The agent's latest words, else what was sent (the prompt widget's
+  // teaser, then its prompt), else where the reply is.
+  const words = deriveLatestAssistantLine(entries) ?? sent ?? t(queued ? "agentWidgetQueued" : "proposalSent");
   return (
     <div className="flex flex-col" data-reply-status="running">
-      <div className="flex items-center gap-2 px-2.5 py-1.5">
-        <OrbLoader state="connecting" className="text-muted-foreground" />
-        <div className="min-w-0 flex-1">
-          {tool && <div className={cn("truncate text-xs font-medium capitalize", "shimmer text-muted-foreground")}>{tool}</div>}
-          <div className="truncate text-[0.6875rem] text-muted-foreground">{words}</div>
-        </div>
-        <ControlButton title={t("agentStop")} aria-label={t("agentStop")} onClick={() => host.cancelTask(taskId)}>
-          <Square className="fill-current" />
-        </ControlButton>
+      <div className="min-w-0 px-2 pb-1.5">
+        {tool && <div className="shimmer truncate text-xs font-medium capitalize text-muted-foreground">{tool}</div>}
+        <div className="truncate text-[0.6875rem] text-muted-foreground">{words}</div>
       </div>
       {permission && (
         <div className="px-2.5 pb-2">

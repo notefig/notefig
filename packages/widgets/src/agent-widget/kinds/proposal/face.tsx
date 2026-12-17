@@ -99,7 +99,7 @@ function AnsweredProposal({
   const { t } = useTranslation();
   return (
     <div className="flex flex-col" data-proposal={decision}>
-      {header(<ProposalTitle title={data.title} />)}
+      {header(<ProposalTitle title={data.title} settled />)}
       {state?.note && (
         <p className="px-2 pb-1 text-xs text-muted-foreground">
           {t("proposalYourNote")} <span className="text-foreground/80">{state.note}</span>
@@ -117,9 +117,12 @@ function answeredState(values: ProposalValue[], accepted: boolean, note: string)
   return { values, decision: accepted ? "accepted" : "declined", ...(typed ? { note: typed } : {}) };
 }
 
-/** The heading: the title. */
-function ProposalTitle({ title }: { title: string }) {
-  return <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{title}</span>;
+/** The heading: the title, as the prompt widget's heading reads — in the
+ *  text's colour while it asks, muted once settled. */
+function ProposalTitle({ title, settled = false }: { title: string; settled?: boolean }) {
+  return (
+    <span className={cn("min-w-0 flex-1 truncate text-xs", settled ? "text-muted-foreground" : "text-foreground")}>{title}</span>
+  );
 }
 
 /** The fields, a label beside each value. Read-only once answered (shown

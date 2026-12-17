@@ -23,7 +23,8 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { EditorView } from "@tiptap/pm/view";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
+import { Square, X } from "lucide-react";
+import { OrbLoader } from "@notefig/ui/orb-loader";
 import { AGENT_WIDGET_LIMITS, agentWidgetKind, sortEntriesChronologically } from "@notefig/shared/agent";
 import { cn } from "@notefig/ui/utils";
 import { controlChordOf, runBlockControl, setControlKeys } from "../block-controls/controls";
@@ -168,12 +169,14 @@ function ReplyRow({
   );
 }
 
-/** The heading row's mark: the session's harness logo. */
-function WidgetMark({ harnessId }: { harnessId: string | undefined }) {
+/** The heading row's mark: the session's harness logo, tinted as the
+ *  prompt widget tints it: a question's while it waits on the user, an
+ *  answer's once settled. */
+function WidgetMark({ harnessId, waiting }: { harnessId: string | undefined; waiting: boolean }) {
   const { HarnessLogo } = usePromptWidgetHost().slots;
   if (!harnessId) return null;
   return (
-    <span className="flex shrink-0 items-center">
+    <span className={cn("flex shrink-0 items-center", waiting ? "text-primary" : "text-success/80")}>
       <HarnessLogo harnessId={harnessId} className="size-3" />
     </span>
   );
@@ -226,12 +229,17 @@ function useWidgetReply({
   const host = usePromptWidgetHost();
   const { basePath } = props.extension.options as WidgetRendererOptions;
   const [draft, setDraft] = useState("");
+  // What was sent, for the running row's second line until the agent's
+  // own words arrive, as the prompt widget shows its sent prompt.
+  const [sent, setSent] = useState<string | null>(null);
   const send = (text: string, state?: unknown) => {
     const { turnId } = host.promptSession({ taskId, workspacePath: basePath, text: `${heading}\n\n${text}` });
     setDraft("");
+    setSent(text);
     writeAttrs(props, { ...(state === undefined ? {} : { state }), turnId, source: null });
   };
   return {
+    sent,
     draft,
     setDraft,
     act: (state: unknown, reply: string) => send(reply, state),
@@ -239,27 +247,40 @@ function useWidgetReply({
   };
 }
 
-/** The heading row, one line: the logo, the face's heading, then the
- *  session's tag and Remove. */
+/** The heading row, one line, as the prompt widget's: the session's logo
+ *  (the orb while the session works on a reply), the face's heading, then
+ *  Stop while it works, the session's tag, and Remove once settled. */
 function WidgetHeader({
   heading,
   harnessId,
   session,
+  waiting,
+  running,
+  onStop,
   onOpenChat,
   onRemove,
 }: {
   heading: ReactNode;
   harnessId: string | undefined;
   session: SessionOption | undefined;
+  waiting: boolean;
+  running: boolean;
+  onStop: () => void;
   onOpenChat: (intent?: OpenIntent) => void;
   onRemove: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-1.5 px-2 py-1">
-      <WidgetMark harnessId={harnessId} />
+      {running ? <OrbLoader state="connecting" className="text-muted-foreground" /> : <WidgetMark harnessId={harnessId} waiting={waiting} />}
       {heading}
+      {running && (
+        <ControlButton title={t("agentStop")} aria-label={t("agentStop")} onClick={onStop}>
+          <Square className="fill-current" />
+        </ControlButton>
+      )}
       <SessionTag session={session} onOpenChat={onOpenChat} />
-      <RemoveButton onRemove={onRemove} />
+      {!running && <RemoveButton onRemove={onRemove} />}
     </div>
   );
 }
@@ -355,6 +376,9 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
     <WidgetHeader
       heading={heading}
       harnessId={harnessId}
+      waiting={waiting}
+      running={running}
+      onStop={() => host.cancelTask(taskId)}
       session={session}
       onOpenChat={(intent) => host.openAgentTab(taskId, intent)}
       onRemove={() => props.deleteNode()}
@@ -394,6 +418,7 @@ function ReadableWidget({ props, attrs, face, title, data, state }: Readable) {
                 turn={round.turn}
                 entries={entries}
                 permissions={round.pendingPermissions}
+                sent={reply.sent}
               />
             )
           }
