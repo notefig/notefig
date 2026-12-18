@@ -155,6 +155,30 @@ test.describe("agent widgets: proposal", () => {
     await expect(draftOf(proposal)).toHaveText("");
   });
 
+  test("the mock agent's /propose places one with every field type, through the real tool", async ({ page }) => {
+    await setupTestDatabase(page, "agent-widget-mock-propose");
+    const editor = await openDocument(page, "/workspace/agent-widget-mock-propose", "notes.md", DOC);
+    const prompt = await summonWidget(page, editor);
+    await sendWidgetPrompt(page, prompt, "show me one /propose");
+    const proposal = editor.locator('[data-agent-widget-kind="proposal"]');
+    await expect(proposal).toBeVisible({ timeout: 30_000 });
+    for (const type of ["text", "markdown", "tags", "scale", "number"]) {
+      await expect(proposal.locator(`[data-proposal-type="${type}"]`).first()).toBeVisible();
+    }
+    await expect(proposal).toContainText("Team and project it belongs to");
+  });
+
+  test("the mock agent's /propose-many N places N, the short one among them", async ({ page }) => {
+    await setupTestDatabase(page, "agent-widget-mock-many");
+    const editor = await openDocument(page, "/workspace/agent-widget-mock-many", "notes.md", DOC);
+    const prompt = await summonWidget(page, editor);
+    await sendWidgetPrompt(page, prompt, "a few /propose-many 3");
+    const proposals = editor.locator('[data-agent-widget-kind="proposal"]');
+    await expect(proposals).toHaveCount(3, { timeout: 30_000 });
+    await expect(proposals.nth(1)).toContainText("Ticket 2: rename the session");
+    await expect(proposals.nth(1).locator("[data-proposal-field]")).toHaveCount(1);
+  });
+
   test("its dot on the minimap asks for an answer until it has one (MET-323)", async ({ page }) => {
     const { proposal } = await placed(page, "minimap");
     const dot = page.locator('button[aria-label^="Jump to prompt: New Linear ticket"]');
