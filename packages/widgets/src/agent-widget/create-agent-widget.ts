@@ -57,10 +57,9 @@ export function createAgentWidget<Data, State>(
       // the user's answer while the widget waits on it.
       minimap: (services) =>
         interactionMinimapSource(services, {
-          title: (node) => readable(kind, node)?.title ?? null,
-          waits: (node) => {
+          read: (node) => {
             const read = readable(kind, node);
-            return !!read && face.waiting(read.state);
+            return read && { title: read.title, waits: face.waiting(read.state) };
           },
         }),
     }),
@@ -76,7 +75,7 @@ function readable<Data, State>(
   node: PMNode,
 ): { title: string; state: State | null } | null {
   const data = kind.data.safeParse(node.attrs.data);
-  if (!data.success || !node.attrs.blobId) return null;
+  if (!data.success || !node.attrs.blobId || !node.attrs.taskId) return null;
   const state = kind.state.safeParse(node.attrs.state ?? undefined);
   return { title: kind.title(data.data), state: state.success ? state.data : null };
 }

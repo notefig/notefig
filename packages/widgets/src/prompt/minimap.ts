@@ -243,11 +243,11 @@ function observePrompt(
 }
 
 /** What a kind's widget (an agent widget, MET-323) tells its dot beyond
- *  the round's: its title, and whether it waits on the user's answer. */
+ *  the round's: its title, and whether it waits on the user's answer —
+ *  read from the node in one go, or null for a widget the kind can't read
+ *  (no dot). */
 export type InteractionMinimapKind = {
-  /** Null for a widget the kind can't read: no dot. */
-  title(node: PMNode): string | null;
-  waits(node: PMNode): boolean;
+  read(node: PMNode): { title: string; waits: boolean } | null;
 };
 
 /** A kind's widget on the minimap: the prompt widget's dot, titled by the
@@ -258,17 +258,16 @@ export function interactionMinimapSource(
 ): MinimapSource {
   return {
     entry: (node) => {
-      const blobId = (node.attrs.blobId as string | null) ?? null;
-      const title = kind.title(node);
-      if (title === null) return null;
+      const read = kind.read(node);
+      if (!read) return null;
       return {
-        id: blobId ?? undefined,
-        title,
-        standing: kind.waits(node) ? "waiting" : "answered",
+        id: (node.attrs.blobId as string | null) ?? undefined,
+        title: read.title,
+        standing: read.waits ? "waiting" : "answered",
       };
     },
     observe: (handle, onChange) =>
-      observePrompt(prompts, handle, onChange, kind.waits),
+      observePrompt(prompts, handle, onChange, (node) => kind.read(node)?.waits ?? false),
   };
 }
 

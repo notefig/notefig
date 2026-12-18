@@ -22,6 +22,7 @@ import {
   PROPOSAL_LIMITS,
   type ProposalData,
   type ProposalField,
+  type ProposalFieldType,
   type ProposalState,
   type ProposalValue,
 } from "./kind";
@@ -166,7 +167,7 @@ function ProposalFields({
 }
 
 /** The fields whose value is text to read, at the widget's width. */
-const WIDE_FIELDS = new Set<string>(["text", "markdown"]);
+const WIDE_FIELDS: ReadonlySet<ProposalFieldType> = new Set(["text", "markdown"]);
 
 type ControlProps<Value extends ProposalValue = ProposalValue> = {
   id: string;
