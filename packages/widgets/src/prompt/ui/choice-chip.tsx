@@ -12,8 +12,8 @@ import { ControlKey } from "../../block-controls/control-button";
 import { CONTROL_ATTRIBUTE, type ControlFamily } from "../../block-controls/controls";
 import { choiceChipClass } from "./widget-response-view";
 
-/** The option a user most often wants, marked like a picked choice. */
-const PROPOSED = "border-foreground/30 bg-accent text-foreground";
+/** A picked choice's look; the option a user most often wants wears it too. */
+export const pickedChipClass = "border-foreground/30 bg-accent text-foreground";
 
 export function ChoiceChip({
   control = false,
@@ -36,7 +36,7 @@ export function ChoiceChip({
       className={cn(
         choiceChipClass,
         "disabled:pointer-events-none disabled:opacity-50",
-        proposed && PROPOSED,
+        proposed && pickedChipClass,
         className,
       )}
       {...props}

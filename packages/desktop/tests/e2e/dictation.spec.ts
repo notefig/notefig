@@ -286,6 +286,40 @@ test.describe("dictation", () => {
     await expect(wave).toBeHidden();
   });
 
+  test("into an agent widget's reply: the hint, then the wave in the session's harness logo", async ({ page }) => {
+    await setupTestDatabase(page, "dictation-proposal");
+    await fakeMicrophone(page);
+    const editor = await openDocument(page, "/workspace/dictation-proposal", "notes.md", "# Plans\n\npara one\n");
+    const recording = loadRecording("widget-proposal.json");
+    await replayRecording(page, recording);
+    const prompt = await summonWidget(page, editor);
+    await sendWidgetPrompt(page, prompt, promptTextOf(recording, 0));
+    const proposal = editor.locator('[data-agent-widget-kind="proposal"]');
+    await expect(proposal).toBeVisible({ timeout: 30_000 });
+    // Its reply row is the prompt widget's draft: the same hint, the same
+    // wave in its heading's harness mark, the words into it.
+    const draft = proposal.locator("[data-prompt-draft]");
+    await expect.poll(() => placeholderOf(draft)).toContain(HINT);
+    await draft.click();
+
+    // The heading row's harness mark.
+    const mark = proposal.locator(".dictation-swap").first();
+    const logo = mark.locator(".dictation-idle-only");
+    const wave = mark.locator("canvas.dictation-active-only");
+    await expect(logo).toBeVisible();
+    await expect(wave).toBeHidden();
+
+    await dictate(page, async () => {
+      await expect(wave).toBeVisible();
+      await expect(logo).toBeHidden();
+      await expect(ghost(page)).toHaveText(/\w+/, { timeout: 30_000 });
+    });
+
+    await expect(draft).toContainText(SPOKEN, { timeout: 60_000 });
+    await expect(logo).toBeVisible();
+    await expect(wave).toBeHidden();
+  });
+
   test("into the session composer: the wave in the send button @smoke", async ({ page }) => {
     await setupTestDatabase(page, "dictation-chat");
     await fakeMicrophone(page);

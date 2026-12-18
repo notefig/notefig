@@ -7,10 +7,32 @@
  */
 import { Node } from "@tiptap/core";
 import { parsePromptMarkerData, serializePromptMarker } from "./marker-codec";
+import { replaceComments } from "../comment-markers";
 
 /** The schema node name. Exported so callers compose content expressions
  *  from it instead of repeating the string literal. */
 export const PROMPT_NODE_NAME = "aiPrompt";
+
+/**
+ * The schema group of every interaction widget: a widget that turns into an
+ * agent interaction — the prompt widget, and each agent widget kind built
+ * on it (../agent-widget). One is a block holding a draft
+ * (`PromptDraftNodeBase`) and carrying `blobId` (its identity, the key of
+ * its state in the prompt widgets' service) and `taskId` (its session).
+ * What every one of them does alike — the draft's keys, dictation and
+ * mentions in it, the caret's way in and out, being selected and keyed as
+ * a block, removal while it works — asks `isInteractionWidget`, never a
+ * node's name. What only the prompt widget does (the empty document's
+ * keeper, the "/" summon, a quoted selection) still asks for its name.
+ */
+export const INTERACTION_WIDGET_GROUP = "interactionWidget";
+
+/** Whether a node is an interaction widget, of any kind. */
+export function isInteractionWidget(
+  node: { type: { isInGroup(group: string): boolean } } | null | undefined,
+): boolean {
+  return node?.type.isInGroup(INTERACTION_WIDGET_GROUP) ?? false;
+}
 
 /** The draft child's node name — the composer's text, as document content. */
 export const PROMPT_DRAFT_NODE_NAME = "promptDraft";
@@ -85,7 +107,7 @@ export const PromptDraftNodeBase = Node.create({
  */
 export const AiPromptNodeBase = Node.create({
   name: PROMPT_NODE_NAME,
-  group: "block",
+  group: `block ${INTERACTION_WIDGET_GROUP}`,
   content: PROMPT_DRAFT_NODE_NAME,
   isolating: true,
   selectable: true,
@@ -178,51 +200,24 @@ export const AiPromptNodeBase = Node.create({
 });
 
 /**
- * Rewrite our marker comments into the element `parseHTML` above matches.
- *
- * This hook is the last moment the comments exist: markdown-it emits them
- * verbatim (html: true) and DOMParser keeps them, but ProseMirror's own
- * DOMParser handles only element and text nodes, so anything still a comment
- * by then is dropped without a trace.
- *
- * A manual childNodes recursion rather than querySelectorAll (which cannot
- * select comments) or a TreeWalker (which the conversion worker's linkedom
- * shim does not expose) — plain childNodes works in both DOMs.
+ * Rewrite our marker comments into the element `parseHTML` above matches
+ * (the walk: ../comment-markers.ts).
  *
  * A repeated marker (an agent rewriting the file can copy it) is dropped:
  * every widget keys its state by blobId, so a second one would share the
  * first's round. Only the first copy becomes a widget.
  */
 function replacePromptMarkerComments(element: HTMLElement): void {
-  const COMMENT_NODE = 8;
-  const ELEMENT_NODE = 1;
   const seen = new Set<string>();
-  // `Node` in this module is Tiptap's; the DOM one needs its global name.
-  const walk = (parent: globalThis.Node): void => {
-    // Snapshot: replaceChild mutates the live childNodes list.
-    for (const child of Array.from(parent.childNodes)) {
-      if (child.nodeType === ELEMENT_NODE) {
-        walk(child);
-        continue;
-      }
-      if (child.nodeType !== COMMENT_NODE) continue;
-      const marker = parsePromptMarkerData(
-        (child as unknown as { data: string }).data ?? "",
-      );
-      if (!marker) continue;
-      if (seen.has(marker.blobId)) {
-        parent.removeChild(child);
-        continue;
-      }
-      seen.add(marker.blobId);
-      const doc = element.ownerDocument;
-      if (!doc) continue;
-      const replacement = doc.createElement("div");
-      replacement.setAttribute("data-type", "ai-prompt");
-      replacement.setAttribute("data-blob-id", marker.blobId);
-      replacement.setAttribute("data-task-id", marker.taskId);
-      parent.replaceChild(replacement, child);
-    }
-  };
-  walk(element);
+  replaceComments(element, (data, doc) => {
+    const marker = parsePromptMarkerData(data);
+    if (!marker) return null;
+    if (seen.has(marker.blobId)) return "drop";
+    seen.add(marker.blobId);
+    const replacement = doc.createElement("div");
+    replacement.setAttribute("data-type", "ai-prompt");
+    replacement.setAttribute("data-blob-id", marker.blobId);
+    replacement.setAttribute("data-task-id", marker.taskId);
+    return replacement;
+  });
 }

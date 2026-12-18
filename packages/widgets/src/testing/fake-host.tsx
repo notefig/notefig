@@ -45,6 +45,7 @@ export function fakePromptWidgetHost(
     isTaskReachable: vi.fn(async () => true),
 
     dispatchPrompt: vi.fn(({ text }) => ({ turnId: "trn_fake", sentPrompt: text })),
+    promptSession: vi.fn(() => ({ turnId: "turn_reply" })),
     cancelTask: vi.fn(),
     respondPermission: vi.fn(),
     autoApprove: vi.fn(),
@@ -53,6 +54,7 @@ export function fakePromptWidgetHost(
     ensureRuntime: vi.fn(() => true),
 
     useRound: vi.fn(() => EMPTY_ROUND),
+    useStoredRound: vi.fn(() => undefined),
     useSessionList: vi.fn(() => []),
     useRoundDocument: vi.fn(() => null),
     useDefaultHarness: vi.fn(() => ({ id: "claude", label: "Claude Code" })),
@@ -82,6 +84,9 @@ export function fakePromptWidgetHost(
         <div data-testid="markdown" className={className}>
           {text}
         </div>
+      ),
+      MarkdownEditor: ({ id, value, label, onChange }) => (
+        <textarea data-testid="markdown-editor" id={id} aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />
       ),
       AuthCard: ({ task }) => <div data-testid="auth-card">{task.taskId}</div>,
       DirectiveIcon: ({ namespace, className }) => (

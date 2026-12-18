@@ -38,7 +38,9 @@ import { FileTypeIcon } from "@/components/editor/file-type-icon";
 import { DirectiveIcon } from "./directive-icon";
 import { HarnessLogo } from "./harness-logo";
 import { Markdown } from "@/components/ui/markdown";
+import { MarkdownFieldEditor } from "@/components/editor/markdown-field-editor";
 import { useCore } from "@notefig/core/react";
+import { useStoredRound } from "@/modules/prompt-rounds/react";
 import { rankFileRows } from "@/utils/file-score";
 import { useKv } from "@/modules/kv/react";
 import { path as pathutil, relativeTreePath } from "@/utils/path";
@@ -245,6 +247,7 @@ function useSessionList(workspacePath: string): SessionOption[] {
 
 const slots: PromptWidgetHost["slots"] = {
   Markdown,
+  MarkdownEditor: MarkdownFieldEditor,
   // `bare`: the widget already wraps it in an equivalently-tinted card, so
   // it skips its own border/bg/padding.
   AuthCard: ({ task }) => <AuthCard task={task} bare controls />,
@@ -343,6 +346,10 @@ export function usePromptWidgetHost(): PromptWidgetHost {
           .promptFromWidget(sent.text, { ...target, workspacePath: path }, sent.extras);
         return { turnId, sentPrompt: sent.text };
       },
+      // A widget the agent placed was acted on (MET-322): the reply is the
+      // session's next prompt, as plain text — no document context rides
+      // along, the reply names its widget and file itself.
+      promptSession: ({ taskId, text }) => ({ turnId: agents.task(taskId).prompt(text).turnId }),
       cancelTask: (taskId) => void agents.task(taskId).cancel(),
       respondPermission: (taskId, requestId, optionId) =>
         agents.task(taskId).respondPermission(requestId, {
@@ -355,6 +362,7 @@ export function usePromptWidgetHost(): PromptWidgetHost {
       ensureRuntime: () => agents.ensureRuntime(),
 
       useRound,
+      useStoredRound,
       useSessionList,
       useRoundDocument,
       useDefaultHarness: useHarnessIdentity,

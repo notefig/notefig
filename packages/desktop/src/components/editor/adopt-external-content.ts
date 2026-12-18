@@ -34,7 +34,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import {
   PROMPT_CHANGE_META,
-  PROMPT_NODE_NAME,
+  isInteractionWidget,
   collectWidgets,
   restoreDroppedWidgets,
   type PromptChangeAttribution,
@@ -206,7 +206,7 @@ type DraftCaret = { widget: PMNode; offset: number };
 function captureDraftCaret(editor: Editor): DraftCaret | null {
   const { $head } = editor.state.selection;
   for (let depth = $head.depth; depth > 0; depth--) {
-    if ($head.node(depth).type.name !== PROMPT_NODE_NAME) continue;
+    if (!isInteractionWidget($head.node(depth))) continue;
     // draft text starts after the widget and draft opening tokens
     const draftStart = $head.before(depth) + 2;
     return { widget: $head.node(depth), offset: $head.pos - draftStart };
@@ -231,7 +231,7 @@ function restoreDraftCaret(
   let widgetPos = -1;
   tr.doc.descendants((node, pos) => {
     if (widgetPos >= 0) return false;
-    if (node.type.name !== PROMPT_NODE_NAME) return true;
+    if (!isInteractionWidget(node)) return true;
     if (node === caret.widget || (blobId && node.attrs.blobId === blobId)) {
       widgetPos = pos;
     }

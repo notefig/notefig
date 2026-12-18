@@ -164,7 +164,20 @@ export type WidgetCapabilities = {
   liveDraft: boolean;
 };
 
+/**
+ * What a widget allows in `state`. `closed`: its draft takes nothing
+ * whatever the state (an agent widget whose session can't take a send, or
+ * one this build can't read); the prompt widget is never closed.
+ */
 export function capabilitiesOf(
+  state: WidgetState,
+  options: { summoned: boolean; closed?: boolean },
+): WidgetCapabilities {
+  const capabilities = stateCapabilities(state, options);
+  return options.closed ? { ...capabilities, fieldEditable: false } : capabilities;
+}
+
+function stateCapabilities(
   state: WidgetState,
   options: { summoned: boolean },
 ): WidgetCapabilities {

@@ -5,6 +5,7 @@ import { documentReadRange } from "./document-read-range";
 import { workspaceOpenFiles } from "./workspace-open-files";
 import { widgetRespond } from "./widget-respond";
 import { sessionRename } from "./session-rename";
+import { placeWidget } from "./place-widget";
 
 /**
  * The tool registry: one direct-imported array, no dynamic registration
@@ -21,6 +22,7 @@ export const toolRegistry: readonly AgentTool<unknown, unknown>[] = [
   workspaceOpenFiles,
   sessionRename,
   widgetRespond,
+  placeWidget,
 ] as unknown as readonly AgentTool<unknown, unknown>[];
 
 export function getTool(name: string): AgentTool<unknown, unknown> | undefined {

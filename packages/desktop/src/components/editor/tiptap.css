@@ -100,7 +100,8 @@
    (interactions.ts), so a NodeSelection from anywhere else (the drag
    grip, an undo) shows nothing, and the generic node-selection outline
    never does. A refused delete shakes it (prompt-blob.tsx). */
-.ProseMirror [data-type="ai-prompt"].ProseMirror-selectednode {
+.ProseMirror [data-type="ai-prompt"].ProseMirror-selectednode,
+.ProseMirror [class*="node-agentWidget"].ProseMirror-selectednode {
   outline: none;
 }
 .ProseMirror [data-type="ai-prompt"] {
@@ -113,11 +114,13 @@
    A diff or mermaid block wears the same tint on its card, which its plugin marks
    while a selection takes the block in (drawn-block/extension.ts). */
 .ProseMirror .node-aiPrompt[data-widget-selected] > [data-type="ai-prompt"],
+.ProseMirror [class*="node-agentWidget"][data-widget-selected] [data-agent-widget] > *,
 .ProseMirror notefig-diff-block[data-selected] [data-diff-card],
 .ProseMirror notefig-mermaid-block[data-selected] [data-mermaid-card] {
   position: relative;
 }
 .ProseMirror .node-aiPrompt[data-widget-selected] > [data-type="ai-prompt"]::after,
+.ProseMirror [class*="node-agentWidget"][data-widget-selected] [data-agent-widget] > *::after,
 .ProseMirror notefig-diff-block[data-selected] [data-diff-card]::after,
 .ProseMirror notefig-mermaid-block[data-selected] [data-mermaid-card]::after {
   content: "";
@@ -128,7 +131,19 @@
   opacity: 0.25;
   pointer-events: none;
 }
-.ProseMirror .node-aiPrompt[data-widget-selected] [data-prompt-draft] ::selection {
+/* An agent widget's fields are the user's own text boxes, not the
+   document's: the editor hides its own selection while the widget is
+   selected as a block (ProseMirror-hideselection), which would hide theirs
+   with it, and their caret. */
+.ProseMirror [class*="node-agentWidget"] :is(input, textarea, [contenteditable="true"], [contenteditable="true"] *)::selection {
+  background-color: Highlight;
+  color: HighlightText;
+}
+.ProseMirror [class*="node-agentWidget"] :is(input, textarea, [contenteditable="true"]) {
+  caret-color: hsl(var(--foreground));
+}
+.ProseMirror .node-aiPrompt[data-widget-selected] [data-prompt-draft] ::selection,
+.ProseMirror [class*="node-agentWidget"][data-widget-selected] [data-prompt-draft] ::selection {
   background-color: transparent;
   color: inherit;
 }

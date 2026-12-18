@@ -25,7 +25,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Mapping } from "@tiptap/pm/transform";
 import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
 import { UI_ONLY_TRANSACTION_META } from "../define-widget";
-import { PROMPT_NODE_NAME } from "./node";
+import { isInteractionWidget } from "./node";
 import {
   PROMPT_CHANGE_META,
   type PromptChange,
@@ -84,7 +84,7 @@ function mergeSpans(spans: Span[]): Span[] {
 function withoutWidgets(spans: Span[], doc: PMNode): Span[] {
   const widgets: Span[] = [];
   doc.descendants((node, pos) => {
-    if (node.type.name !== PROMPT_NODE_NAME) return true;
+    if (!isInteractionWidget(node)) return true;
     widgets.push({ from: pos, to: pos + node.nodeSize });
     return false;
   });

@@ -21,6 +21,7 @@
  * icon, and a harness's brand mark. They cross as components rather than as duplicated code.
  */
 import type { ComponentType } from "react";
+import type { StoredRound } from "./widgets-service";
 import type {
   AgentEntry,
   AgentPermissionRequestRow,
@@ -121,6 +122,16 @@ export interface PromptWidgetHost {
     workspacePath: string;
     target: WidgetPromptTarget;
   }): { turnId: string; sentPrompt: string };
+  /**
+   * Send a session a prompt from a widget it placed in a document
+   * (MET-322): the user acted on it, and `text` says how. Infallible like
+   * `dispatchPrompt`; a sleeping session is revived to take it. Returns
+   * the turn the reply started, for the widget to follow.
+   */
+  promptSession(args: { taskId: string; workspacePath: string; text: string }): { turnId: string };
+  /** A turn's recorded round (MET-251): what was sent, how it stands, and
+   *  once settled what it left behind — what outlives the turn's rows. */
+  useStoredRound(turnId: string | null): StoredRound | undefined;
   cancelTask(taskId: string): void;
   /** Answer a session's permission request with one of its options. */
   respondPermission(taskId: string, requestId: string, optionId: string): void;
@@ -206,6 +217,16 @@ export interface PromptWidgetHost {
 
   slots: {
     Markdown: ComponentType<{ text: string; className?: string }>;
+    /** Markdown edited as it reads: rendered, typed into like a document
+     *  (an agent widget's markdown field). `value` replaces what it shows
+     *  only when it differs from what it last reported. */
+    MarkdownEditor: ComponentType<{
+      id: string;
+      value: string;
+      label: string;
+      onChange: (value: string) => void;
+      className?: string;
+    }>;
     AuthCard: ComponentType<{ task: AgentTaskRow }>;
     FileIcon: ComponentType<{ path: string; className?: string }>;
     /** A directive namespace's mark, sized and placed like `FileIcon`. */

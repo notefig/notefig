@@ -42,15 +42,18 @@ const demoHost: PromptWidgetHost = {
   isTaskReachable: async () => true,
 
   dispatchPrompt: ({ text }) => ({ turnId: "trn_demo", sentPrompt: text }),
+  promptSession: () => ({ turnId: "demo-turn" }),
   cancelTask: noop,
   respondPermission: noop,
   autoApprove: noop,
   removeQueuedPrompt: noop,
+  retryTurn: () => false,
   ensureRuntime: () => true,
 
   useRound: () => EMPTY_ROUND,
   useSessionList: () => [],
   useRoundDocument: () => null,
+  useStoredRound: () => undefined,
   useDefaultHarness: () => HARNESSES[0],
   useHarnessList: () => HARNESSES,
   useTrust: () => ({ isTrusted: true, grant: noop }),
@@ -76,6 +79,8 @@ const demoHost: PromptWidgetHost = {
   // icons from the editor. Permission/auth never come up in the scripts.
   slots: {
     Markdown,
+    // The scripts never place an agent widget, whose fields this edits.
+    MarkdownEditor: () => null,
     AuthCard: () => null,
     FileIcon: FileTypeIcon,
     DirectiveIcon,

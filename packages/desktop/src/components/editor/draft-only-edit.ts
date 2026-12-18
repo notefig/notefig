@@ -22,7 +22,7 @@
 import type { JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
-import { PROMPT_NODE_NAME } from "@notefig/widgets";
+import { isInteractionWidget, PROMPT_DRAFT_NODE_NAME } from "@notefig/widgets";
 
 /**
  * True when every step of `transaction` lands inside a prompt widget.
@@ -57,7 +57,7 @@ function isInsidePrompt(
   if (from > doc.content.size || to > doc.content.size) return false;
   const $from = doc.resolve(from);
   for (let depth = $from.depth; depth > 0; depth--) {
-    if ($from.node(depth).type.name !== PROMPT_NODE_NAME) continue;
+    if (!isInteractionWidget($from.node(depth))) continue;
     // The range must end in the same widget too, or the step is also
     // touching the document around it.
     return to <= $from.end(depth);
@@ -85,7 +85,7 @@ export function carryDraftsForward(
 ): JSONContent {
   const drafts = new Map<string, JSONContent | undefined>();
   live.descendants((node) => {
-    if (node.type.name !== PROMPT_NODE_NAME) return true;
+    if (!isInteractionWidget(node)) return true;
     const blobId = node.attrs.blobId as string | null;
     const draft = node.firstChild;
     if (blobId && draft && draft.content.size > 0) {
@@ -96,7 +96,8 @@ export function carryDraftsForward(
   if (drafts.size === 0) return incoming;
 
   const visit = (node: JSONContent) => {
-    if (node.type === PROMPT_NODE_NAME) {
+    // An interaction widget, whatever its kind: the node holding a draft.
+    if (node.content?.[0]?.type === PROMPT_DRAFT_NODE_NAME) {
       const blobId = node.attrs?.blobId as string | undefined;
       const draft = blobId ? drafts.get(blobId) : undefined;
       if (draft) node.content = [draft];

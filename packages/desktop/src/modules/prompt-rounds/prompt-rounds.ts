@@ -256,7 +256,7 @@ export function createPromptRounds({
             }
           }
           if (!newest) return undefined;
-          if (last?.row !== newest) last = { row: newest, round: storedRound(newest) };
+          if (last?.row !== newest) last = { row: newest, round: storedRoundOf(newest) };
           return last.round;
         },
         destroy: () => subscription.unsubscribe(),
@@ -448,7 +448,7 @@ export function createPromptRounds({
 }
 
 /** A row as the widget reads it. */
-function storedRound(row: PromptRoundRow): StoredRound {
+export function storedRoundOf(row: PromptRoundRow): StoredRound {
   return {
     turnId: row.turnId,
     taskId: row.taskId,

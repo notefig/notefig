@@ -12,7 +12,7 @@ import type {
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
-import { PROMPT_DRAFT_NODE_NAME, PROMPT_NODE_NAME } from "./node";
+import { isInteractionWidget, PROMPT_DRAFT_NODE_NAME, PROMPT_NODE_NAME } from "./node";
 import { findScroller } from "../minimap/rail-view";
 
 /**
@@ -47,6 +47,12 @@ export function docHasRealContent(doc: PMNode): boolean {
     // working once the composer became document content — without it the
     // first typed character would flip this to true.
     if (node.type.name === PROMPT_NODE_NAME) return false;
+    // Any other interaction widget is in the file (its marker): content,
+    // though its own draft, like the prompt widget's, is not.
+    if (isInteractionWidget(node)) {
+      found = true;
+      return false;
+    }
     if (node.isText) {
       if (node.text?.trim()) found = true;
       return false;
@@ -85,7 +91,7 @@ export function findPromptNodePos(doc: PMNode, blobId: string): number | null {
   let found: number | null = null;
   doc.descendants((node, pos) => {
     if (found !== null) return false;
-    if (node.type.name === PROMPT_NODE_NAME && node.attrs.blobId === blobId) {
+    if (isInteractionWidget(node) && node.attrs.blobId === blobId) {
       found = pos;
     }
     return found === null;
@@ -116,7 +122,7 @@ function promptDraftRangeAt(
   const draft = widget?.firstChild;
   if (
     !widget ||
-    widget.type.name !== PROMPT_NODE_NAME ||
+    !isInteractionWidget(widget) ||
     !draft ||
     draft.type.name !== PROMPT_DRAFT_NODE_NAME
   ) {
@@ -408,7 +414,7 @@ export function removeToParagraphTr(
  */
 export function trailingParagraphTr(state: EditorState): Transaction | null {
   const last = state.doc.lastChild;
-  if (!last || last.type.name !== PROMPT_NODE_NAME) return null;
+  if (!isInteractionWidget(last)) return null;
   const paragraph = state.schema.nodes.paragraph?.create();
   if (!paragraph) return null;
   return state.tr.insert(state.doc.content.size, paragraph);
@@ -419,7 +425,7 @@ export function trailingParagraphTr(state: EditorState): Transaction | null {
 export function collectWidgets(doc: PMNode): Array<{ pos: number; node: PMNode }> {
   const found: Array<{ pos: number; node: PMNode }> = [];
   doc.descendants((node, pos) => {
-    if (node.type.name !== PROMPT_NODE_NAME) return true;
+    if (!isInteractionWidget(node)) return true;
     found.push({ pos, node });
     return false;
   });

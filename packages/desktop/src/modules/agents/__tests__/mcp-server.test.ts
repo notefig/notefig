@@ -258,6 +258,27 @@ describe("createMcpRequestHandler", () => {
     expect(result.tools.every((t) => t.title && t.title !== t.name)).toBe(true);
   });
 
+  it("tools/list describes place_widget's data as the kind's object", async () => {
+    const response = await handler()({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/list",
+      params: {},
+    });
+    const result = response?.result as {
+      tools: Array<{ name: string; inputSchema: { type: string; properties: Record<string, unknown> } }>;
+    };
+    const place = result.tools.find((tool) => tool.name === "place_widget");
+    // Some harnesses take only an object at the top: the kinds' shapes go
+    // under `data`.
+    expect(place?.inputSchema.type).toBe("object");
+    expect(place?.inputSchema.properties.data).toMatchObject({
+      type: "object",
+      required: expect.arrayContaining(["title", "fields"]),
+      properties: { fields: { type: "array", items: { type: "object" } } },
+    });
+  });
+
   // MET-92: execute is validate-and-acknowledge only — the tool_call
   // transcript entry the service writes is the record the widget derives
   // from (deriveWidgetResponse), so there's no state to assert here beyond

@@ -1,0 +1,314 @@
+{
+ "format": "notefig-agent-recording",
+ "version": 1,
+ "recordedAt": "2026-09-19T12:00:00.000Z",
+ "harnessId": "claude-code",
+ "taskId": "task_fixture_claude-code",
+ "workspacePath": "/workspace/recorded",
+ "sessionId": "sess_fixture_claude-code",
+ "outOfTurn": [],
+ "turns": [
+  {
+   "prompt": [
+    {
+     "type": "text",
+     "text": "File a ticket for the agent widgets work"
+    },
+    {
+     "type": "resource_link",
+     "uri": "notefig://widget-context?path=%2Fworkspace%2Frecorded%2Fnotes.md&pos=12",
+     "name": "widget-context",
+     "mimeType": "application/json"
+    }
+   ],
+   "startedAt": 0,
+   "events": [
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "agent_thought_chunk",
+      "content": {
+       "type": "text",
+       "text": "Reading the document the widget points at."
+      }
+     },
+     "at": 120
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "toolu_r",
+      "title": "Read",
+      "kind": "read",
+      "status": "pending",
+      "rawInput": {
+       "file_path": "/workspace/recorded/notes.md"
+      }
+     },
+     "at": 240
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "toolu_r",
+      "status": "completed",
+      "content": [
+       {
+        "type": "content",
+        "content": {
+         "type": "text",
+         "text": "para one\n\npara two\n"
+        }
+       }
+      ]
+     },
+     "at": 360
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "toolu_sr",
+      "title": "mcp__notefig__session_rename",
+      "kind": "other",
+      "status": "pending",
+      "rawInput": {
+       "title": "Document summary"
+      }
+     },
+     "at": 380
+    },
+    {
+     "kind": "mcp",
+     "method": "tools/call",
+     "params": {
+      "name": "session_rename",
+      "arguments": {
+       "title": "Document summary"
+      }
+     },
+     "result": {
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"renamed\":true,\"title\":\"Document summary\"}"
+       }
+      ]
+     },
+     "at": 400
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "toolu_sr",
+      "status": "completed"
+     },
+     "at": 420
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "toolu_pw",
+      "title": "mcp__notefig__place_widget",
+      "kind": "other",
+      "status": "pending",
+      "rawInput": {
+       "path": "notes.md",
+       "kind": "proposal",
+       "after": "para one",
+       "data": {
+        "title": "New Linear ticket",
+        "summary": "Accepting creates it in Linear, team MET.",
+        "action": "Create ticket",
+        "fields": [
+         {
+          "label": "Title",
+          "value": "Agent widgets: one registry, one node, one tool"
+         },
+         {
+          "label": "Priority",
+          "type": "scale",
+          "steps": [
+           "Low",
+           "Medium",
+           "High",
+           "Urgent"
+          ],
+          "value": "Medium"
+         },
+         {
+          "label": "Labels",
+          "type": "tags",
+          "value": [
+           "Feature",
+           "Agents"
+          ]
+         },
+         {
+          "label": "Estimate",
+          "type": "number",
+          "value": 3,
+          "unit": "pts"
+         },
+         {
+          "label": "Description",
+          "type": "markdown",
+          "value": "Agents place a **proposal** in the document.\n\n- the user edits it\n- Accept sends it back"
+         }
+        ]
+       }
+      }
+     },
+     "at": 440
+    },
+    {
+     "kind": "mcp",
+     "method": "tools/call",
+     "params": {
+      "name": "place_widget",
+      "arguments": {
+       "path": "notes.md",
+       "kind": "proposal",
+       "after": "para one",
+       "data": {
+        "title": "New Linear ticket",
+        "summary": "Accepting creates it in Linear, team MET.",
+        "action": "Create ticket",
+        "fields": [
+         {
+          "label": "Title",
+          "value": "Agent widgets: one registry, one node, one tool"
+         },
+         {
+          "label": "Priority",
+          "type": "scale",
+          "steps": [
+           "Low",
+           "Medium",
+           "High",
+           "Urgent"
+          ],
+          "value": "Medium"
+         },
+         {
+          "label": "Labels",
+          "type": "tags",
+          "value": [
+           "Feature",
+           "Agents"
+          ]
+         },
+         {
+          "label": "Estimate",
+          "type": "number",
+          "value": 3,
+          "unit": "pts"
+         },
+         {
+          "label": "Description",
+          "type": "markdown",
+          "value": "Agents place a **proposal** in the document.\n\n- the user edits it\n- Accept sends it back"
+         }
+        ]
+       }
+      }
+     },
+     "result": {
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"id\":\"w_recorded\",\"path\":\"notes.md\"}"
+       }
+      ]
+     },
+     "at": 460
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "toolu_pw",
+      "status": "completed"
+     },
+     "at": 470
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "toolu_wr",
+      "title": "mcp__notefig__widget_respond",
+      "kind": "other",
+      "status": "pending",
+      "rawInput": {
+       "kind": "answer",
+       "title": "Ticket proposed",
+       "markdown": "I put the ticket below the first paragraph. Accept it there and I'll file it."
+      }
+     },
+     "at": 480
+    },
+    {
+     "kind": "mcp",
+     "method": "tools/call",
+     "params": {
+      "name": "widget_respond",
+      "arguments": {
+       "kind": "answer",
+       "title": "Ticket proposed",
+       "markdown": "I put the ticket below the first paragraph. Accept it there and I'll file it."
+      }
+     },
+     "result": {
+      "content": [
+       {
+        "type": "text",
+        "text": "{\"recorded\":true}"
+       }
+      ]
+     },
+     "at": 600
+    },
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "toolu_wr",
+      "status": "completed"
+     },
+     "at": 720
+    }
+   ],
+   "stopReason": "end_turn",
+   "endedAt": 840
+  },
+  {
+   "prompt": [
+    {
+     "type": "text",
+     "text": "[Widget proposal w_recorded \"New Linear ticket\" in notes.md]\n\nAccepted, with these values: \u2026"
+    }
+   ],
+   "startedAt": 0,
+   "events": [
+    {
+     "kind": "update",
+     "update": {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+       "type": "text",
+       "text": "Created MET-341 with priority High."
+      }
+     },
+     "at": 120
+    }
+   ],
+   "stopReason": "end_turn",
+   "endedAt": 240
+  }
+ ]
+}

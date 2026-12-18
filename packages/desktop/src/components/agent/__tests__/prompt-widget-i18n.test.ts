@@ -8,7 +8,7 @@
  * this asserts every one is defined. It fails when either side drifts.
  */
 import { describe, expect, it } from "vitest";
-import { PROMPT_WIDGET_I18N_KEYS } from "@notefig/widgets";
+import { AGENT_WIDGET_I18N_KEYS, PROMPT_WIDGET_I18N_KEYS } from "@notefig/widgets";
 import { DIFF_BLOCK_I18N_KEYS } from "@notefig/widgets/diff-block/syntax";
 import { MERMAID_BLOCK_I18N_KEYS } from "@notefig/widgets/mermaid-block/syntax";
 import i18n from "@/utils/intl";
@@ -19,6 +19,10 @@ describe("prompt widget translations", () => {
       (key) => !i18n.exists(key, { lng: "en" }),
     );
     expect(missing).toEqual([]);
+  });
+
+  it("defines every key the agent widgets resolve", () => {
+    expect(AGENT_WIDGET_I18N_KEYS.filter((key) => !i18n.exists(key, { lng: "en", count: 1 }))).toEqual([]);
   });
 
   it("defines every key the diff block's card resolves", () => {
