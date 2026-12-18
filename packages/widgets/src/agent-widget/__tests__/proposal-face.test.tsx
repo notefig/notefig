@@ -29,8 +29,8 @@ afterEach(() => {
 });
 
 const DATA: ProposalData = {
-  title: "New Linear ticket",
-  summary: "Accepting creates it in MET.",
+  title: "Create a ticket in MET",
+  summary: "Notifies the MET team.",
   action: "Create ticket",
   fields: [
     { label: "Title", value: "Agent widgets" },

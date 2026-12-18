@@ -844,6 +844,7 @@ function asking(
  *  the one to look at. */
 const FULL_PROPOSAL: Json = {
   title: "Create a Triage ticket in MET: proposals look cramped",
+  summary: "Notifies the Triage team; it can't be taken back from here.",
   action: "Create ticket",
   fields: [
     { label: "Title", value: "Proposal widgets: labels cut off and values hard to read on narrow editors" },
