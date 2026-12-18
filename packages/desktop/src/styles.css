@@ -493,15 +493,16 @@
     -ms-user-select: text;
   }
 
-  /* The prompt widget is chrome, not prose.
+  /* An interaction widget (the prompt widget, an agent widget) is chrome,
+     not prose.
      The two opt-ins above are descendant selectors, so they reach every node
      view inside the editor — including this one. A document-wide drag or ⌘A
      then painted the entire card (status row, response, Reply box and its
      background) in selection blue, as if the widget were text the user had
      selected. Deny the whole subtree here; the two things inside it that ARE
      text opt back in below. */
-  [data-type="ai-prompt"],
-  [data-type="ai-prompt"] * {
+  [data-interaction-widget],
+  [data-interaction-widget] * {
     user-select: none;
     -webkit-user-select: none;
     -moz-user-select: none;
@@ -515,12 +516,18 @@
      opt-in is keyed to the row that holds it. Wins on specificity (0,2,0
      over 0,1,0), not on source order, so it survives wherever this block is
      moved to. */
-  [data-type="ai-prompt"] [data-prompt-draft],
-  [data-type="ai-prompt"] [data-prompt-draft] * {
+  [data-interaction-widget] [data-prompt-draft],
+  [data-interaction-widget] [data-prompt-draft] * {
     user-select: text;
     -webkit-user-select: text;
     -moz-user-select: text;
     -ms-user-select: text;
+  }
+
+  /* An agent widget's own fields are text boxes of the user's too. */
+  [data-agent-widget] :is(input, textarea, [contenteditable="true"], [contenteditable="true"] *) {
+    user-select: text;
+    -webkit-user-select: text;
   }
 
   /* The widget's chrome never paints a selection (it's user-select:none
@@ -529,11 +536,11 @@
      takes in the whole widget (⌘A, a drag across it) shows as the card's
      tint instead (tiptap.css). System colors rather than a hardcoded blue:
      this is restoring the platform default, not inventing a highlight. */
-  [data-type="ai-prompt"] ::selection {
+  [data-interaction-widget] ::selection {
     background-color: transparent;
   }
 
-  [data-type="ai-prompt"] [data-prompt-draft] ::selection {
+  [data-interaction-widget] [data-prompt-draft] ::selection {
     background-color: Highlight;
     color: HighlightText;
   }
@@ -881,7 +888,7 @@ file-tree-container:focus-visible {
 }
 
 .dictation-swap > .dictation-active-only,
-:is([data-type="ai-prompt"], [data-dictation-scope]):has(.dictation-ghost)
+:is([data-interaction-widget], [data-dictation-scope]):has(.dictation-ghost)
   .dictation-swap
   > .dictation-idle-only {
   opacity: 0;
@@ -889,7 +896,7 @@ file-tree-container:focus-visible {
   visibility: hidden;
 }
 
-:is([data-type="ai-prompt"], [data-dictation-scope]):has(.dictation-ghost)
+:is([data-interaction-widget], [data-dictation-scope]):has(.dictation-ghost)
   .dictation-swap
   > .dictation-active-only,
 .dictation-swap > .dictation-idle-only {

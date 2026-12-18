@@ -13,6 +13,27 @@ import { replaceComments } from "../comment-markers";
  *  from it instead of repeating the string literal. */
 export const PROMPT_NODE_NAME = "aiPrompt";
 
+/**
+ * The schema group of every interaction widget: a widget that turns into an
+ * agent interaction — the prompt widget, and each agent widget kind built
+ * on it (../agent-widget). One is a block holding a draft
+ * (`PromptDraftNodeBase`) and carrying `blobId` (its identity, the key of
+ * its state in the prompt widgets' service) and `taskId` (its session).
+ * What every one of them does alike — the draft's keys, dictation and
+ * mentions in it, the caret's way in and out, being selected and keyed as
+ * a block, removal while it works — asks `isInteractionWidget`, never a
+ * node's name. What only the prompt widget does (the empty document's
+ * keeper, the "/" summon, a quoted selection) still asks for its name.
+ */
+export const INTERACTION_WIDGET_GROUP = "interactionWidget";
+
+/** Whether a node is an interaction widget, of any kind. */
+export function isInteractionWidget(
+  node: { type: { isInGroup(group: string): boolean } } | null | undefined,
+): boolean {
+  return node?.type.isInGroup(INTERACTION_WIDGET_GROUP) ?? false;
+}
+
 /** The draft child's node name — the composer's text, as document content. */
 export const PROMPT_DRAFT_NODE_NAME = "promptDraft";
 
@@ -86,7 +107,7 @@ export const PromptDraftNodeBase = Node.create({
  */
 export const AiPromptNodeBase = Node.create({
   name: PROMPT_NODE_NAME,
-  group: "block",
+  group: `block ${INTERACTION_WIDGET_GROUP}`,
   content: PROMPT_DRAFT_NODE_NAME,
   isolating: true,
   selectable: true,

@@ -48,6 +48,14 @@ export function indexedNodes(state: EditorState, type: string): IndexedNode[] {
   return index.filter((entry) => entry.node.type.name === type);
 }
 
+/** Every indexed node `matches` takes, in order: the nodes of several
+ *  types at once (every interaction widget, whatever its kind). */
+export function indexedNodesWhere(state: EditorState, matches: (node: PMNode) => boolean): IndexedNode[] {
+  const index = key.getState(state);
+  if (!index) throw new Error("The node index isn't installed in this editor");
+  return index.filter((entry) => matches(entry.node));
+}
+
 /** Every node of `types` in `doc`, or in `doc` from `from` to `to`. */
 function scan(doc: PMNode, types: ReadonlySet<string>, from = 0, to = doc.content.size): IndexedNode[] {
   const found: IndexedNode[] = [];

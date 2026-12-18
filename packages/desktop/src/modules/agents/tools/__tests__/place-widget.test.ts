@@ -149,7 +149,7 @@ describe("place_widget into an open document", () => {
     editor.state.doc.forEach((node) => names.push(node.type.name));
     expect(names).toEqual(["heading", "paragraph", "bulletList", "agentWidgetProposal", "paragraph"]);
     const widget = editor.state.doc.child(3);
-    expect(widget.attrs).toMatchObject({ kind: "proposal", taskId: "task_9f8e", widgetId: result.ok ? result.value.id : "" });
+    expect(widget.attrs).toMatchObject({ kind: "proposal", taskId: "task_9f8e", blobId: result.ok ? result.value.id : "" });
     expect(documents.write).not.toHaveBeenCalled();
     expect(sync.claimWrite).toHaveBeenCalled();
 

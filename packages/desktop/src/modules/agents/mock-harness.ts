@@ -18,7 +18,9 @@
  *    the real ones. Its commands make it misbehave on cue — `/error`,
  *    `/flaky 2`, `/crash`, `/crash-idle`, `/hang`, `/auth`, `/rate-limit`,
  *    `/refusal`, `/max-tokens`, `/evict`, `/fail-start`, `/answer-early`
- *    (MISBEHAVIOURS below) — anywhere in a prompt, in either build.
+ *    (MISBEHAVIOURS below) — anywhere in a prompt, in either build; and
+ *    `/propose`, `/propose-short`, `/propose-many 3` place agent proposals
+ *    in the prompt widget's document with the real `place_widget`.
  *
  * PRODUCTION SAFETY: every harness entry point checks `MOCK_AGENT_MODE` or
  * `talksToMock` (./mock-mode.ts), which Vite statically evaluates to false
@@ -28,7 +30,7 @@
 import { MOCK_AGENT_MODE } from "./mock-mode";
 import { defineModule } from "@notefig/core";
 import { createLoopbackPair } from "@notefig/agent";
-import { AgentTransportError, type LoopbackTransport } from "@notefig/agent";
+import { AgentTransportError, decodeWidgetContextUri, type LoopbackTransport } from "@notefig/agent";
 import type { AgentTransport, McpEndpoint } from "@notefig/agent";
 import type { FileSystemSurface } from "@/adapters/platform-adapter.interface";
 import type { WorkspaceFiles } from "@/modules/files";
@@ -836,7 +838,91 @@ function asking(
   };
 }
 
+// ─── Proposals: agent widgets, placed with the real tool ────────────────────
+
+/** A proposal with every field type, long labels and a long description:
+ *  the one to look at. */
+const FULL_PROPOSAL: Json = {
+  title: "Create a Triage ticket in MET: proposals look cramped",
+  action: "Create ticket",
+  fields: [
+    { label: "Title", value: "Proposal widgets: labels cut off and values hard to read on narrow editors" },
+    { label: "Team and project it belongs to", value: "Metrists · Notefig Roadmap" },
+    {
+      label: "Description",
+      type: "markdown",
+      value:
+        "## What happened\n\nWhile reviewing a proposal the agent placed for a **triage** ticket:\n\n" +
+        "- field titles were cut off after a few words\n- the description read as a dense grey block\n" +
+        "- the values were hard to tell apart from the labels\n\n## Expected\n\nLabels wrap, values read like the document's text.",
+    },
+    { label: "Labels", type: "tags", value: ["Feedback", "Improvement", "UI"] },
+    { label: "Priority", type: "scale", steps: ["None", "Low", "Medium", "High", "Urgent"], value: "Medium" },
+    { label: "Estimate", type: "number", value: 2, unit: "pts" },
+  ],
+};
+
+/** The least a proposal holds: one field, no summary, the default answer. */
+const SHORT_PROPOSAL: Json = { title: "Rename the session", fields: [{ label: "Name", value: "Release prep" }] };
+
+/** The document the prompt was sent from: its prompt widget's context
+ *  link, or, for an empty document (whose prompt carries no link), the
+ *  line naming it. Null for a prompt sent from the chat. */
+function promptDocument(ctx: MockTurnContext): string | null {
+  for (const block of ctx.prompt) {
+    const path = typeof block?.uri === "string" ? decodeWidgetContextUri(block.uri)?.path : undefined;
+    if (path) return path;
+  }
+  return /^(\S+) is currently empty\./.exec(ctx.promptText)?.[1] ?? null;
+}
+
+/** Place each proposal in the prompt's document with the app's own
+ *  `place_widget`, as an agent does, the tool call in the transcript. */
+function proposing(proposals: Json[]): MockScenario {
+  return async (ctx) => {
+    const path = promptDocument(ctx);
+    if (!path) {
+      await say(ctx, "Send this from a prompt widget in a document: the proposal goes in that document.");
+      return { stopReason: "end_turn" };
+    }
+    await say(ctx, "Here is what I'd do; nothing happens until you accept. ");
+    for (const [index, data] of proposals.entries()) {
+      if (ctx.signal.aborted) return { stopReason: "cancelled" };
+      const args = { path, kind: "proposal", data };
+      const toolCallId = `mock_propose_${Date.now().toString(36)}_${index}`;
+      ctx.emit({ sessionUpdate: "tool_call", toolCallId, title: "place_widget", kind: "other", status: "pending", rawInput: args });
+      const result = await ctx.mcp
+        .call("tools/call", { name: "place_widget", arguments: args })
+        .catch((error: unknown) => ({ isError: true, content: String(error) }) as Json);
+      const failed = result?.isError === true;
+      ctx.emit({ sessionUpdate: "tool_call_update", toolCallId, status: failed ? "failed" : "completed" });
+      if (failed) await say(ctx, `place_widget refused it: ${JSON.stringify(result?.content ?? result)} `);
+    }
+    return { stopReason: ctx.signal.aborted ? "cancelled" : "end_turn" };
+  };
+}
+
 const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: MockScenarioFactory }> = {
+  propose: {
+    description: "Place a proposal in this document: every field type, long labels",
+    play: () => proposing([FULL_PROPOSAL]),
+  },
+  "propose-short": {
+    description: "Place the least a proposal holds: one field, no summary",
+    play: () => proposing([SHORT_PROPOSAL]),
+  },
+  "propose-many": {
+    description: "Place N proposals in this document, one after another",
+    hint: "number of proposals (default 3)",
+    // The command's number rides as `failures`, as every scenario's does.
+    play: (options) =>
+      proposing(
+        Array.from({ length: Math.min(12, Math.max(1, Number(options?.failures ?? 3))) }, (_, index) => ({
+          ...(index % 2 ? SHORT_PROPOSAL : FULL_PROPOSAL),
+          title: `${index % 2 ? "Rename the session" : "Create a Triage ticket in MET"} (${index + 1})`,
+        })),
+      ),
+  },
   error: {
     description: "Fail the turn with an API error; the agent stays up",
     play: () => async (ctx) => {

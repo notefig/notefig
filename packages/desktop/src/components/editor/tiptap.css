@@ -142,7 +142,8 @@
 .ProseMirror [class*="node-agentWidget"] :is(input, textarea, [contenteditable="true"]) {
   caret-color: hsl(var(--foreground));
 }
-.ProseMirror .node-aiPrompt[data-widget-selected] [data-prompt-draft] ::selection {
+.ProseMirror .node-aiPrompt[data-widget-selected] [data-prompt-draft] ::selection,
+.ProseMirror [class*="node-agentWidget"][data-widget-selected] [data-prompt-draft] ::selection {
   background-color: transparent;
   color: inherit;
 }

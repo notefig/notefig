@@ -14,12 +14,8 @@ export const AGENT_WIDGETS = [proposalWidget];
 const CHROME_I18N_KEYS = [
   "agentWidgetRemove",
   "agentWidgetUnreadable",
-  "agentWidgetQueued",
-  "agentWidgetStopped",
-  "agentWidgetFailed",
-  "agentStop",
   "agentWidgetNote",
-  "agentWidgetSent",
+  "agentWidgetNoteDictation",
   "agentWidgetSessionEnded",
 ];
 

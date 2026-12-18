@@ -23,7 +23,7 @@ export {
 export { promptWidget, selectWidget } from "./prompt";
 /** The prompt widget's tool calls as the agent chat shows them. */
 export { renderPromptToolCall } from "./prompt/transcript";
-export { PROMPT_DRAFT_NODE_NAME, PROMPT_NODE_NAME } from "./prompt/node";
+export { isInteractionWidget, PROMPT_DRAFT_NODE_NAME, PROMPT_NODE_NAME } from "./prompt/node";
 export {
   PromptWidgetHostProvider,
   usePromptWidgetHost,
@@ -53,7 +53,6 @@ export {
 } from "./agent-widget/marker-codec";
 export { AGENT_WIDGET_I18N_KEYS } from "./agent-widget/kinds";
 export { isAgentWidgetNode } from "./agent-widget/node";
-export { enterReply as enterAgentWidgetReply } from "./agent-widget/caret";
 
 /**
  * Document helpers the host editor also needs: `docHasRealContent` gates the

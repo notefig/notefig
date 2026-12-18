@@ -167,6 +167,13 @@ describe("transition", () => {
 describe("capabilitiesOf", () => {
   const plain = { summoned: false };
 
+  it("a closed widget's field takes nothing in any state; the rest is its state's", () => {
+    for (const state of Object.values(STATES)) {
+      const closed = capabilitiesOf(state, { summoned: false, closed: true });
+      expect(closed).toEqual({ ...capabilitiesOf(state, plain), fieldEditable: false });
+    }
+  });
+
   it("opens the field to a composer, a reply and an answer, nothing else", () => {
     const editable = Object.entries(STATES)
       .filter(([, state]) => capabilitiesOf(state, plain).fieldEditable)

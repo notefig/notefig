@@ -46,7 +46,7 @@ describe("agent widget round trip", () => {
     expect(widgetsOf(editor)).toEqual([
       expect.objectContaining({
         kind: "proposal",
-        widgetId: "w_1a2b",
+        blobId: "w_1a2b",
         taskId: "task_9f8e",
         data: expect.objectContaining({ title: "New Linear ticket" }),
         state: null,
@@ -120,7 +120,7 @@ describe("agent widget round trip", () => {
     });
     const saved = markdownOf(editor);
     const reloaded = documentEditor(saved);
-    expect(widgetsOf(reloaded)).toEqual([expect.objectContaining({ widgetId: "w_1a2b", data: widgetsOf(editor)[0].data })]);
+    expect(widgetsOf(reloaded)).toEqual([expect.objectContaining({ blobId: "w_1a2b", data: widgetsOf(editor)[0].data })]);
     expect(reloaded.getText()).toContain("After two");
     expect(markdownOf(reloaded)).toBe(saved);
     editor.destroy();

@@ -8,13 +8,21 @@
  * doesn't have becomes the fallback node (`UNKNOWN_AGENT_WIDGET`), kept
  * byte for byte.
  *
+ * A kind's node is an interaction widget (../prompt/node.ts): a block
+ * holding the reply draft the user types (document text, never in the
+ * file), with `blobId` (the comment's id) and `taskId` (the session that
+ * placed it), so everything after the user acts on it is the prompt
+ * widget's. The fallback is a plain block, an atom.
+ *
  * Attrs are the comment's parts (./marker-codec.ts). `source` is the
  * comment's text as read from the file, kept until the widget changes: an
  * untouched widget is written back byte for byte (no churn on a file the
  * agent formatted its own way), and one whose body this build can't read
- * stays in the file as it was, never lost to a save.
+ * stays in the file as it was, never lost to a save. A copy, with an id of
+ * its own, writes its parts.
  */
 import { Node } from "@tiptap/core";
+import { INTERACTION_WIDGET_GROUP, PROMPT_DRAFT_NODE_NAME } from "../prompt/node";
 import {
   agentWidgetKindOf,
   isAgentWidgetData,
@@ -37,16 +45,15 @@ export function agentWidgetNodeName(kind: string): string {
 export const UNKNOWN_AGENT_WIDGET = "agentWidgetUnknown";
 
 /** Whether a node is an agent widget, of any kind. */
-export function isAgentWidgetNode(node: { type: { spec: { group?: string } } } | null | undefined): boolean {
-  return node?.type.spec.group?.split(" ").includes(AGENT_WIDGET_GROUP) ?? false;
+export function isAgentWidgetNode(node: { type: { isInGroup(group: string): boolean } } | null | undefined): boolean {
+  return node?.type.isInGroup(AGENT_WIDGET_GROUP) ?? false;
 }
 
 export interface AgentWidgetAttrs {
   kind: string | null;
-  widgetId: string | null;
+  /** The comment's id: the widget's identity, as a prompt widget's. */
+  blobId: string | null;
   taskId: string | null;
-  /** The turn the user's reply started (./marker-codec.ts). */
-  turnId: string | null;
   data: Record<string, unknown> | null;
   state: Record<string, unknown> | null;
   /** The comment's inner text as read; null once the widget changed. */
@@ -59,9 +66,8 @@ export function agentWidgetAttrs(source: string): AgentWidgetAttrs {
   const marker = parseAgentWidgetData(source);
   return {
     kind: marker?.kind ?? agentWidgetKindOf(source),
-    widgetId: marker?.id ?? null,
+    blobId: marker?.id ?? null,
     taskId: marker?.taskId ?? null,
-    turnId: marker?.turnId ?? null,
     data: marker?.data ?? null,
     state: marker?.state ?? null,
     source,
@@ -70,10 +76,19 @@ export function agentWidgetAttrs(source: string): AgentWidgetAttrs {
 
 /** The comment a widget writes into the file. */
 export function agentWidgetComment(attrs: AgentWidgetAttrs): string | null {
-  if (attrs.source !== null) return `<!--${attrs.source}-->`;
-  const { kind, widgetId, taskId, turnId, data, state } = attrs;
-  if (!kind || !widgetId || !taskId || !data) return null;
-  return serializeAgentWidget({ kind, id: widgetId, taskId, turnId, data, state });
+  // The source is this widget's only while it names this widget's id: a
+  // copy pasted with a fresh id writes its own parts.
+  if (attrs.source !== null && sourceIsOwn(attrs.source, attrs.blobId)) return `<!--${attrs.source}-->`;
+  const { kind, blobId, taskId, data, state } = attrs;
+  if (!kind || !blobId || !taskId || !data) return attrs.source === null ? null : `<!--${attrs.source}-->`;
+  return serializeAgentWidget({ kind, id: blobId, taskId, turnId: null, data, state });
+}
+
+/** Whether a comment's text is the widget's with `blobId` (or names no id
+ *  this build can read: kept as it is). */
+function sourceIsOwn(source: string, blobId: string | null): boolean {
+  const marker = parseAgentWidgetData(source);
+  return marker === null || marker.id === blobId;
 }
 
 /** The element a comment becomes before ProseMirror's parser sees it (and
@@ -87,21 +102,24 @@ const ELEMENT = "agent-widget";
  * the rest.
  */
 export function createAgentWidgetBase(kind: string | null): Node {
+  const interactive = kind !== null;
   return Node.create({
     name: kind === null ? UNKNOWN_AGENT_WIDGET : agentWidgetNodeName(kind),
-    group: `block ${AGENT_WIDGET_GROUP}`,
-    atom: true,
+    group: interactive ? `block ${AGENT_WIDGET_GROUP} ${INTERACTION_WIDGET_GROUP}` : `block ${AGENT_WIDGET_GROUP}`,
+    // A kind's: the reply draft, as the prompt widget's (../prompt/node.ts
+    // says why it is shaped so). The fallback: an atom.
+    ...(interactive
+      ? { content: PROMPT_DRAFT_NODE_NAME, isolating: true, allowGapCursor: false }
+      : { atom: true, allowGapCursor: true }),
     selectable: true,
     draggable: false,
-    allowGapCursor: true,
     indexed: true,
 
     addAttributes() {
       return {
         kind: { default: kind },
-        widgetId: { default: null },
+        blobId: { default: null },
         taskId: { default: null },
-        turnId: { default: null },
         data: { default: null },
         state: { default: null },
         source: { default: null },

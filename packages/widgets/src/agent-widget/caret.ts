@@ -1,34 +1,33 @@
 /**
- * The caret through an agent widget (MET-322), as through the text around
- * it. A face marks its inputs as caret stops (`WIDGET_FIELD`), in the order
- * the page shows them:
+ * The caret through an agent widget's fields (MET-322), as through the
+ * text around it. A face marks its inputs as caret stops (`WIDGET_FIELD`),
+ * in the order the page shows them; the widget's reply draft, under them,
+ * is document text, and the caret's way into and out of the widget is the
+ * interaction widget's (../prompt/node-view.tsx), as for a prompt widget:
  *
- * - An arrow that brings the caret onto the widget, from the line beside
- *   it, a prompt widget's draft or another widget, goes into its first
- *   stop (down) or last (up), never onto the widget as a block or a gap
- *   beside it (./interactions.ts). A widget with no stops (its session
- *   gone) is selected as a block instead.
+ * - An arrow from above goes into its draft and on into its first stop
+ *   (the kind takes `ENTERED_FROM_ABOVE`); from below, into its draft. A
+ *   jump onto it (⌥↑/⌥↓) lands in its draft.
  * - Inside, ArrowUp and ArrowDown go from stop to stop once the caret is at
  *   the edge of the one it is in (a text's start or end: a long one is
- *   walked first), and out of the widget past its first or last.
+ *   walked first). Past the last, down into the draft; past the first, up
+ *   out of the widget. ArrowUp at the draft's start goes into the last
+ *   stop.
  * - ArrowLeft and ArrowRight go from item to item in a stop of several
  *   (`WIDGET_ITEM`: a tag, its input, a scale's step, an answer), out of a
  *   text input only from its edge.
- * - Escape leaves a stop with the widget selected, the keys on it.
- * - Enter on the selected widget goes into its first stop.
- * - A jump onto the widget (⌥↑/⌥↓, ⌘⇧↑/↓) goes into its reply row, as a
- *   jump onto a prompt widget goes into its draft.
+ * - Escape leaves a stop with the widget selected, the keys on it; Enter
+ *   on it, or typing, goes into its draft.
  */
-import { NodeSelection, Selection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { isAgentWidgetNode } from "./node";
+import { isInteractionWidget } from "../prompt/node";
+import { selectWidget } from "../prompt/interactions";
 
 /** Marks a caret stop in a face: a field, or the element around one. */
 export const WIDGET_FIELD = "data-widget-field";
 /** Marks one of several items in a stop, reached by ArrowLeft/Right. */
 export const WIDGET_ITEM = "data-widget-item";
-/** Marks the widget's reply row, where typing on the selected widget goes. */
-export const WIDGET_REPLY = "data-agent-widget-reply";
 /** Marks the item of a stop the caret lands on coming into it. */
 export const WIDGET_ENTRY = "data-widget-entry";
 
@@ -111,27 +110,40 @@ function moveAcross(field: HTMLElement, target: HTMLElement, step: -1 | 1): bool
   return true;
 }
 
-/** The caret out of the widget at `pos`, above or below it, back in the
- *  document. */
+/** The caret past the widget's fields at `pos`: down into its draft (at
+ *  its start) while the draft takes typing, else on below the widget; up
+ *  out of it, back in the document. */
 function leave(view: EditorView, pos: number, direction: Direction): void {
   const { doc } = view.state;
   const node = doc.nodeAt(pos);
   if (!node) return;
+  if (direction === "down" && enterDraft(view, pos)) return;
   const selection =
     direction === "up"
       ? Selection.near(doc.resolve(pos), -1)
       : Selection.near(doc.resolve(pos + node.nodeSize), 1);
   // Nothing that way (the document's edge): the caret stays in the field.
-  if (selection instanceof NodeSelection && selection.from === pos) return;
-  // Another widget: into its fields, as from any line.
-  if (selection instanceof NodeSelection && enterFields(view, selection.from, direction)) return;
+  if (selection.from >= pos && selection.to <= pos + node.nodeSize) return;
   view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
   view.focus();
 }
 
-/** The widget selected as a block, the caret back in the editor. */
-function selectWidget(view: EditorView, pos: number): void {
-  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+/** The caret at the start of the draft of the widget at `pos`, when its
+ *  draft row takes typing (a running reply hides it, a session gone
+ *  closes it). */
+function enterDraft(view: EditorView, pos: number): boolean {
+  const dom = view.nodeDOM(pos);
+  const row = dom instanceof HTMLElement ? dom.querySelector("[data-prompt-draft]") : null;
+  if (!row || row.getClientRects().length === 0 || row.getAttribute("contenteditable") === "false") return false;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + 2)).scrollIntoView());
+  view.focus();
+  return true;
+}
+
+/** The widget selected as a block, the keys on it, the caret back in the
+ *  editor. */
+function selectBlock(view: EditorView, pos: number): void {
+  view.dispatch(selectWidget(view.state.tr, pos));
   view.focus();
 }
 
@@ -152,7 +164,7 @@ export function moveFromField(
   const field = target.closest<HTMLElement>(`[${WIDGET_FIELD}]`);
   if (!field || !root.contains(field)) return false;
   if (event.key === "Escape") {
-    selectWidget(view, pos);
+    selectBlock(view, pos);
     return true;
   }
   const step = ACROSS[event.key];
@@ -175,55 +187,10 @@ function fieldsAt(view: EditorView, pos: number): HTMLElement[] {
 /** Into the fields of the agent widget at `pos`, arriving from above
  *  (down: its first) or below (up: its last). False when it has none. */
 export function enterFields(view: EditorView, pos: number, direction: Direction): boolean {
-  if (!isAgentWidgetNode(view.state.doc.nodeAt(pos))) return false;
+  if (!isInteractionWidget(view.state.doc.nodeAt(pos))) return false;
   const fields = fieldsAt(view, pos);
   const field = direction === "down" ? fields[0] : fields[fields.length - 1];
   if (!field) return false;
   focusField(field, direction === "up");
   return true;
-}
-
-/** The widget's reply row, when it has one that takes the caret now. */
-function replyAt(view: EditorView, pos: number): HTMLElement | undefined {
-  return fieldsAt(view, pos).find((field) => field.matches(`[${WIDGET_REPLY}]`));
-}
-
-/** Into the reply row of the agent widget at `pos`, the caret at its end,
- *  as a jump onto it lands; else (the row hidden while a reply runs) into
- *  its fields from `direction`'s side. False when it has neither. */
-export function enterReply(view: EditorView, pos: number, direction: Direction): boolean {
-  if (!isAgentWidgetNode(view.state.doc.nodeAt(pos))) return false;
-  const reply = replyAt(view, pos);
-  if (!reply) return enterFields(view, pos, direction);
-  focusField(reply, true);
-  return true;
-}
-
-/** A character typed with the widget selected as a block: into its reply
- *  row (at its end), where the character lands, as typing on a selected
- *  prompt widget goes into its draft, never over the widget. Consumed
- *  when the widget has no reply row now (its reply running). */
-export function typeIntoWidget(view: EditorView, event: KeyboardEvent, nodeName: string): boolean {
-  if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || composing(event)) return false;
-  const { selection } = view.state;
-  if (!(selection instanceof NodeSelection) || selection.node.type.name !== nodeName) return false;
-  const reply = replyAt(view, selection.from);
-  if (!reply) return true;
-  focusField(reply, true);
-  // Not consumed: the key goes on to the field it now has the focus.
-  return false;
-}
-
-/** Enter on the selected widget: into its first field, the document's
- *  selection off it (so the widget isn't tinted while typed into). True
- *  when it went in. */
-export function enterWidget(view: EditorView, event: KeyboardEvent, nodeName: string): boolean {
-  if (event.key !== "Enter" || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return false;
-  const { selection, doc } = view.state;
-  if (!(selection instanceof NodeSelection) || selection.node.type.name !== nodeName) return false;
-  if (fieldsAt(view, selection.from).length === 0) return false;
-  const text =
-    Selection.findFrom(doc.resolve(selection.from), -1, true) ?? Selection.findFrom(doc.resolve(selection.to), 1, true);
-  if (text) view.dispatch(view.state.tr.setSelection(text));
-  return enterFields(view, selection.from, "down");
 }

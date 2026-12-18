@@ -38,7 +38,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { AiPromptNodeBase, PromptDraftNodeBase, PROMPT_NODE_NAME } from "./node";
+import { AiPromptNodeBase, isInteractionWidget, PromptDraftNodeBase, PROMPT_NODE_NAME } from "./node";
 import { ENTERED_FROM_ABOVE } from "./state";
 import { UI_ONLY_TRANSACTION_META } from "../define-widget";
 import {
@@ -115,7 +115,7 @@ function arrowAcrossWidget(
   if (!view.endOfTextblock(dir < 0 ? "up" : "down")) return false;
   if (selectionDraft(state)) {
     const target = draftExitTarget(state, dir);
-    if (!target) return false;
+    if (!target) return dir > 0 && enterKindBelow(view, state, prompts);
     view.dispatch(state.tr.setSelection(target).scrollIntoView());
     return true;
   }
@@ -161,6 +161,40 @@ function insertDraftHardBreak(editor: NodeViewProps["editor"]): boolean {
   return true;
 }
 
+/**
+ * Down out of a draft straight onto an interaction widget of another kind
+ * (a proposal right under a prompt widget): into its draft, entered from
+ * above as from the text over it, so its kind takes the caret on to what
+ * comes first. False otherwise: onto a prompt widget the key goes on as it
+ * always has.
+ */
+function enterKindBelow(
+  view: NodeViewProps["editor"]["view"],
+  state: EditorState,
+  prompts: PromptWidgetsApi,
+): boolean {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    if (!isInteractionWidget($from.node(d))) continue;
+    const after = $from.after(d);
+    const below = state.doc.nodeAt(after);
+    if (!below || !isInteractionWidget(below) || below.type.name === PROMPT_NODE_NAME) return false;
+    const blobId = below.attrs.blobId as string | null;
+    if (!blobId) return false;
+    // A draft that takes no typing is never entered: the widget is
+    // selected instead, as from the text above.
+    const onto = arrowOntoReadOnlyWidget(state, prompts, after);
+    if (onto) {
+      view.dispatch(onto.scrollIntoView());
+      return true;
+    }
+    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, after + 2)).scrollIntoView());
+    dispatchComposerKey(blobId, { key: ENTERED_FROM_ABOVE, shiftKey: false });
+    return true;
+  }
+  return false;
+}
+
 /** Leaving the draft: the selection in the block next to the widget, or
  *  null at the doc's edge — the key falls through, and gapBesideWidgetTr
  *  keeps the gap cursor it would offer off the widget. */
@@ -168,7 +202,7 @@ function draftExitTarget(state: EditorState, dir: -1 | 1): Selection | null {
   const { $from } = state.selection;
   let widgetDepth = -1;
   for (let d = $from.depth; d > 0; d--) {
-    if ($from.node(d).type.name === PROMPT_NODE_NAME) {
+    if (isInteractionWidget($from.node(d))) {
       widgetDepth = d;
       break;
     }
@@ -195,7 +229,7 @@ function gapBesideWidgetTr(
   if (!(selection instanceof GapCursor)) return null;
   const { $from } = selection;
   const beside = [$from.nodeBefore, $from.nodeAfter].some(
-    (node) => node?.type.name === PROMPT_NODE_NAME,
+    (node) => isInteractionWidget(node),
   );
   if (!beside) return null;
   const dir = $from.pos < oldState.selection.from ? -1 : 1;
@@ -223,7 +257,7 @@ function draftEntryTarget(
   const { $from } = state.selection;
   const $edge = state.doc.resolve(dir < 0 ? $from.before(1) : $from.after(1));
   const neighbour = dir < 0 ? $edge.nodeBefore : $edge.nodeAfter;
-  if (neighbour?.type.name !== PROMPT_NODE_NAME) return null;
+  if (!neighbour || !isInteractionWidget(neighbour)) return null;
   const target = Selection.near($edge, dir);
   if (!selectionDraft({ selection: target })) return null;
   const widgetPos = dir < 0 ? $edge.pos - neighbour.nodeSize : $edge.pos;
@@ -393,7 +427,7 @@ function AiPromptNodeView(props: NodeViewProps) {
   // unmounted one detaches the draft from the document.
   if (!filePath || !basePath || blobId === null) {
     return (
-      <NodeViewWrapper data-type="ai-prompt" className="not-prose my-1">
+      <NodeViewWrapper data-type="ai-prompt" data-interaction-widget="" className="not-prose my-1">
         <NodeViewContent />
       </NodeViewWrapper>
     );
@@ -444,6 +478,9 @@ function AiPromptNodeView(props: NodeViewProps) {
     // document text, and each chrome subtree opts out for itself.
     <NodeViewWrapper
       data-type="ai-prompt"
+      // Every interaction widget's, whatever its kind: what the app's
+      // styles for the widget key on (styles.css, tiptap.css).
+      data-interaction-widget=""
       data-blob-id={blobId}
       // Its controls are numbered here; the keys go on the node around it
       // (interactions.ts, rule 5).

@@ -13,7 +13,7 @@ const schema = new Schema({
     paragraph: { group: "block", content: "text*", toDOM: () => ["p", 0] },
     promptDraft: { content: "text*", toDOM: () => ["div", 0] },
     [PROMPT_NODE_NAME]: {
-      group: "block",
+      group: "block interactionWidget",
       content: "promptDraft",
       attrs: { blobId: { default: null }, summoned: { default: false } },
       toDOM: () => ["section", 0],

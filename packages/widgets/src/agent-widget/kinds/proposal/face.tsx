@@ -1,17 +1,20 @@
 /**
  * A proposal (MET-322): what the agent is about to do outside the
- * workspace, as values the user can change before saying yes. It reads as
- * the prompt widget's question does: the title as the heading, the values
- * under it as label and value, the answers as the same chips its options
- * are (⌥⇧ and a digit), and the reply row last, for a note that goes with
- * the answer. Accept or Decline sends the session the reply (./answer.ts),
- * and so does Enter in the reply row, as Accept with what was typed at its
- * end; the agent acts only on an Accepted one, with the values it lists.
+ * workspace, as values the user can change before saying yes. It is the
+ * head of an interaction widget (../../face.ts): it reads as the prompt
+ * widget's question does — the title as the heading, the values under it
+ * as label and value, the answers as the same chips its options are (⌥⇧
+ * and a digit) — and the widget's reply draft under it takes a note that
+ * goes with the answer. Accept or Decline sends the session the reply
+ * (./answer.ts), and so does Enter in the draft, as Accept with what was
+ * typed at its end; the agent acts only on an Accepted one, with the
+ * values it lists. Once answered, the head is the title alone, above the
+ * round the widget draws as a prompt widget's.
  *
  * The edits are written into the widget's state as they're made, so they
  * are in the file: a reload, or another machine, shows them.
  */
-import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { cn } from "@notefig/ui/utils";
@@ -19,11 +22,13 @@ import {
   PROPOSAL_LIMITS,
   type ProposalData,
   type ProposalField,
+  type ProposalFieldType,
   type ProposalState,
   type ProposalValue,
 } from "./kind";
 import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
 import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
+import { HeadingLine } from "../../../prompt/ui/heading-line";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
 import { composing, WIDGET_ENTRY, WIDGET_FIELD, WIDGET_ITEM } from "../../caret";
@@ -35,8 +40,8 @@ export function ProposalFace(props: Props) {
   return props.state?.decision ? <AnsweredProposal {...props} decision={props.state.decision} /> : <OpenProposal {...props} />;
 }
 
-/** Waiting on the user: the values to edit, the answers, the reply row. */
-function OpenProposal({ data, state, update, act, live, header, note, composer, reply }: Props) {
+/** Waiting on the user: the values to edit, and the answers. */
+function OpenProposal({ data, state, update, answer: send, live, header }: Props) {
   const { t } = useTranslation();
   const values = proposalValues(data.fields, state);
   const edit = (index: number, value: ProposalValue) => {
@@ -45,11 +50,9 @@ function OpenProposal({ data, state, update, act, live, header, note, composer, 
     update({ ...state, values: next });
   };
   const answer = (accepted: boolean) => {
-    if (!live) return;
-    const answered = answerProposal(data, state, accepted, note);
-    act(answered.state, answered.reply);
+    if (live) send((note) => answerProposal(data, state, accepted, note));
   };
-  const onKeyDown = (event: React.KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       answer(true);
@@ -62,7 +65,7 @@ function OpenProposal({ data, state, update, act, live, header, note, composer, 
         {data.summary && <p className="text-xs text-muted-foreground">{data.summary}</p>}
         <ProposalFields fields={data.fields} values={values} readOnly={!live} onEdit={edit} />
         {live && (
-          // A caret stop of its own, between the fields and the reply row:
+          // A caret stop of its own, the last before the reply draft:
           // ArrowLeft/Right between the answers, Enter picks one.
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5" {...{ [WIDGET_FIELD]: "" }}>
             <ChoiceChip control className={CHIP_FOCUS} {...ITEM} data-proposal-answer="decline" onClick={() => answer(false)}>
@@ -82,40 +85,37 @@ function OpenProposal({ data, state, update, act, live, header, note, composer, 
           </div>
         )}
       </div>
-      {/* Only a file from before Enter answered: a note it sent alone,
-          still shown (running, its permissions, how it ended). */}
-      {reply}
-      {composer}
     </div>
   );
 }
 
-/** Answered: the title, what became of the answer, and the reply row. */
+/** Answered: the title, one muted line above the round the widget draws
+ *  under it (the answer sent, and how the session takes it). With no round
+ *  to show (an old file, another machine), the heading row, the title in
+ *  it, so its session's tag and ✕ are still there. */
 function AnsweredProposal({
   data,
+  phase,
   header,
-  composer,
-  reply,
   decision,
 }: Props & { decision: NonNullable<ProposalState["decision"]> }) {
+  const title = <ProposalTitle title={data.title} />;
   return (
     <div className="flex flex-col" data-proposal={decision}>
-      {header(<ProposalTitle title={data.title} />)}
-      {reply}
-      {composer}
+      {phase === "composing" ? header(title) : <div className="flex px-2.5 pt-1.5">{title}</div>}
     </div>
   );
 }
 
-/** The heading: the title, muted, as the prompt widget's heading reads. */
+/** The heading: the title, read as every widget's heading is. */
 function ProposalTitle({ title }: { title: string }) {
-  return (
-    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</span>
-  );
+  return <HeadingLine>{title}</HeadingLine>;
 }
 
-/** The fields, a label beside each value. Read-only once answered (shown
- *  on request) or when the session is gone. */
+/** The fields. Text reads at the widget's width, its label above it; a
+ *  short value (tags, a number, a scale step) sits beside its label. A
+ *  label wraps, however long. Read-only once answered (shown on request)
+ *  or when the session is gone. */
 function ProposalFields({
   fields,
   values,
@@ -133,17 +133,21 @@ function ProposalFields({
       {fields.map((field, index) => {
         const value = values[index];
         const fieldId = `${id}-${index}`;
+        const wide = WIDE_FIELDS.has(field.type ?? "text");
         return (
           <Fragment key={`${index}-${field.label}`}>
             <label
               htmlFor={fieldId}
-              title={field.label}
-              className="flex h-6 min-w-0 items-center self-start text-xs text-muted-foreground"
+              className={cn(
+                "min-w-0 self-start break-words text-xs leading-[1.125rem] text-muted-foreground",
+                wide ? "col-span-2 pt-1" : "py-[3px]",
+              )}
             >
-              <span className="truncate">{field.label}</span>
+              {field.label}
             </label>
             <div
-              className="min-w-0"
+              // Its text under its label's: the box's padding is outside.
+              className={cn("min-w-0", wide && "col-span-2 -mx-1.5")}
               data-proposal-field={field.label}
               {...(readOnly ? {} : { [WIDGET_FIELD]: "" })}
               data-proposal-type={field.type ?? "text"}
@@ -161,6 +165,9 @@ function ProposalFields({
   );
 }
 
+/** The fields whose value is text to read, at the widget's width. */
+const WIDE_FIELDS: ReadonlySet<ProposalFieldType> = new Set(["text", "markdown"]);
+
 type ControlProps<Value extends ProposalValue = ProposalValue> = {
   id: string;
   field: ProposalField;
@@ -172,7 +179,7 @@ type ControlProps<Value extends ProposalValue = ProposalValue> = {
  *  the block sits outside the editor's prose styles. The read-only value
  *  and the editor share it, so editing doesn't move a line. */
 const BLOCK_MARKDOWN = cn(
-  "text-xs leading-[1.125rem] text-foreground/85",
+  "text-xs leading-[1.125rem] text-foreground",
   "[&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0 [&_li_p]:my-0",
   "[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-[1.125rem] [&_ol]:pl-[1.125rem]",
   "[&_h1]:my-1 [&_h2]:my-1 [&_h3]:my-1 [&_h1]:text-xs [&_h2]:text-xs [&_h3]:text-xs [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold",
@@ -188,8 +195,10 @@ const FIELD_SHELL = cn(
   "hover:border-border/60 focus:border-border focus:bg-background focus-within:border-border focus-within:bg-background",
 );
 
-/** A chip the keys can be on: ringed, as a question's focused option is. */
-const CHIP_FOCUS = "outline-none focus-visible:ring-1 focus-visible:ring-ring";
+/** A chip the keys can be on: its own border takes the ring's colour. One
+ *  line, not a ring outside the border, which reads thicker on the sides
+ *  that land between pixels. */
+const CHIP_FOCUS = "outline-none focus-visible:border-ring";
 /** One of a stop's items, which ArrowLeft/Right go between (../../caret.ts). */
 const ITEM = { [WIDGET_ITEM]: "" };
 
@@ -411,7 +420,7 @@ function ReadOnlyValue({ field, value }: { field: ProposalField; value: Proposal
     );
   }
   return (
-    <span className="block px-1.5 py-[3px] text-xs leading-[1.125rem] text-foreground/85">
+    <span className="block px-1.5 py-[3px] text-xs leading-[1.125rem] text-foreground">
       {formatProposalValue(field, value)}
     </span>
   );

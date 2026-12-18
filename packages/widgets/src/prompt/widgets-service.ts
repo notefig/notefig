@@ -153,6 +153,16 @@ export type PromptWidget = {
   /** When an edit last tried and failed to delete this widget (it can't be
    *  removed while the agent works), for the face's "stop it first" hint. */
   removalRefusedAt: number | null;
+  /** Its draft takes nothing, whatever its state (`capabilitiesOf`): an
+   *  agent widget whose session can't take a send, or one this build can't
+   *  read. Never the prompt widget's. */
+  closed: boolean;
+  /** How an interaction kind's last send is taken back if a Stop withdraws
+   *  it before it ran (`InteractionSend`): what was typed for it, and what
+   *  the kind puts back. Kept here, not in the card, so a widget remounted
+   *  while its send waits (the document reopened) can still take it back.
+   *  Null for the prompt widget, whose `lastSentPrompt` does this. */
+  takeBack: { typed: string; restore: unknown } | null;
   /** What the bound round left behind once it settled, as recorded — the
    *  settled face reads this, live or restored. */
   outcome: RoundOutcome | null;
@@ -200,17 +210,12 @@ export interface PromptWidgetsApi {
    *  was cut): it is on its round again. */
   returned(blobId: string): void;
 
-  /**
-   * Another widget's round (an agent widget's reply, MET-322), recorded as
-   * a prompt widget's is — the service keeps no state for it, it only
-   * announces: begun, its widget gone from the document, and back.
-   */
-  roundStarted(round: RoundStart): void;
-  roundLeft(round: { blobId: string; turnId: string }): void;
-  roundReturned(round: { blobId: string; turnId: string }): void;
-
   /** A delete was refused: the widget can't be removed now. */
   refuseRemoval(blobId: string): void;
+  /** Close its draft, or open it again (`PromptWidget.closed`). */
+  setClosed(blobId: string, closed: boolean): void;
+  /** Keep how a kind's send is taken back, or forget it (`takeBack`). */
+  holdTakeBack(blobId: string, takeBack: PromptWidget["takeBack"]): void;
   /** The user has seen how the bound round ended. */
   markSeen(blobId: string): void;
 
@@ -263,6 +268,8 @@ const EMPTY: PromptWidget = {
   lastSentPrompt: "",
   documentPath: null,
   removalRefusedAt: null,
+  closed: false,
+  takeBack: null,
   outcome: null,
   seenTurnId: null,
   ordinal: null,
@@ -593,11 +600,11 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
       if (boundTurnId) deps.announceReturned({ blobId, turnId: boundTurnId });
     },
 
-    roundStarted: (round) => deps.announceRound(round),
-    roundLeft: (round) => deps.announceLeft(round),
-    roundReturned: (round) => deps.announceReturned(round),
-
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),
+    setClosed: (blobId, closed) => {
+      if (get(blobId).closed !== closed) write(blobId, { closed });
+    },
+    holdTakeBack: (blobId, takeBack) => write(blobId, { takeBack }),
     markSeen: (blobId) => write(blobId, { seenTurnId: get(blobId).boundTurnId }),
     askTrust: (blobId) => fire(blobId, { type: "trustAsked" }),
     answerTrust: (blobId) => fire(blobId, { type: "trustAnswered" }),

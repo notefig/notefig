@@ -2,7 +2,9 @@
  * A proposal's values and the reply its answer sends — pure, so the face
  * and its tests share one reading.
  */
+import type { AgentWidgetAnswer } from "../../face";
 import {
+  PROPOSAL_LIMITS,
   proposalValueFits,
   type ProposalData,
   type ProposalField,
@@ -76,19 +78,22 @@ function shownValue(field: ProposalField, value: ProposalValue): string {
     .join("\n")}`;
 }
 
-/** Answering: what it records (the values sent, the decision, the note)
- *  and the reply it sends. Accept, Decline and Enter in the reply row all
- *  answer through this. */
+/** Answering: what it records (the values sent, the decision, the note),
+ *  the reply it sends, and what the card says was sent under its title
+ *  (the decision, and the note). Accept, Decline and Enter in the reply draft all answer
+ *  through this. */
 export function answerProposal(
   data: ProposalData,
   state: ProposalState | null,
   accepted: boolean,
   note: string,
-): { state: ProposalState; reply: string } {
+): AgentWidgetAnswer<ProposalState> {
   const values = proposalValues(data.fields, state);
-  const typed = note.trim();
+  // The state keeps what its schema takes; the reply carries it whole.
+  const typed = note.trim().slice(0, PROPOSAL_LIMITS.note);
   return {
     state: { values, decision: accepted ? "accepted" : "declined", ...(typed ? { note: typed } : {}) },
     reply: composeProposalReply({ fields: data.fields, values, accepted, note }),
+    shown: `${accepted ? "Accepted" : "Declined"}${note.trim() ? ` — ${note.trim()}` : ""}`,
   };
 }

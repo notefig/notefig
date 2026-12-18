@@ -38,7 +38,7 @@ import {
 } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { PROMPT_NODE_NAME } from "./node";
+import { isInteractionWidget, PROMPT_NODE_NAME } from "./node";
 import {
   CONTROL_SCOPE,
   controlChordOf,
@@ -46,7 +46,7 @@ import {
   flashControls,
   runBlockControl,
 } from "../block-controls/controls";
-import { indexedNodes } from "../node-index";
+import { indexedNodesWhere } from "../node-index";
 import { capabilitiesOf, type WidgetCapabilities } from "./machine";
 import type { PromptWidgetsApi } from "./widgets-service";
 import {
@@ -63,9 +63,10 @@ export function widgetCapabilities(
   node: PMNode,
 ): WidgetCapabilities {
   const blobId = node.attrs.blobId as string | null;
-  const state = blobId ? prompts.get(blobId).state : undefined;
-  return capabilitiesOf(state ?? { name: "composing", confirmingTrust: false }, {
+  const widget = blobId ? prompts.get(blobId) : undefined;
+  return capabilitiesOf(widget?.state ?? { name: "composing", confirmingTrust: false }, {
     summoned: Boolean(node.attrs.summoned),
+    closed: widget?.closed,
   });
 }
 
@@ -86,7 +87,7 @@ function selectedWidget(
 ): { node: PMNode; pos: number } | null {
   const { selection } = state;
   if (!(selection instanceof NodeSelection)) return null;
-  if (selection.node.type.name !== PROMPT_NODE_NAME) return null;
+  if (!isInteractionWidget(selection.node)) return null;
   const selected = interactionsKey.getState(state)?.selected ?? null;
   const blobId = selection.node.attrs.blobId as string | null;
   if (!blobId || blobId !== selected) return null;
@@ -177,7 +178,7 @@ export function backspaceIntoWidget(editor: Editor): boolean {
   if (!$from.parent.isTextblock || $from.parentOffset !== 0) return false;
   const before = state.doc.resolve($from.before());
   const widget = before.nodeBefore;
-  if (widget?.type.name !== PROMPT_NODE_NAME) return false;
+  if (!widget || !isInteractionWidget(widget)) return false;
   const widgetPos = before.pos - widget.nodeSize;
   const tr = state.tr;
   if ($from.parent.content.size === 0) tr.delete($from.before(), $from.after());
@@ -195,7 +196,7 @@ export function deleteIntoWidget(editor: Editor): boolean {
   if (!$from.parent.isTextblock) return false;
   if ($from.parentOffset !== $from.parent.content.size) return false;
   const after = state.doc.resolve($from.after());
-  if (after.nodeAfter?.type.name !== PROMPT_NODE_NAME) return false;
+  if (!isInteractionWidget(after.nodeAfter)) return false;
   editor.view.dispatch(selectWidget(state.tr, after.pos));
   return true;
 }
@@ -228,7 +229,7 @@ function rangeOverWidgets(
   if (!(selection instanceof TextSelection) || selection.empty) return null;
   let { from, to } = selection;
   state.doc.nodesBetween(from, to, (node, pos) => {
-    if (node.type.name !== PROMPT_NODE_NAME) return true;
+    if (!isInteractionWidget(node)) return true;
     if (rangeCovers(state, pos, node)) {
       from = Math.min(from, pos);
       to = Math.max(to, pos + node.nodeSize);
@@ -256,7 +257,7 @@ function typeOverWidgets(view: EditorView, text: string): boolean {
 function insertDocumentText(tr: Transaction, pos: number, text: string): number {
   const $at = tr.doc.resolve(pos);
   let depth = 0;
-  while (depth < $at.depth && $at.node(depth + 1).type.name !== PROMPT_NODE_NAME) {
+  while (depth < $at.depth && !isInteractionWidget($at.node(depth + 1))) {
     depth++;
   }
   if (depth === $at.depth && $at.parent.inlineContent) {
@@ -384,7 +385,7 @@ export function arrowOntoReadOnlyWidget(
   widgetPos: number,
 ): Transaction | null {
   const node = state.doc.nodeAt(widgetPos);
-  if (!node || node.type.name !== PROMPT_NODE_NAME) return null;
+  if (!node || !isInteractionWidget(node)) return null;
   if (widgetCapabilities(prompts, node).fieldEditable) return null;
   return selectWidget(state.tr, widgetPos);
 }
@@ -396,13 +397,13 @@ export function arrowOntoReadOnlyWidget(
  * replaces none of a widget's edges: two walks of an 8,000-line document
  * cost ~1.5 ms a keystroke. Each as it was before the step.
  */
-function replacedWidgets(tr: Transaction, nodeName: string): PMNode[] {
+function replacedWidgets(tr: Transaction, matches: (node: PMNode) => boolean): PMNode[] {
   const found: PMNode[] = [];
   tr.steps.forEach((step, index) => {
     step.getMap().forEach((from, to) => {
       if (from === to) return;
       tr.docs[index].nodesBetween(from, to, (node, pos) => {
-        if (node.type.name !== nodeName) return true;
+        if (!matches(node)) return true;
         if (from <= pos || to >= pos + node.nodeSize) found.push(node);
         return false;
       });
@@ -411,7 +412,7 @@ function replacedWidgets(tr: Transaction, nodeName: string): PMNode[] {
   return found;
 }
 
-const replacedAWidgetEdge = (tr: Transaction) => replacedWidgets(tr, PROMPT_NODE_NAME).length > 0;
+const replacedAWidgetEdge = (tr: Transaction) => replacedWidgets(tr, isInteractionWidget).length > 0;
 
 /**
  * A widget the document lost — deleted, cut, taken by a range delete or a
@@ -420,15 +421,15 @@ const replacedAWidgetEdge = (tr: Transaction) => replacedWidgets(tr, PROMPT_NODE
  * found again in the rewrite hasn't left: the widgets an edit touched are
  * looked up in the node index once the edit has settled, and only then.
  * Typing touches none. One that comes back later (an undo, a paste of what
- * was cut) has `returned`. For any indexed widget node, by its id.
+ * was cut) has `returned`. For the indexed nodes `matches` takes, by id.
  */
 export function widgetRemovalsPlugin({
-  nodeName,
+  matches,
   idOf,
   removed,
   returned,
 }: {
-  nodeName: string;
+  matches: (node: PMNode) => boolean;
   idOf: (node: PMNode) => string | null;
   /** Gone, as it was. */
   removed: (node: PMNode) => void;
@@ -439,7 +440,7 @@ export function widgetRemovalsPlugin({
   const gone = new Set<string>();
   return new Plugin({
     appendTransaction(transactions) {
-      for (const tr of transactions) touched.push(...replacedWidgets(tr, nodeName));
+      for (const tr of transactions) touched.push(...replacedWidgets(tr, matches));
       return null;
     },
     view: () => ({
@@ -447,7 +448,7 @@ export function widgetRemovalsPlugin({
         const changed = view.state.doc !== prevState.doc;
         if (touched.length === 0 && !(changed && gone.size > 0)) return;
         const present = new Map<string, PMNode>();
-        for (const { node } of indexedNodes(view.state, nodeName)) {
+        for (const { node } of indexedNodesWhere(view.state, matches)) {
           const id = idOf(node);
           if (id) present.set(id, node);
         }
@@ -469,14 +470,14 @@ export function widgetRemovalsPlugin({
   });
 }
 
-/** A prompt widget the document lost leaves its round, as its ✕ does
- *  (`prompts.removed`); back, it is on it again (`prompts.returned`). */
+/** An interaction widget the document lost leaves its round, as its ✕
+ *  does (`prompts.removed`); back, it is on it again (`prompts.returned`). */
 export function promptRemovalsPlugin(
   prompts: Pick<PromptWidgetsApi, "removed" | "returned">,
 ): Plugin {
   const blobIdOf = (node: PMNode) => node.attrs.blobId as string;
   return widgetRemovalsPlugin({
-    nodeName: PROMPT_NODE_NAME,
+    matches: isInteractionWidget,
     idOf: blobIdOf,
     removed: (node) => prompts.removed(blobIdOf(node)),
     returned: (node) => prompts.returned(blobIdOf(node)),
@@ -503,8 +504,8 @@ export function restoreKeptWidgetsTr(
   // widgets the edit collapsed onto one spot go back in their order.
   const restored = restoreDroppedWidgets(
     {
-      before: indexedNodes(oldState, PROMPT_NODE_NAME),
-      after: indexedNodes(newState, PROMPT_NODE_NAME),
+      before: indexedNodesWhere(oldState, isInteractionWidget),
+      after: indexedNodesWhere(newState, isInteractionWidget),
     },
     tr,
     (pos) => tr.mapping.map(mapping.map(pos, -1), 1),
@@ -530,8 +531,8 @@ function pasteIntoDraft(
   if (!draft) return false;
   const { selection } = view.state;
   if (selection.from < draft.from || selection.to > draft.to) return false;
-  const { state } = prompts.get(draft.blobId);
-  if (!capabilitiesOf(state, { summoned: false }).fieldEditable) return true;
+  const { state, closed } = prompts.get(draft.blobId);
+  if (!capabilitiesOf(state, { summoned: false, closed }).fieldEditable) return true;
   const text = event.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n");
   // No plain text (e.g. HTML-only clipboard) leaves the parsed slice to
   // ProseMirror's default handling instead of replacing the draft with
@@ -547,14 +548,17 @@ const COPY_KEY =
     ? "altKey"
     : "ctrlKey";
 
-/** A pasted widget as a fresh composer: a new identity, no session. */
+/** A pasted widget with an identity of its own: a prompt widget as a
+ *  fresh composer, with no session; any other interaction widget still
+ *  answering the session that placed it. */
 function freshWidgets(fragment: Fragment): Fragment {
   const nodes: PMNode[] = [];
   fragment.forEach((node) => {
-    if (node.type.name === PROMPT_NODE_NAME) {
+    if (isInteractionWidget(node)) {
+      const composer = node.type.name === PROMPT_NODE_NAME;
       nodes.push(
         node.type.create(
-          { ...node.attrs, blobId: newPromptBlobInstanceId(), taskId: null },
+          { ...node.attrs, blobId: newPromptBlobInstanceId(), ...(composer ? { taskId: null } : {}) },
           node.content,
           node.marks,
         ),
@@ -593,7 +597,7 @@ function widgetWithKeys(
   const { $from, to } = state.selection;
   for (let depth = $from.depth; depth > 0; depth--) {
     const node = $from.node(depth);
-    if (node.type.name !== PROMPT_NODE_NAME) continue;
+    if (!isInteractionWidget(node)) continue;
     const pos = $from.before(depth);
     return to <= pos + node.nodeSize ? { node, pos } : null;
   }
@@ -633,7 +637,7 @@ function widgetDecorations(state: EditorState): DecorationSet {
   const covered =
     from === to
       ? []
-      : indexedNodes(state, PROMPT_NODE_NAME).filter(
+      : indexedNodesWhere(state, isInteractionWidget).filter(
           ({ pos, node }) => selected?.pos === pos || rangeCovers(state, pos, node),
         );
   const decorations = covered.map(({ pos, node }) =>
@@ -700,9 +704,9 @@ export function promptInteractionsPlugin(prompts: PromptWidgetsApi): Plugin {
       // A click on the card never selects it: not a Cmd/Ctrl-click, not a
       // triple-click. Clicks inside the draft place a caret as ever.
       handleClickOn: (_view, _pos, node, _nodePos, _event, direct) =>
-        direct && node.type.name === PROMPT_NODE_NAME,
+        direct && isInteractionWidget(node),
       handleTripleClickOn: (_view, _pos, node, _nodePos, _event, direct) =>
-        direct && node.type.name === PROMPT_NODE_NAME,
+        direct && isInteractionWidget(node),
       handleKeyDown: (view, event) =>
         runWidgetControl(view, event) ||
         typeIntoSelectedWidget(view, event, prompts),
@@ -717,8 +721,8 @@ export function promptInteractionsPlugin(prompts: PromptWidgetsApi): Plugin {
         // left there).
         const draft = selectionDraft(view.state);
         if (draft) {
-          const { state } = prompts.get(draft.blobId);
-          return !capabilitiesOf(state, { summoned: false }).fieldEditable;
+          const { state, closed } = prompts.get(draft.blobId);
+          return !capabilitiesOf(state, { summoned: false, closed }).fieldEditable;
         }
         // Typing on a selected widget goes into its field — never replaces
         // the widget, which is what ProseMirror would do to a selected node.
