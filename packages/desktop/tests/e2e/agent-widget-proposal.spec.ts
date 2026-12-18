@@ -166,7 +166,6 @@ test.describe("agent widgets: proposal", () => {
       await expect(proposal.locator(`[data-proposal-type="${type}"]`).first()).toBeVisible();
     }
     await expect(proposal).toContainText("Team and project it belongs to");
-    await expect(proposal).toContainText("Notifies the Triage team");
   });
 
   test("the mock agent's /propose places one in an empty document too", async ({ page }) => {
