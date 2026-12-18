@@ -168,6 +168,14 @@ test.describe("agent widgets: proposal", () => {
     await expect(proposal).toContainText("Team and project it belongs to");
   });
 
+  test("the mock agent's /propose places one in an empty document too", async ({ page }) => {
+    await setupTestDatabase(page, "agent-widget-mock-empty");
+    const editor = await openDocument(page, "/workspace/agent-widget-mock-empty", "notes.md", "");
+    const prompt = await summonWidget(page, editor);
+    await sendWidgetPrompt(page, prompt, "show me one /propose-short");
+    await expect(editor.locator('[data-agent-widget-kind="proposal"]')).toBeVisible({ timeout: 30_000 });
+  });
+
   test("the mock agent's /propose-many N places N, the short one among them", async ({ page }) => {
     await setupTestDatabase(page, "agent-widget-mock-many");
     const editor = await openDocument(page, "/workspace/agent-widget-mock-many", "notes.md", DOC);

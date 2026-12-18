@@ -30,7 +30,7 @@
 import { MOCK_AGENT_MODE } from "./mock-mode";
 import { defineModule } from "@notefig/core";
 import { createLoopbackPair } from "@notefig/agent";
-import { AgentTransportError, type LoopbackTransport } from "@notefig/agent";
+import { AgentTransportError, decodeWidgetContextUri, type LoopbackTransport } from "@notefig/agent";
 import type { AgentTransport, McpEndpoint } from "@notefig/agent";
 import type { FileSystemSurface } from "@/adapters/platform-adapter.interface";
 import type { WorkspaceFiles } from "@/modules/files";
@@ -867,27 +867,27 @@ const FULL_PROPOSAL: Json = {
 const SHORT_PROPOSAL: Json = { title: "Rename the session", fields: [{ label: "Name", value: "Release prep" }] };
 
 /** The document the prompt was sent from: its prompt widget's context
- *  link. Null for a prompt sent from the chat. */
+ *  link, or, for an empty document (whose prompt carries no link), the
+ *  line naming it. Null for a prompt sent from the chat. */
 function promptDocument(ctx: MockTurnContext): string | null {
   for (const block of ctx.prompt) {
-    const uri = typeof block?.uri === "string" ? block.uri : "";
-    if (!uri.startsWith("notefig://widget-context?")) continue;
-    return new URL(uri.replace("notefig://", "https://notefig.invalid/")).searchParams.get("path");
+    const path = typeof block?.uri === "string" ? decodeWidgetContextUri(block.uri)?.path : undefined;
+    if (path) return path;
   }
-  return null;
+  return /^(\S+) is currently empty\./.exec(ctx.promptText)?.[1] ?? null;
 }
 
 /** Place each proposal in the prompt's document with the app's own
  *  `place_widget`, as an agent does, the tool call in the transcript. */
-function proposing(proposals: (options: Json) => Json[]): MockScenarioFactory {
-  return (options) => async (ctx) => {
+function proposing(proposals: Json[]): MockScenario {
+  return async (ctx) => {
     const path = promptDocument(ctx);
     if (!path) {
       await say(ctx, "Send this from a prompt widget in a document: the proposal goes in that document.");
       return { stopReason: "end_turn" };
     }
     await say(ctx, "Here is what I'd do; nothing happens until you accept. ");
-    for (const [index, data] of proposals(options).entries()) {
+    for (const [index, data] of proposals.entries()) {
       if (ctx.signal.aborted) return { stopReason: "cancelled" };
       const args = { path, kind: "proposal", data };
       const toolCallId = `mock_propose_${Date.now().toString(36)}_${index}`;
@@ -899,29 +899,30 @@ function proposing(proposals: (options: Json) => Json[]): MockScenarioFactory {
       ctx.emit({ sessionUpdate: "tool_call_update", toolCallId, status: failed ? "failed" : "completed" });
       if (failed) await say(ctx, `place_widget refused it: ${JSON.stringify(result?.content ?? result)} `);
     }
-    return { stopReason: "end_turn" };
+    return { stopReason: ctx.signal.aborted ? "cancelled" : "end_turn" };
   };
 }
 
 const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: MockScenarioFactory }> = {
   propose: {
     description: "Place a proposal in this document: every field type, long labels",
-    play: proposing(() => [FULL_PROPOSAL]),
+    play: () => proposing([FULL_PROPOSAL]),
   },
   "propose-short": {
     description: "Place the least a proposal holds: one field, no summary",
-    play: proposing(() => [SHORT_PROPOSAL]),
+    play: () => proposing([SHORT_PROPOSAL]),
   },
   "propose-many": {
     description: "Place N proposals in this document, one after another",
     hint: "number of proposals (default 3)",
     // The command's number rides as `failures`, as every scenario's does.
-    play: proposing((options) =>
-      Array.from({ length: Math.min(12, Math.max(1, Number(options?.failures ?? 3))) }, (_, index) => ({
-        ...(index % 2 ? SHORT_PROPOSAL : FULL_PROPOSAL),
-        title: `Ticket ${index + 1}: ${index % 2 ? "rename the session" : "proposals look cramped"}`,
-      })),
-    ),
+    play: (options) =>
+      proposing(
+        Array.from({ length: Math.min(12, Math.max(1, Number(options?.failures ?? 3))) }, (_, index) => ({
+          ...(index % 2 ? SHORT_PROPOSAL : FULL_PROPOSAL),
+          title: `Ticket ${index + 1}: ${index % 2 ? "rename the session" : "proposals look cramped"}`,
+        })),
+      ),
   },
   error: {
     description: "Fail the turn with an API error; the agent stays up",
