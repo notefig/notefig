@@ -28,6 +28,7 @@ import {
 } from "./kind";
 import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
 import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
+import { HeadingLine } from "../../../prompt/ui/heading-line";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
 import { composing, WIDGET_ENTRY, WIDGET_FIELD, WIDGET_ITEM } from "../../caret";
@@ -106,11 +107,9 @@ function AnsweredProposal({
   );
 }
 
-/** The heading: the title, muted, as the prompt widget's heading reads. */
+/** The heading: the title, read as every widget's heading is. */
 function ProposalTitle({ title }: { title: string }) {
-  return (
-    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</span>
-  );
+  return <HeadingLine>{title}</HeadingLine>;
 }
 
 /** The fields. Text reads at the widget's width, its label above it; a
@@ -196,8 +195,10 @@ const FIELD_SHELL = cn(
   "hover:border-border/60 focus:border-border focus:bg-background focus-within:border-border focus-within:bg-background",
 );
 
-/** A chip the keys can be on: ringed, as a question's focused option is. */
-const CHIP_FOCUS = "outline-none focus-visible:ring-1 focus-visible:ring-ring";
+/** A chip the keys can be on: its own border takes the ring's colour. One
+ *  line, not a ring outside the border, which reads thicker on the sides
+ *  that land between pixels. */
+const CHIP_FOCUS = "outline-none focus-visible:border-ring";
 /** One of a stop's items, which ArrowLeft/Right go between (../../caret.ts). */
 const ITEM = { [WIDGET_ITEM]: "" };
 
