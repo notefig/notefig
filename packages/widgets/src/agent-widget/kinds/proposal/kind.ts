@@ -148,9 +148,11 @@ export const proposalKind = defineAgentWidgetKind<ProposalData, ProposalState>({
     "send a message, book something), show what you will send, then end " +
     "your turn and act only when the session's next prompt accepts it, with " +
     "the values that prompt gives (the user may have edited them). `data`: " +
-    "`title` (what it is, e.g. \"New Linear ticket\"), `summary` (one line: " +
-    "what accepting does), `action` (the accept button, e.g. \"Create " +
-    "ticket\"), and `fields`, each `{label, type, value}` where `type` is " +
+    "`title` (what accepting does and where, e.g. \"Create a Triage " +
+    "ticket in MET\"), `action` (the accept button, e.g. \"Create ticket\"), " +
+    "`summary` (optional, one line: only what the title and button don't " +
+    "already say, such as who is notified or what can't be undone; leave it " +
+    "out otherwise), and `fields`, each `{label, type, value}` where `type` is " +
     `${Object.entries(PROPOSAL_FIELD_TYPES)
       .map(([type, use]) => `"${type}" — ${use}`)
       .join("; ")}`,

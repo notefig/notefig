@@ -843,8 +843,7 @@ function asking(
 /** A proposal with every field type, long labels and a long description:
  *  the one to look at. */
 const FULL_PROPOSAL: Json = {
-  title: "File triage ticket in Linear: proposals look cramped",
-  summary: "Accept to create it in MET, in Triage, with the values below.",
+  title: "Create a Triage ticket in MET: proposals look cramped",
   action: "Create ticket",
   fields: [
     { label: "Title", value: "Proposal widgets: labels cut off and values hard to read on narrow editors" },
@@ -920,7 +919,7 @@ const MISBEHAVIOURS: Record<string, { description: string; hint?: string; play: 
       proposing(
         Array.from({ length: Math.min(12, Math.max(1, Number(options?.failures ?? 3))) }, (_, index) => ({
           ...(index % 2 ? SHORT_PROPOSAL : FULL_PROPOSAL),
-          title: `Ticket ${index + 1}: ${index % 2 ? "rename the session" : "proposals look cramped"}`,
+          title: `${index % 2 ? "Rename the session" : "Create a Triage ticket in MET"} (${index + 1})`,
         })),
       ),
   },

@@ -183,7 +183,7 @@ test.describe("agent widgets: proposal", () => {
     await sendWidgetPrompt(page, prompt, "a few /propose-many 3");
     const proposals = editor.locator('[data-agent-widget-kind="proposal"]');
     await expect(proposals).toHaveCount(3, { timeout: 30_000 });
-    await expect(proposals.nth(1)).toContainText("Ticket 2: rename the session");
+    await expect(proposals.nth(1)).toContainText("Rename the session (2)");
     await expect(proposals.nth(1).locator("[data-proposal-field]")).toHaveCount(1);
   });
 
