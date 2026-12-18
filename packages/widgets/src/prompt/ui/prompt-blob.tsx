@@ -42,6 +42,7 @@ import { mentionPopupHasResults } from "../composer/mention-bridge";
 import { hostIsMention } from "../composer/mention-suggestion";
 import { registerComposerKeyHandler } from "../composer/key-bridge";
 import { choiceChipClass, WidgetResponseView } from "./widget-response-view";
+import { HeadingLine } from "./heading-line";
 import { pickedChipClass } from "./choice-chip";
 import { PermissionAsk } from "./permission-ask";
 import { AnimatedHeight } from "./animated-height";
@@ -795,16 +796,11 @@ function RunningFace({
           mark={<OrbLoader state="connecting" className="text-muted-foreground" />}
           heading={
             // One line, so the heading keeps the done card's height.
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate text-xs text-muted-foreground",
-                display.activeToolLine && "shimmer",
-              )}
-            >
+            <HeadingLine className={display.activeToolLine ? "shimmer" : undefined}>
               {display.activeToolLine ??
                 display.assistantTeaser ??
                 record.lastSentPrompt}
-            </span>
+            </HeadingLine>
           }
           actions={<StatusControls {...controls} />}
         />

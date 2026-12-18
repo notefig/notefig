@@ -22,11 +22,13 @@ import {
   PROPOSAL_LIMITS,
   type ProposalData,
   type ProposalField,
+  type ProposalFieldType,
   type ProposalState,
   type ProposalValue,
 } from "./kind";
 import { ChoiceChip, pickedChipClass } from "../../../prompt/ui/choice-chip";
 import { choiceChipBaseClass, choiceChipClass } from "../../../prompt/ui/widget-response-view";
+import { HeadingLine } from "../../../prompt/ui/heading-line";
 import { usePromptWidgetHost } from "../../../prompt/host-context";
 import type { AgentWidgetFaceProps } from "../../face";
 import { composing, WIDGET_ENTRY, WIDGET_FIELD, WIDGET_ITEM } from "../../caret";
@@ -105,15 +107,15 @@ function AnsweredProposal({
   );
 }
 
-/** The heading: the title, muted, as the prompt widget's heading reads. */
+/** The heading: the title, read as every widget's heading is. */
 function ProposalTitle({ title }: { title: string }) {
-  return (
-    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</span>
-  );
+  return <HeadingLine>{title}</HeadingLine>;
 }
 
-/** The fields, a label beside each value. Read-only once answered (shown
- *  on request) or when the session is gone. */
+/** The fields. Text reads at the widget's width, its label above it; a
+ *  short value (tags, a number, a scale step) sits beside its label. A
+ *  label wraps, however long. Read-only once answered (shown on request)
+ *  or when the session is gone. */
 function ProposalFields({
   fields,
   values,
@@ -131,17 +133,21 @@ function ProposalFields({
       {fields.map((field, index) => {
         const value = values[index];
         const fieldId = `${id}-${index}`;
+        const wide = WIDE_FIELDS.has(field.type ?? "text");
         return (
           <Fragment key={`${index}-${field.label}`}>
             <label
               htmlFor={fieldId}
-              title={field.label}
-              className="flex h-6 min-w-0 items-center self-start text-xs text-muted-foreground"
+              className={cn(
+                "min-w-0 self-start break-words text-xs leading-[1.125rem] text-muted-foreground",
+                wide ? "col-span-2 pt-1" : "py-[3px]",
+              )}
             >
-              <span className="truncate">{field.label}</span>
+              {field.label}
             </label>
             <div
-              className="min-w-0"
+              // Its text under its label's: the box's padding is outside.
+              className={cn("min-w-0", wide && "col-span-2 -mx-1.5")}
               data-proposal-field={field.label}
               {...(readOnly ? {} : { [WIDGET_FIELD]: "" })}
               data-proposal-type={field.type ?? "text"}
@@ -159,6 +165,9 @@ function ProposalFields({
   );
 }
 
+/** The fields whose value is text to read, at the widget's width. */
+const WIDE_FIELDS: ReadonlySet<ProposalFieldType> = new Set(["text", "markdown"]);
+
 type ControlProps<Value extends ProposalValue = ProposalValue> = {
   id: string;
   field: ProposalField;
@@ -170,7 +179,7 @@ type ControlProps<Value extends ProposalValue = ProposalValue> = {
  *  the block sits outside the editor's prose styles. The read-only value
  *  and the editor share it, so editing doesn't move a line. */
 const BLOCK_MARKDOWN = cn(
-  "text-xs leading-[1.125rem] text-foreground/85",
+  "text-xs leading-[1.125rem] text-foreground",
   "[&_p]:my-1 [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0 [&_li_p]:my-0",
   "[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-[1.125rem] [&_ol]:pl-[1.125rem]",
   "[&_h1]:my-1 [&_h2]:my-1 [&_h3]:my-1 [&_h1]:text-xs [&_h2]:text-xs [&_h3]:text-xs [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold",
@@ -186,8 +195,10 @@ const FIELD_SHELL = cn(
   "hover:border-border/60 focus:border-border focus:bg-background focus-within:border-border focus-within:bg-background",
 );
 
-/** A chip the keys can be on: ringed, as a question's focused option is. */
-const CHIP_FOCUS = "outline-none focus-visible:ring-1 focus-visible:ring-ring";
+/** A chip the keys can be on: its own border takes the ring's colour. One
+ *  line, not a ring outside the border, which reads thicker on the sides
+ *  that land between pixels. */
+const CHIP_FOCUS = "outline-none focus-visible:border-ring";
 /** One of a stop's items, which ArrowLeft/Right go between (../../caret.ts). */
 const ITEM = { [WIDGET_ITEM]: "" };
 
@@ -409,7 +420,7 @@ function ReadOnlyValue({ field, value }: { field: ProposalField; value: Proposal
     );
   }
   return (
-    <span className="block px-1.5 py-[3px] text-xs leading-[1.125rem] text-foreground/85">
+    <span className="block px-1.5 py-[3px] text-xs leading-[1.125rem] text-foreground">
       {formatProposalValue(field, value)}
     </span>
   );

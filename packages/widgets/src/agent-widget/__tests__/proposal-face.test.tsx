@@ -29,8 +29,8 @@ afterEach(() => {
 });
 
 const DATA: ProposalData = {
-  title: "New Linear ticket",
-  summary: "Accepting creates it in MET.",
+  title: "Create a ticket in MET",
+  summary: "Notifies the MET team.",
   action: "Create ticket",
   fields: [
     { label: "Title", value: "Agent widgets" },
@@ -75,6 +75,12 @@ describe("ProposalFace", () => {
     const { update, $ } = render();
     act(() => $('[data-proposal-step="High"]')!.click());
     expect(update).toHaveBeenCalledWith({ values: ["Agent widgets", "High"] });
+  });
+
+  it("shows the title in the heading, and the summary under it when there is one", () => {
+    const { $ } = render();
+    expect($("[data-header]")!.textContent).toBe("Create a ticket in MET");
+    expect(container!.textContent).toContain("Notifies the MET team.");
   });
 
   it("shows the user's values, the picked step as picked", () => {
