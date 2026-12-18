@@ -155,6 +155,15 @@ test.describe("agent widgets: proposal", () => {
     await expect(draftOf(proposal)).toHaveText("");
   });
 
+  test("its dot on the minimap asks for an answer until it has one (MET-323)", async ({ page }) => {
+    const { proposal } = await placed(page, "minimap");
+    const dot = page.locator('button[aria-label^="Jump to prompt: New Linear ticket"]');
+    await expect(dot).toHaveAttribute("aria-label", /\(Needs your answer\)$/);
+    await answer(proposal, "decline").click();
+    await sentReply(page);
+    await expect(dot).not.toHaveAttribute("aria-label", /Needs your answer/);
+  });
+
   test("the arrows take the caret into its fields, through them, and out", async ({ page }) => {
     const { editor, proposal } = await placed(page, "caret");
     const focused = focusIn(proposal);

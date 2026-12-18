@@ -174,9 +174,11 @@ function observePrompt(
   prompts: PromptWidgetsApi,
   handle: MinimapObserveHandle,
   onChange: () => void,
+  waits?: (node: PMNode) => boolean,
 ): MinimapObserver {
   const blobId = (handle.getNode()?.attrs.blobId as string | null) ?? null;
   let current = describeDotState("composing", { unseen: false, queueAhead: 0 });
+  let phase: BlobPhase = "composing";
   let intersection: IntersectionObserver | null = null;
   let destroyed = false;
 
@@ -204,6 +206,7 @@ function observePrompt(
   const recompute = () => {
     if (destroyed) return;
     const inputs = deriveDotInputs(prompts, blobId);
+    phase = inputs.phase;
     current = describeDotState(inputs.phase, inputs);
     if (inputs.phase === "done" && inputs.unseen) {
       watchVisibility();
@@ -216,13 +219,56 @@ function observePrompt(
   const unsubscribe = blobId ? prompts.subscribe(blobId, recompute) : null;
   recompute();
 
+  // A kind's widget waiting on the user, its draft not yet sent and its
+  // session still there, needs their answer: read from the node, which the
+  // rail hands back on every change to it (the entry's `standing`).
+  const answerDue = (): boolean => {
+    if (!waits || phase !== "composing") return false;
+    if (blobId && prompts.get(blobId).closed) return false;
+    const node = handle.getNode();
+    return !!node && waits(node);
+  };
+
   return {
-    get: () => current,
+    get: () =>
+      answerDue()
+        ? describeDotState("needs-answer", { unseen: false, queueAhead: 0 })
+        : current,
     destroy() {
       destroyed = true;
       unsubscribe?.();
       stopWatchingVisibility();
     },
+  };
+}
+
+/** What a kind's widget (an agent widget, MET-323) tells its dot beyond
+ *  the round's: its title, and whether it waits on the user's answer. */
+export type InteractionMinimapKind = {
+  /** Null for a widget the kind can't read: no dot. */
+  title(node: PMNode): string | null;
+  waits(node: PMNode): boolean;
+};
+
+/** A kind's widget on the minimap: the prompt widget's dot, titled by the
+ *  kind, which needs the user's answer while the widget waits on it. */
+export function interactionMinimapSource(
+  { prompts }: { prompts: PromptWidgetsApi },
+  kind: InteractionMinimapKind,
+): MinimapSource {
+  return {
+    entry: (node) => {
+      const blobId = (node.attrs.blobId as string | null) ?? null;
+      const title = kind.title(node);
+      if (title === null) return null;
+      return {
+        id: blobId ?? undefined,
+        title,
+        standing: kind.waits(node) ? "waiting" : "answered",
+      };
+    },
+    observe: (handle, onChange) =>
+      observePrompt(prompts, handle, onChange, kind.waits),
   };
 }
 

@@ -55,6 +55,10 @@ export type MinimapEntryInfo = {
   id?: string;
   /** Short human handle shown in the hover tooltip. */
   title: string;
+  /** What of the dot's state the node itself holds (an agent widget's
+   *  answer), as a key: when an edit changes it, the rail reads the
+   *  observer's dot again — the observer hears only its own service. */
+  standing?: string;
 };
 
 export interface MinimapObserver {
@@ -90,6 +94,7 @@ export type MinimapEntry = {
   /** 0..1 position of the element within the document. */
   ratio: number;
   title: string;
+  standing?: string;
 };
 
 const TITLE_MAX_CHARS = 48;
@@ -142,6 +147,7 @@ export function deriveMinimapEntries(
       nodeTypeName: node.type.name,
       pos,
       title: dotTitle(info.title),
+      ...(info.standing === undefined ? {} : { standing: info.standing }),
     });
     return false;
   });
@@ -149,7 +155,7 @@ export function deriveMinimapEntries(
 }
 
 /** An entry before it is placed on the rail. */
-type Found = Pick<MinimapEntry, "observerKey" | "nodeTypeName" | "pos" | "title">;
+type Found = Pick<MinimapEntry, "observerKey" | "nodeTypeName" | "pos" | "title" | "standing">;
 
 function place(found: Found[], doc: PMNode): MinimapEntry[] {
   const size = Math.max(doc.content.size, 1);
