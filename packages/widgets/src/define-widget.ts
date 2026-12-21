@@ -96,7 +96,7 @@ export interface EditorWidgetDefinition<Options = unknown> {
    */
   minimap?: (services: Pick<WidgetRendererOptions, "prompts">) => MinimapSource;
   /**
-   * What revealing an instance does once it is in view, for a widget that
+   * What revealing an instance does besides showing it, for a widget that
    * is more than something to look at — the prompt takes the caret into its
    * composer. Called by the registry's `revealWidget` with the position of
    * the instance revealed (copies of one marker share an id, so the

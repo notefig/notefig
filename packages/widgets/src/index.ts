@@ -159,6 +159,7 @@ export {
   revealWidget,
   widgetMinimapExtension,
 } from "./registry";
+export { jumpToWidget } from "./widget-jump";
 export {
   deriveMinimapEntries,
   type MinimapDotState,

@@ -13,7 +13,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { isInteractionWidget, PROMPT_DRAFT_NODE_NAME, PROMPT_NODE_NAME } from "./node";
-import { findScroller } from "../minimap/rail-view";
+import { findScroller } from "../scroller";
 
 /**
  * Node types that a document can hold and still count as empty. The widget

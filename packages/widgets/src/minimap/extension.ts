@@ -15,8 +15,8 @@ import type { EditorView } from "@tiptap/pm/view";
 export interface WidgetMinimapOptions {
   sources: Record<string, MinimapSource>;
   /**
-   * What a dot's jump does once its element is scrolled into view, given
-   * the element's position — the registry's `revealWidget`, so a minimap
+   * Where a dot's jump puts the focus as it goes to its element, given the
+   * element's position — the registry's `revealWidget`, so a minimap
    * jump ends where every other reveal does (a prompt: its composer).
    */
   reveal?: (view: EditorView, pos: number) => void;

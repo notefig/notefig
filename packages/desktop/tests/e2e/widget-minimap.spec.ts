@@ -105,18 +105,32 @@ test.describe("widget minimap", () => {
     ).toHaveText("from the minimap");
   });
 
-  test("acting before the jump settles keeps the caret out of its composer", async ({ page }) => {
+  test("typing during the jump goes into the composer it lands in", async ({ page }) => {
     await openFileInTree(page, "doc.md");
     const dots = minimap(page).first().getByRole("button");
     await expect(dots).toHaveCount(2);
     await page.getByText("Filler line 2 keeps").click();
 
-    // A key while the smooth scroll is still under way: the user went
-    // elsewhere, so the jump doesn't take their caret when it lands.
+    // The caret goes there with the click, not once the scroll is over.
     await dots.last().click();
-    await page.keyboard.press("Shift");
-    await expect(page.locator('[data-blob-id="blob_mapbb"]').first()).toBeInViewport({ timeout: 5000 });
-    await page.waitForTimeout(3500);
-    expect(await caretInDraftOf(page, "blob_mapbb")).toBe(false);
+    await page.keyboard.type("early");
+    const widget = page.locator('[data-blob-id="blob_mapbb"]').first();
+    await expect(widget.locator("[data-prompt-draft]").first()).toHaveText("early");
+    await expect(widget).toBeInViewport({ ratio: 1 });
+  });
+
+  test("a dot for a widget in view takes the caret there without scrolling", async ({ page }) => {
+    await openFileInTree(page, "doc.md");
+    const dots = minimap(page).first().getByRole("button");
+    await expect(dots).toHaveCount(2);
+    await page.getByText("Filler line 2 keeps").click();
+    const scrollTop = () =>
+      page.locator(".tiptap-editor-wrapper").locator("visible=true").first().evaluate((el) => el.scrollTop);
+    const before = await scrollTop();
+
+    await dots.first().click();
+    await expect.poll(() => caretInDraftOf(page, "blob_mapaa")).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await scrollTop()).toBe(before);
   });
 });
