@@ -567,13 +567,13 @@ test.describe("prompt widget navigation", () => {
     await expect.poll(activeBlob).toBe("blob_c");
   });
 
-  test("a jump centers the widget in the viewport, not on an edge (MET-286)", async ({
+  test("a jump to a far widget centers it in the viewport, not on an edge (MET-286)", async ({
     page,
   }) => {
-    // Widgets a viewport or more apart, with enough content after the last
+    // Widgets well over a viewport apart, with enough content after the last
     // one that centering is reachable (the scroll can't go past the end).
     const filler = (from: number, to: number) =>
-      Array.from({ length: to - from }, (_, i) => `filler line ${i}`);
+      Array.from({ length: to - from }, (_, i) => [`filler paragraph ${i}`, ""]).flat();
     await openHarness(page, {
       content: [
         "para one",
@@ -727,13 +727,14 @@ test.describe("prompt widget navigation", () => {
     const draft = await draftBox("blob_a");
     expect(draft!.height).toBeGreaterThan(frame);
 
-    // Jump away and back: the caret's line is what centers — the draft
-    // itself would center past its own caret, leaving it below the fold.
+    // Jump away and back: the end of the draft is what shows, its caret
+    // clear of the edges — the draft as a whole would center past its own
+    // caret, leaving it below the fold.
     // The card's height is still settling after the big insert, so the
     // landing is polled rather than read once.
     await page.keyboard.press("Alt+ArrowDown");
     await page.keyboard.press("Alt+ArrowUp");
-    const caretLandedCentered = () =>
+    const caretLandedInView = () =>
       page.evaluate(() => {
         const selection = document.getSelection();
         const widget = selection?.anchorNode?.parentElement?.closest(
@@ -750,11 +751,11 @@ test.describe("prompt widget navigation", () => {
         const s = scroller.getBoundingClientRect();
         return (
           widget.getAttribute("data-blob-id") === "blob_a" &&
-          Math.abs((caret.top + caret.bottom) / 2 - s.top - s.height / 2) <
-            s.height * 0.15
+          caret.top > s.top + 10 &&
+          caret.bottom < s.bottom - 10
         );
       });
-    await expect.poll(caretLandedCentered).toBe(true);
+    await expect.poll(caretLandedInView).toBe(true);
     // And the draft's start really is scrolled past — it was not centered
     // as a whole.
     expect((await draftBox("blob_a"))!.top).toBeLessThan(0);
@@ -809,5 +810,169 @@ test.describe("prompt widget navigation", () => {
     // top: the viewport stays around the removal.
     await page.waitForTimeout(600);
     expect((await scrollTop())!).toBeGreaterThanOrEqual(landed - 700);
+  });
+
+  /** Widget `id` against the document's scroller, and its scroll. */
+  const placeOf = (page: Page, id: string) =>
+    page.evaluate((id) => {
+      const widget = document.querySelector(`[data-type="ai-prompt"][data-blob-id="${id}"]`)!;
+      const draft = widget.querySelector("[data-prompt-draft]")!.getBoundingClientRect();
+      const scroller = document.querySelector(".tiptap-editor-wrapper")!;
+      const s = scroller.getBoundingClientRect();
+      const w = widget.getBoundingClientRect();
+      return {
+        top: w.top - s.top,
+        bottom: w.bottom - s.top,
+        draftTop: draft.top - s.top,
+        draftBottom: draft.bottom - s.top,
+        height: scroller.clientHeight,
+        scrollTop: scroller.scrollTop,
+      };
+    }, id);
+  const scrollTo = (page: Page, top: number) =>
+    page.evaluate((top) => {
+      document.querySelector(".tiptap-editor-wrapper")!.scrollTop = top;
+    }, top);
+  /** Records where the page is on each frame from now on. */
+  const recordScroll = async (page: Page) => {
+    await page.evaluate(() => {
+      const scroller = document.querySelector(".tiptap-editor-wrapper")!;
+      const tops: number[] = ((window as unknown as Record<string, number[]>).__tops = []);
+      const record = () => {
+        tops.push(scroller.scrollTop);
+        requestAnimationFrame(record);
+      };
+      record();
+    });
+    return () => page.evaluate(() => (window as unknown as Record<string, number[]>).__tops);
+  };
+  const paragraphs = (count: number) =>
+    Array.from({ length: count }, (_, i) => [`filler paragraph ${i}`, ""]).flat();
+  const prompt = (name: string) => [`<!-- notefig:prompt id="blob_${name}" task="task_${name}" -->`, ""];
+  const caretIn = (page: Page, id: string) =>
+    expect.poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getSelection()
+            ?.anchorNode?.parentElement?.closest('[data-type="ai-prompt"]')
+            ?.getAttribute("data-blob-id") ?? null,
+      ),
+    ).toBe(id);
+
+  test("a jump to a widget in view leaves the page where it is (MET-325)", async ({ page }) => {
+    await openHarness(page, {
+      content: ["para one", "", ...paragraphs(20), ...prompt("a"), "between", "", ...prompt("b"), ...paragraphs(60)].join("\n"),
+    });
+    await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(2);
+    await page.locator(".ProseMirror p", { hasText: "para one" }).first().click();
+    const first = await placeOf(page, "blob_a");
+    // Both in view, the first right at the top edge: centering would move.
+    await scrollTo(page, first.scrollTop + first.top - 4);
+    const before = (await placeOf(page, "blob_a")).scrollTop;
+    const tops = await recordScroll(page);
+    await page.keyboard.press("Alt+ArrowDown");
+    await caretIn(page, "blob_a");
+    await page.keyboard.press("Alt+ArrowDown");
+    await caretIn(page, "blob_b");
+    await page.waitForTimeout(500);
+    for (const top of await tops()) expect(Math.abs(top - before)).toBeLessThanOrEqual(1);
+  });
+
+  test("a jump to a widget near by glides only as far as shows it whole (MET-325)", async ({ page }) => {
+    await openHarness(page, {
+      content: ["para one", "", ...paragraphs(60), ...prompt("a"), ...paragraphs(60)].join("\n"),
+    });
+    await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(1);
+    await page.locator(".ProseMirror p", { hasText: "para one" }).first().click();
+    const start = await placeOf(page, "blob_a");
+    // Just under the fold.
+    const from = Math.round(start.scrollTop + start.top - start.height - 40);
+    expect(from).toBeGreaterThan(0);
+    await scrollTo(page, from);
+    const tops = await recordScroll(page);
+    await page.keyboard.press("Alt+ArrowDown");
+    await caretIn(page, "blob_a");
+    await page.waitForTimeout(700);
+    const landed = await placeOf(page, "blob_a");
+    // Whole, a tenth of the viewport clear of the bottom edge.
+    expect(Math.abs(landed.height - landed.bottom - landed.height * 0.1)).toBeLessThanOrEqual(2);
+    // On the way: forward only, through places between.
+    const path = await tops();
+    expect(path.every((top, i) => i === 0 || top >= path[i - 1] - 1)).toBe(true);
+    expect(path.some((top) => top > from + 5 && top < landed.scrollTop - 5)).toBe(true);
+  });
+
+  test("a widget taller than the viewport lands with its input in view, from above and below (MET-325)", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 420 });
+    await openHarness(page, {
+      content: ["para one", "", ...paragraphs(40), ...prompt("a"), ...paragraphs(40), "para last", ""].join("\n"),
+    });
+    await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(1);
+    // A tall answer above the input, as a card shows one.
+    await page.evaluate(() => {
+      const style = document.createElement("style");
+      style.textContent = '[data-type="ai-prompt"] { display: block; padding-top: 900px; }';
+      document.head.append(style);
+    });
+    const inputShows = async () => {
+      await caretIn(page, "blob_a");
+      await page.waitForTimeout(700);
+      const at = await placeOf(page, "blob_a");
+      expect(at.bottom - at.top).toBeGreaterThan(at.height);
+      expect(at.draftTop).toBeGreaterThanOrEqual(-1);
+      expect(at.draftBottom).toBeLessThanOrEqual(at.height + 1);
+      // The rest of the viewport is the widget's.
+      expect(at.top).toBeLessThanOrEqual(1);
+      expect(at.bottom).toBeGreaterThanOrEqual(at.height - 1);
+    };
+    await page.locator(".ProseMirror p", { hasText: "para one" }).first().click();
+    await page.keyboard.press("Alt+ArrowDown");
+    await inputShows();
+    await page.locator(".ProseMirror p", { hasText: "para last" }).click();
+    await page.keyboard.press("Alt+ArrowUp");
+    await inputShows();
+  });
+
+  test("the wheel takes the page over from a jump (MET-325)", async ({ page }) => {
+    await openHarness(page, {
+      content: ["para one", "", ...paragraphs(200), ...prompt("a"), ...paragraphs(40)].join("\n"),
+    });
+    await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(1);
+    await page.locator(".ProseMirror p", { hasText: "para one" }).first().click();
+    // The wheel turns as soon as the page has moved.
+    await page.evaluate(() => {
+      const scroller = document.querySelector(".tiptap-editor-wrapper")!;
+      scroller.addEventListener(
+        "scroll",
+        () => {
+          scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+          (window as unknown as Record<string, number>).__stoppedAt = scroller.scrollTop;
+        },
+        { once: true },
+      );
+    });
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForTimeout(700);
+    const at = await placeOf(page, "blob_a");
+    const stoppedAt = await page.evaluate(() => (window as unknown as Record<string, number>).__stoppedAt);
+    expect(at.scrollTop).toBe(stoppedAt);
+    expect(at.top).toBeGreaterThan(at.height);
+  });
+
+  test("with reduced motion a jump moves at once (MET-325)", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openHarness(page, {
+      content: ["para one", "", ...paragraphs(200), ...prompt("a"), ...paragraphs(40)].join("\n"),
+    });
+    await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(1);
+    await page.locator(".ProseMirror p", { hasText: "para one" }).first().click();
+    const tops = await recordScroll(page);
+    await page.keyboard.press("Alt+ArrowDown");
+    await caretIn(page, "blob_a");
+    await page.waitForTimeout(500);
+    const landed = (await placeOf(page, "blob_a")).scrollTop;
+    expect(landed).toBeGreaterThan(1000);
+    expect((await tops()).filter((top) => top > 5 && top < landed - 5)).toEqual([]);
   });
 });

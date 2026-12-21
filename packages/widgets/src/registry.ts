@@ -70,7 +70,7 @@ export function widgetRendererNodes(options: {
 }
 
 /**
- * Finish revealing the widget instance at `pos`, already in view: run its
+ * Reveal the widget instance at `pos`, beyond bringing it into view: run its
  * widget's `reveal` slot (the prompt focuses its composer). Every way to
  * reveal a widget ends here — the host's go-to-location and the minimap —
  * so what revealing means is declared once, by the widget. False when no

@@ -26,7 +26,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Mappable } from "@tiptap/pm/transform";
 import { eachCodeBlock, touchesCode } from "../code-blocks";
-import { findScroller } from "../minimap/rail-view";
+import { findScroller } from "../scroller";
 import { controlChordOf, runBlockControl, setControlKeys, type ControlChord } from "../block-controls/controls";
 import "./extension.css";
 
