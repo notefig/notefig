@@ -2,7 +2,7 @@
  *  over a viewport 1000 high in a document 10000 tall. The glide itself
  *  needs a real layout: desktop's tests/editor/markdown-editor.spec.ts. */
 import { describe, expect, it } from "vitest";
-import { isFar, jumpTarget, nearestScroll, wheelTurns, type Extent, type JumpLayout } from "../widget-jump";
+import { isFar, jumpTarget, nearestScroll, wheelHold, type Extent, type JumpLayout } from "../widget-jump";
 
 const layout = (widget: Extent, input: Extent | null = null): JumpLayout => ({
   widget,
@@ -91,19 +91,23 @@ it("following a card that grows after landing goes only as far as it grew", () =
 });
 
 describe("the wheel during a jump", () => {
-  it("is not the user's while an earlier flick runs out", () => {
-    const turns = wheelTurns(1000);
-    expect([[40, 1010], [31, 1026], [31, 1042], [12, 1058], [1, 1074]].map(([y, at]) => turns(y, at))).not.toContain(true);
+  /** Which events are held: [deltaY, timeStamp, landed]. */
+  const held = (events: Array<[number, number, boolean]>) => {
+    const holds = wheelHold();
+    return events.map(([deltaY, timeStamp, landed]) => holds({ deltaY, timeStamp }, landed));
+  };
+
+  it("is held while the page glides, a merged event of a flick's tail too", () => {
+    expect(held([[48, 10, false], [35, 26, false], [64, 90, false], [-20, 300, false]])).toEqual([true, true, true, true]);
   });
 
-  it("is once it is turned after a pause, or harder", () => {
-    expect(wheelTurns(1000)(4, 1150)).toBe(true);
-    const turns = wheelTurns(1000);
-    expect(turns(5, 1010)).toBe(false);
-    expect(turns(9, 1026)).toBe(true);
+  it("after landing, is held only while the tail runs out", () => {
+    expect(held([[40, 10, false], [30, 26, true], [12, 42, true], [1, 58, true]])).toEqual([true, true, true, true]);
+    expect(held([[40, 10, false], [40, 26, true]])).toEqual([true, false]); // a steady scroll
+    expect(held([[40, 10, false], [30, 200, true]])).toEqual([true, false]); // after a pause
   });
 
-  it("sideways is no turn", () => {
-    expect(wheelTurns(1000)(0, 1500)).toBe(false);
+  it("first turned after landing, is the user's", () => {
+    expect(held([[3, 500, true]])).toEqual([false]);
   });
 });

@@ -942,41 +942,46 @@ test.describe("prompt widget navigation", () => {
     await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(1);
     await page.locator(".ProseMirror p", { hasText: "para one" }).first().click();
   };
-  /** Turns the wheel once the page has begun to move, `after` ms later. */
-  const wheelMidJump = (page: Page, deltaY: number, after: number) =>
-    page.evaluate(
-      ({ deltaY, after }) => {
-        const scroller = document.querySelector(".tiptap-editor-wrapper")!;
-        const turn = () => {
-          scroller.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-          (window as unknown as Record<string, number>).__wheeledAt = scroller.scrollTop;
-        };
-        scroller.addEventListener("scroll", () => (after ? setTimeout(turn, after) : turn()), { once: true });
-      },
-      { deltaY, after },
-    );
-  const wheeledAt = (page: Page) =>
-    page.evaluate(() => (window as unknown as Record<string, number>).__wheeledAt);
-
-  test("turning the wheel takes the page over from a jump (MET-325)", async ({ page }) => {
-    await openFarWidget(page);
-    await wheelMidJump(page, 100, 120);
-    await page.keyboard.press("Alt+ArrowDown");
-    await page.waitForTimeout(700);
+  const inView = async (page: Page) => {
     const at = await placeOf(page, "blob_a");
-    expect(at.scrollTop).toBe(await wheeledAt(page));
-    expect(at.top).toBeGreaterThan(at.height / 2);
+    return at.top >= 0 && at.bottom <= at.height;
+  };
+
+  test("the wheel, a flick's tail say, doesn't strand a jump, and is free after it (MET-325)", async ({ page }) => {
+    await openFarWidget(page);
+    await page.locator(".tiptap-editor-wrapper").hover();
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.mouse.wheel(0, 3);
+    await page.waitForTimeout(400);
+    expect(await inView(page)).toBe(true);
+    // Landed, with the card still followed: the page is the wheel's.
+    await page.mouse.wheel(0, -900);
+    await expect.poll(() => inView(page)).toBe(false);
+    await page.waitForTimeout(700);
+    expect(await inView(page)).toBe(false);
   });
 
-  test("the tail of an earlier flick doesn't end a jump (MET-325)", async ({ page }) => {
+  test("leaving a widget selected as a block isn't pulled back as its card grows (MET-325)", async ({ page }) => {
     await openFarWidget(page);
-    await wheelMidJump(page, 3, 0);
+    // Its round running: no draft to take the caret.
+    await page.addStyleTag({ content: "[data-prompt-draft] { display: none !important; }" });
     await page.keyboard.press("Alt+ArrowDown");
-    await page.waitForTimeout(700);
-    expect(await wheeledAt(page)).toBeGreaterThan(0);
-    const at = await placeOf(page, "blob_a");
-    expect(at.top).toBeGreaterThan(0);
-    expect(at.bottom).toBeLessThan(at.height);
+    await expect.poll(() => inView(page)).toBe(true);
+    // The page has landed once it has held still a moment.
+    await page.waitForTimeout(150);
+    const atEnd = await page.evaluate(async () => {
+      const scroller = document.querySelector(".tiptap-editor-wrapper")!;
+      const { editor } = document.querySelector(".ProseMirror") as unknown as {
+        editor: { commands: { setTextSelection(pos: number): void }; state: { doc: { content: { size: number } } } };
+      };
+      document.querySelector(".ProseMirror")!.dispatchEvent(new KeyboardEvent("keydown", { key: "F9", bubbles: true }));
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      scroller.scrollTop = scroller.scrollHeight;
+      document.querySelector<HTMLElement>('[data-type="ai-prompt"]')!.style.paddingBottom = "30px";
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    });
+    expect(atEnd).toBeLessThanOrEqual(60);
   });
 
   test("a key that goes elsewhere during a jump wins (MET-325)", async ({ page }) => {

@@ -10,6 +10,7 @@
  * - Taller than the viewport: its input in view, the rest of the viewport
  *   filled with the widget.
  */
+import type { Selection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { findScroller } from "./scroller";
 
@@ -109,25 +110,25 @@ const FOLLOW_MS = 1000;
 
 const MODIFIERS = new Set(["Alt", "Control", "Meta", "Shift"]);
 /** Keys that scroll the page and leave the caret where it is. */
-const SCROLLS_PAGE = new Set(["PageUp", "PageDown"]);
+const SCROLLS_PAGE = new Set(["PageUp", "PageDown", "Home", "End"]);
 
 /** Wheel events closer together than this are one gesture. */
 const GESTURE_GAP_MS = 100;
 
 /**
- * Tells the user turning the wheel from the tail of a flick made before the
- * jump: a trackpad's momentum sends wheel events for up to a second, ever
- * weaker. A turn comes after a pause, or gets stronger.
+ * Whether a wheel event during a jump is held back from the page. All are
+ * while it glides, at most 300ms: whether one is the user's or the momentum
+ * of a flick made before can't be told apart in that time, and the caret is
+ * already there. Once landed, only what goes on weakening without a pause
+ * is momentum; anything else is the user's.
  */
-export function wheelTurns(jumpedAt: number): (deltaY: number, now: number) => boolean {
-  let lastAt = jumpedAt;
-  let strength = Infinity;
-  return (deltaY, now) => {
-    if (deltaY === 0) return false;
-    const turned = now - lastAt > GESTURE_GAP_MS || Math.abs(deltaY) > strength;
-    lastAt = now;
-    strength = Math.abs(deltaY);
-    return turned;
+export function wheelHold(): (event: { deltaY: number; timeStamp: number }, landed: boolean) => boolean {
+  let held: { strength: number; at: number } | null = null;
+  return ({ deltaY, timeStamp }, landed) => {
+    const strength = Math.abs(deltaY);
+    if (landed && !(held && timeStamp - held.at < GESTURE_GAP_MS && strength < held.strength)) return false;
+    held = { strength, at: timeStamp };
+    return true;
   };
 }
 
@@ -160,10 +161,14 @@ function glide(view: EditorView, scroller: HTMLElement, widget: HTMLElement, fro
   let landedAt: number | null = null;
   let hurried = duration === 0;
 
-  /** Whether the caret, landed in the widget, has since gone elsewhere. */
-  const caretInside = () => widget.contains(view.domAtPos(view.state.selection.from).node);
-  const landedInside = caretInside();
-  const caretLeft = () => landedInside && !caretInside();
+  /** The selection as the last key went down. */
+  let atKey: Selection | null = null;
+  /** Whether a key has taken the caret (or the block selection) elsewhere. */
+  const caretLeft = () => {
+    const { selection } = view.state;
+    if (!atKey || selection.eq(atKey)) return false;
+    return view.nodeDOM(selection.from) !== widget && !widget.contains(view.domAtPos(selection.from).node);
+  };
 
   /** One frame on the way. Aimed anew each time: the layout may move. */
   const approach = (now: number) => {
@@ -197,6 +202,7 @@ function glide(view: EditorView, scroller: HTMLElement, widget: HTMLElement, fro
   /** A key acts on where the jump goes, not on somewhere along the way. */
   const onKey = (event: KeyboardEvent) => {
     if (MODIFIERS.has(event.key)) return;
+    atKey = view.state.selection;
     if (landedAt === null) {
       scroller.scrollTop = jumpTarget(from, last, far);
       // Taking the focus may scroll until the first frame, which then lands
@@ -206,11 +212,11 @@ function glide(view: EditorView, scroller: HTMLElement, widget: HTMLElement, fro
     }
     if (SCROLLS_PAGE.has(event.key)) stop();
   };
-  const turns = wheelTurns(performance.now());
+  const holds = wheelHold();
   const onWheel = (event: WheelEvent) => {
-    if (turns(event.deltaY, performance.now())) stop();
-    // The tail of an earlier flick would carry the page past the widget.
-    else if (event.deltaY !== 0 && event.cancelable) event.preventDefault();
+    if (event.deltaY === 0) return;
+    if (!holds(event, landedAt !== null)) stop();
+    else if (event.cancelable) event.preventDefault();
   };
   const stop = () => {
     cancelAnimationFrame(frame);
