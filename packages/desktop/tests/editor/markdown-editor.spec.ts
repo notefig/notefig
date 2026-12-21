@@ -934,30 +934,97 @@ test.describe("prompt widget navigation", () => {
     await inputShows();
   });
 
-  test("the wheel takes the page over from a jump (MET-325)", async ({ page }) => {
+  /** A document with its one widget far down, the caret at the top. */
+  const openFarWidget = async (page: Page) => {
     await openHarness(page, {
-      content: ["para one", "", ...paragraphs(200), ...prompt("a"), ...paragraphs(40)].join("\n"),
+      content: ["para one", "", ...paragraphs(200), ...prompt("a"), ...paragraphs(40), "para last", ""].join("\n"),
     });
     await expect(page.locator('[data-type="ai-prompt"]')).toHaveCount(1);
     await page.locator(".ProseMirror p", { hasText: "para one" }).first().click();
-    // The wheel turns as soon as the page has moved.
-    await page.evaluate(() => {
-      const scroller = document.querySelector(".tiptap-editor-wrapper")!;
-      scroller.addEventListener(
-        "scroll",
-        () => {
-          scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
-          (window as unknown as Record<string, number>).__stoppedAt = scroller.scrollTop;
-        },
-        { once: true },
-      );
-    });
+  };
+  /** Turns the wheel once the page has begun to move, `after` ms later. */
+  const wheelMidJump = (page: Page, deltaY: number, after: number) =>
+    page.evaluate(
+      ({ deltaY, after }) => {
+        const scroller = document.querySelector(".tiptap-editor-wrapper")!;
+        const turn = () => {
+          scroller.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+          (window as unknown as Record<string, number>).__wheeledAt = scroller.scrollTop;
+        };
+        scroller.addEventListener("scroll", () => (after ? setTimeout(turn, after) : turn()), { once: true });
+      },
+      { deltaY, after },
+    );
+  const wheeledAt = (page: Page) =>
+    page.evaluate(() => (window as unknown as Record<string, number>).__wheeledAt);
+
+  test("turning the wheel takes the page over from a jump (MET-325)", async ({ page }) => {
+    await openFarWidget(page);
+    await wheelMidJump(page, 100, 120);
     await page.keyboard.press("Alt+ArrowDown");
     await page.waitForTimeout(700);
     const at = await placeOf(page, "blob_a");
-    const stoppedAt = await page.evaluate(() => (window as unknown as Record<string, number>).__stoppedAt);
-    expect(at.scrollTop).toBe(stoppedAt);
-    expect(at.top).toBeGreaterThan(at.height);
+    expect(at.scrollTop).toBe(await wheeledAt(page));
+    expect(at.top).toBeGreaterThan(at.height / 2);
+  });
+
+  test("the tail of an earlier flick doesn't end a jump (MET-325)", async ({ page }) => {
+    await openFarWidget(page);
+    await wheelMidJump(page, 3, 0);
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForTimeout(700);
+    expect(await wheeledAt(page)).toBeGreaterThan(0);
+    const at = await placeOf(page, "blob_a");
+    expect(at.top).toBeGreaterThan(0);
+    expect(at.bottom).toBeLessThan(at.height);
+  });
+
+  test("a key that goes elsewhere during a jump wins (MET-325)", async ({ page }) => {
+    await openFarWidget(page);
+    // ⌘/Ctrl+End, as an app key would do it, once the page is moving.
+    await page.evaluate(() => {
+      const scroller = document.querySelector(".tiptap-editor-wrapper")!;
+      const { editor } = document.querySelector(".ProseMirror") as unknown as {
+        editor: { commands: { setTextSelection(pos: number): void }; state: { doc: { content: { size: number } } } };
+      };
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "F9") return;
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        scroller.scrollTop = scroller.scrollHeight;
+      });
+      const start = () => {
+        if (scroller.scrollTop < 5) return void requestAnimationFrame(start);
+        document.querySelector(".ProseMirror")!.dispatchEvent(new KeyboardEvent("keydown", { key: "F9", bubbles: true }));
+      };
+      start();
+    });
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForTimeout(700);
+    const atEnd = await page.evaluate(() => {
+      const scroller = document.querySelector(".tiptap-editor-wrapper")!;
+      return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    });
+    expect(atEnd).toBeLessThanOrEqual(1);
+  });
+
+  test("a tall widget asking for permission lands with the ask in view (MET-325)", async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 420 });
+    await openFarWidget(page);
+    // A running round, faked on the card: its draft row hidden, the ask
+    // under a long answer.
+    await page.evaluate(() => {
+      const widget = document.querySelector('[data-type="ai-prompt"]')!;
+      const style = document.createElement("style");
+      style.textContent = "[data-prompt-draft] { display: none !important; } #ask { height: 60px; margin-top: 900px; }";
+      document.head.append(style);
+      const ask = document.createElement("div");
+      ask.id = "ask";
+      ask.setAttribute("data-permission-card", "");
+      widget.append(ask);
+    });
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForTimeout(700);
+    await expect(page.locator("#ask")).toBeInViewport({ ratio: 1 });
   });
 
   test("with reduced motion a jump moves at once (MET-325)", async ({ page }) => {

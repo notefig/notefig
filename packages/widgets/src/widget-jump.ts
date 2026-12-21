@@ -76,7 +76,7 @@ export function isFar(from: number, layout: JumpLayout): boolean {
 
 /** The widget's draft or, while a running round hides that, the permission
  *  it asks for. */
-const INPUTS = ["[data-prompt-draft]", '[data-permission-pending="true"]'];
+const INPUTS = ["[data-prompt-draft]", "[data-permission-card]"];
 
 const isShown = (element: Element) => element.getClientRects().length > 0;
 
@@ -107,9 +107,29 @@ const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const SETTLE_MS = 350;
 const FOLLOW_MS = 1000;
 
-/** The user taking the scroll over. */
-const TAKES_OVER = ["pointerdown", "wheel", "touchstart"] as const;
 const MODIFIERS = new Set(["Alt", "Control", "Meta", "Shift"]);
+/** Keys that scroll the page and leave the caret where it is. */
+const SCROLLS_PAGE = new Set(["PageUp", "PageDown"]);
+
+/** Wheel events closer together than this are one gesture. */
+const GESTURE_GAP_MS = 100;
+
+/**
+ * Tells the user turning the wheel from the tail of a flick made before the
+ * jump: a trackpad's momentum sends wheel events for up to a second, ever
+ * weaker. A turn comes after a pause, or gets stronger.
+ */
+export function wheelTurns(jumpedAt: number): (deltaY: number, now: number) => boolean {
+  let lastAt = jumpedAt;
+  let strength = Infinity;
+  return (deltaY, now) => {
+    if (deltaY === 0) return false;
+    const turned = now - lastAt > GESTURE_GAP_MS || Math.abs(deltaY) > strength;
+    lastAt = now;
+    strength = Math.abs(deltaY);
+    return turned;
+  };
+}
 
 /** Ends the jump under way in a scroller. */
 const underWay = new WeakMap<HTMLElement, () => void>();
@@ -126,10 +146,10 @@ export function jumpToWidget(view: EditorView, pos: number, land: () => void): v
   const from = scroller.scrollTop;
   land();
   const widget = view.nodeDOM(pos);
-  if (widget instanceof HTMLElement && isShown(widget)) glide(scroller, widget, from);
+  if (widget instanceof HTMLElement && isShown(widget)) glide(view, scroller, widget, from);
 }
 
-function glide(scroller: HTMLElement, widget: HTMLElement, from: number): void {
+function glide(view: EditorView, scroller: HTMLElement, widget: HTMLElement, from: number): void {
   // Taking the focus may have scrolled.
   scroller.scrollTop = from;
   let last = measure(scroller, widget);
@@ -139,6 +159,11 @@ function glide(scroller: HTMLElement, widget: HTMLElement, from: number): void {
   let startedAt: number | null = null;
   let landedAt: number | null = null;
   let hurried = duration === 0;
+
+  /** Whether the caret, landed in the widget, has since gone elsewhere. */
+  const caretInside = () => widget.contains(view.domAtPos(view.state.selection.from).node);
+  const landedInside = caretInside();
+  const caretLeft = () => landedInside && !caretInside();
 
   /** One frame on the way. Aimed anew each time: the layout may move. */
   const approach = (now: number) => {
@@ -160,8 +185,8 @@ function glide(scroller: HTMLElement, widget: HTMLElement, from: number): void {
   };
 
   let frame = requestAnimationFrame(function step(now) {
-    // Deleted, or its tab hidden: nothing left to go to.
-    if (!isShown(widget)) return stop();
+    // Nothing left to go to, or the user is elsewhere.
+    if (view.isDestroyed || !isShown(widget) || caretLeft()) return stop();
     const before = last;
     last = measure(scroller, widget);
     if (landedAt === null) approach(now);
@@ -169,20 +194,35 @@ function glide(scroller: HTMLElement, widget: HTMLElement, from: number): void {
     frame = requestAnimationFrame(step);
   });
 
-  /** A key acts on where the jump goes, not on somewhere along the way. The
-   *  next frame lands there again: taking the focus may scroll until then. */
+  /** A key acts on where the jump goes, not on somewhere along the way. */
   const onKey = (event: KeyboardEvent) => {
-    if (landedAt !== null || MODIFIERS.has(event.key)) return;
-    scroller.scrollTop = jumpTarget(from, last, far);
-    hurried = true;
+    if (MODIFIERS.has(event.key)) return;
+    if (landedAt === null) {
+      scroller.scrollTop = jumpTarget(from, last, far);
+      // Taking the focus may scroll until the first frame, which then lands
+      // there again; after it, what the key scrolls to stands.
+      if (startedAt === null) hurried = true;
+      else landedAt = performance.now();
+    }
+    if (SCROLLS_PAGE.has(event.key)) stop();
+  };
+  const turns = wheelTurns(performance.now());
+  const onWheel = (event: WheelEvent) => {
+    if (turns(event.deltaY, performance.now())) stop();
+    // The tail of an earlier flick would carry the page past the widget.
+    else if (event.deltaY !== 0 && event.cancelable) event.preventDefault();
   };
   const stop = () => {
     cancelAnimationFrame(frame);
-    for (const type of TAKES_OVER) document.removeEventListener(type, stop, true);
+    scroller.removeEventListener("pointerdown", stop, true);
+    scroller.removeEventListener("touchstart", stop, true);
+    scroller.removeEventListener("wheel", onWheel, true);
     document.removeEventListener("keydown", onKey, true);
     underWay.delete(scroller);
   };
-  for (const type of TAKES_OVER) document.addEventListener(type, stop, true);
+  scroller.addEventListener("pointerdown", stop, true);
+  scroller.addEventListener("touchstart", stop, { capture: true, passive: true });
+  scroller.addEventListener("wheel", onWheel, { capture: true, passive: false });
   document.addEventListener("keydown", onKey, true);
   underWay.set(scroller, stop);
 }
