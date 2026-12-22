@@ -4,9 +4,8 @@
  * document moves on — the way a comment anchor follows its text.
  *
  * - A transaction carrying PROMPT_CHANGE_META is a session's edit: every
- *   range its steps touched becomes a change of that session.
- * - A transaction carrying `clearPromptChangesTr`'s meta drops a session's
- *   changes: the user is done reviewing them.
+ *   range its steps touched becomes a change of that session. A write from
+ *   a new turn replaces what the session's earlier turns changed here.
  * - Every other document change only maps what is recorded. A span whose
  *   content is deleted or overwritten collapses and is dropped — once the
  *   text is gone there is nothing left to review.
@@ -40,15 +39,6 @@ export const promptChangesKey = new PluginKey<readonly PromptChange[]>(
 );
 
 const RELOAD_META = "reload";
-
-/** Drop every change `taskId` made in this document: reviewed. Kept out of
- *  the undo history — it is the review's, not the document's. */
-export function clearPromptChangesTr(state: EditorState, taskId: string): Transaction {
-  return state.tr
-    .setMeta(promptChangesKey, { clear: taskId })
-    .setMeta(UI_ONLY_TRANSACTION_META, true)
-    .setMeta("addToHistory", false);
-}
 
 /** The changes the editor state currently holds (empty without the plugin). */
 export function promptChangesOf(state: EditorState): readonly PromptChange[] {
@@ -173,7 +163,8 @@ function recordWrite(
   tr: Transaction,
   writer: PromptChangeAttribution,
 ): PromptChange[] {
-  const own = changes.filter((change) => change.taskId === writer.taskId);
+  const own = changes.filter((change) => change.taskId === writer.taskId && change.turnId === writer.turnId);
+  // The session's earlier turns are gone: what it changed then is replaced.
   const others = changes.filter((change) => change.taskId !== writer.taskId);
   const spans = toTextSpans(
     withoutWidgets(mergeSpans([...own, ...touchedSpans(tr)]), tr.doc),
@@ -181,7 +172,7 @@ function recordWrite(
   );
   return [
     ...others,
-    ...spans.map((span) => ({ taskId: writer.taskId, from: span.from, to: span.to })),
+    ...spans.map((span) => ({ ...writer, from: span.from, to: span.to })),
   ];
 }
 
@@ -280,13 +271,8 @@ export function promptChangeTrackingPlugin(
       init: (_config, state) =>
         fitToDoc(checked(documentPath, state.doc, review), state.doc),
       apply(tr, changes, _oldState, newState) {
-        const meta = tr.getMeta(promptChangesKey) as typeof RELOAD_META | { clear: string } | undefined;
-        if (meta === RELOAD_META) {
+        if (tr.getMeta(promptChangesKey) === RELOAD_META) {
           return fitToDoc(review.changes(documentPath), newState.doc);
-        }
-        if (meta) {
-          const kept = changes.filter((change) => change.taskId !== meta.clear);
-          return kept.length === changes.length ? changes : kept;
         }
         return applyPromptChanges(changes, tr);
       },

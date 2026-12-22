@@ -51,6 +51,35 @@ async function scrollToEnd(page: Page) {
 test.describe("pinned session", () => {
   test.setTimeout(90_000);
 
+  test("stuck to the bottom, it folds to a closed strip clear of the status bar", async ({ page }) => {
+    const workspacePath = "/workspace/widget-pin-bottom";
+    await setupTestDatabase(page, "widget-pin-bottom");
+    // Headings first: the widget is summoned at the first paragraph, below
+    // the fold.
+    const doc =
+      Array.from({ length: 40 }, (_, i) => `## heading ${i + 1}`).join("\n\n") + "\n\nparagraph\n";
+    const editor = await openDocument(page, workspacePath, "notes.md", doc);
+    await scriptReplies(page);
+    const widget = await summonWidget(page, editor);
+    await sendWidgetPrompt(page, widget, "remember this");
+    await expect(widget).toContainText("Noted.", { timeout: 30_000 });
+
+    await editor.getByText("heading 1", { exact: true }).scrollIntoViewIfNeeded();
+    await expect(pinned(page)).toHaveAttribute("data-stuck", "bottom");
+    // Folded to its heading row, its whole box shows — the bottom corner
+    // too, which the status bar would cover at the pane's edge.
+    const shown = await pinned(page).evaluate((el) => {
+      const fold = parseFloat((el as HTMLElement).style.getPropertyValue("--seat-fold"));
+      const box = el.querySelector("[data-seat-card]")!.getBoundingClientRect();
+      const bottom = box.bottom - fold;
+      const at = (x: number) => document.elementFromPoint(x, bottom - 2)?.closest("[data-prompt-pinned]") === el;
+      // Inside the rounded corners: hit testing follows the clip.
+      return { fold, corners: [at(box.left + 20), at(box.right - 20)] };
+    });
+    expect(shown.fold).toBeGreaterThan(0);
+    expect(shown.corners).toEqual([true, true]);
+  });
+
   test("the widget you talked to follows you, folded, and goes back to its seat", async ({
     page,
   }) => {

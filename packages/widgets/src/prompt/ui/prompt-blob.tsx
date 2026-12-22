@@ -46,7 +46,11 @@ import { HeadingLine } from "./heading-line";
 import { pickedChipClass } from "./choice-chip";
 import { PermissionAsk } from "./permission-ask";
 import { AnimatedHeight } from "./animated-height";
-import { usePromptChangeNavigation } from "../change-navigator";
+import type { PromptReview } from "../change-store";
+import {
+  usePromptChangeNavigation,
+  type PromptChangeNavigation,
+} from "../change-navigator";
 import { SeatControls, SeatProvider, type Seat } from "./seat-controls";
 import { glideTo } from "../../widget-jump";
 import { usePromptWidgetHost } from "../host-context";
@@ -285,6 +289,7 @@ function usePromptBlobRound({
  * it finished (MET-308).
  */
 function usePromptBlobDisplay({
+  review,
   phase,
   widget,
   sortedEntries,
@@ -292,10 +297,12 @@ function usePromptBlobDisplay({
   task,
   pendingPermission,
 }: {
+  review: PromptReview;
   phase: BlobPhase;
   widget: PromptWidget;
   sortedEntries: AgentEntry[];
   taskTurns: AgentTurn[];
+  /** The bound session: its changes are drawn in its color. */
   task: AgentTaskRow | undefined;
   pendingPermission: boolean;
 }): PromptBlobDisplay {
@@ -321,6 +328,7 @@ function usePromptBlobDisplay({
     assistantTeaser:
       running && !compacting ? deriveLatestAssistantLine(sortedEntries) : null,
     queueAhead: queuePosition(phase, taskTurns, widget.boundTurnId),
+    changes: usePromptChangeNavigation(review, widget.boundTaskId, task?.colorSlot),
     sessionActivity: deriveSessionActivity({
       task,
       taskTurns,
@@ -626,6 +634,8 @@ interface PromptBlobDisplay extends OutcomeDisplay {
   activeToolLine: string | null;
   assistantTeaser: string | null;
   queueAhead: number;
+  /** The session's changes: per document, and whether they are shown. */
+  changes: PromptChangeNavigation;
   /** What the bound session is doing apart from this round (MET-284).
    *  Absent for a face with no session behind it (the marketing demo). */
   sessionActivity?: SessionActivity;
@@ -944,6 +954,7 @@ export function PromptBlobFace({
               display={display}
               task={task}
               boundTaskId={boundTaskId}
+              documentPath={documentPath}
               actions={actions}
             />
             <RemovalRefusedHint shown={rules?.removalRefused === true} />
@@ -1141,6 +1152,7 @@ function SettledState({
   display,
   task,
   boundTaskId,
+  documentPath,
   actions,
 }: {
   mark: React.ReactNode;
@@ -1148,6 +1160,7 @@ function SettledState({
   display: PromptBlobDisplay;
   task: AgentTaskRow | undefined;
   boundTaskId: string | null;
+  documentPath: string;
   actions: PromptBlobFaceActions;
 }) {
   if (phase === "done" || phase === "needs-answer") {
@@ -1167,6 +1180,8 @@ function SettledState({
         response={display.widgetResponse}
         fallbackText={display.summary}
         touchedFiles={display.touchedFiles}
+        documentPath={documentPath}
+        changes={display.changes}
         onOpenFile={(path, intent) => actions.openFile(path, intent)}
         session={task}
         sessionStatus={sessionStatusOf(display)}
@@ -1354,6 +1369,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement, aim: Aim) {
 
   const display = {
     ...usePromptBlobDisplay({
+      review: prompts.review,
       phase,
       widget,
       sortedEntries,
@@ -1483,19 +1499,11 @@ function useSeat({
   );
   const { boundTaskId } = widget;
   const aim = useAim(prompts, workspacePath, documentPath, boundTaskId);
-  const engage = useCallback(() => prompts.engage(blobId), [prompts, blobId]);
-  const changes = usePromptChangeNavigation({
-    review: prompts.review,
-    editor,
-    taskId: boundTaskId,
-    onStep: engage,
-  });
   const pinned = useSyncExternalStore(
     prompts.subscribePins,
     () => boundTaskId !== null && prompts.pinned(documentPath) === boundTaskId,
   );
   const seat: Seat = {
-    changes,
     pinned,
     aimed: aim.target,
     reply: replyHere(prompts, editor, blobId, widget),
@@ -2219,36 +2227,139 @@ export function ReferenceChip({
   );
 }
 
+/** What a touched-file chip does. "toggle": this document, where the
+ *  session changed something — the chip turns its changes on and off.
+ *  "open-highlighted": another document it changed — opening shows them
+ *  there. "open": no changes to show, the chip only opens the file. */
+type ChipAction = "toggle" | "open-highlighted" | "open";
+
+function chipAction(
+  path: string,
+  documentPath: string,
+  changes: PromptChangeNavigation | undefined,
+): ChipAction {
+  if (!changes?.counts.has(path)) return "open";
+  return path === documentPath ? "toggle" : "open-highlighted";
+}
+
 /** The documents a finished turn wrote to, each a shortcut back into the
- *  file. What it changed here is in the gutter and the heading's stepper. */
+ *  file — and the switch for showing what the session changed (see
+ *  `chipAction`). Its own component so the done face stays readable — that
+ *  face is already the branchiest part of the widget. */
 function TouchedFileChips({
   paths,
+  documentPath,
+  changes,
   onOpenFile,
 }: {
   paths: string[];
+  documentPath: string;
+  changes: PromptChangeNavigation | undefined;
   onOpenFile: (path: string, intent?: OpenIntent) => void;
 }) {
   const { t } = useTranslation();
   if (paths.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {paths.map((path) => (
-        <OpenInNewTabContextMenu
-          key={path}
-          label={t("openInNewTab")}
-          onOpenInNewTab={() => onOpenFile(path, "new-tab")}
-        >
-          <ControlButton
-            shape="tag"
-            title={path}
-            onClick={(event) => onOpenFile(path, openIntentOf(event))}
+      {paths.map((path) => {
+        const action = chipAction(path, documentPath, changes);
+        if (action === "open" || !changes) {
+          return (
+            <OpenInNewTabContextMenu
+              key={path}
+              label={t("openInNewTab")}
+              onOpenInNewTab={() => onOpenFile(path, "new-tab")}
+            >
+              <ControlButton
+                shape="tag"
+                title={path}
+                onClick={(event) => onOpenFile(path, openIntentOf(event))}
+              >
+                <FileText />
+                {basename(path)}
+              </ControlButton>
+            </OpenInNewTabContextMenu>
+          );
+        }
+        const chip = (
+          <ChangeChip
+            key={path}
+            path={path}
+            toggle={action === "toggle"}
+            changes={changes}
+            onOpenFile={onOpenFile}
+          />
+        );
+        // The toggle is this widget's own document, already in front.
+        if (action === "toggle") return chip;
+        return (
+          <OpenInNewTabContextMenu
+            key={path}
+            label={t("openInNewTab")}
+            onOpenInNewTab={() => {
+              changes.showChanges();
+              onOpenFile(path, "new-tab");
+            }}
           >
-            <FileText />
-            {basename(path)}
-          </ControlButton>
-        </OpenInNewTabContextMenu>
-      ))}
+            {chip}
+          </OpenInNewTabContextMenu>
+        );
+      })}
     </div>
+  );
+}
+
+/** A chip for a document the session changed: its dot, in the session's
+ *  colour, is filled while those changes are shown. */
+function ChangeChip({
+  path,
+  toggle,
+  changes,
+  onOpenFile,
+}: {
+  path: string;
+  toggle: boolean;
+  changes: PromptChangeNavigation;
+  onOpenFile: (path: string, intent?: OpenIntent) => void;
+}) {
+  const { t } = useTranslation();
+  const on = changes.reviewing;
+  return (
+    <ControlButton
+      shape="tag"
+      title={toggle ? t("promptChangesHighlight") : path}
+      aria-pressed={toggle ? on : undefined}
+      className={cn(
+        on && "bg-(--prompt-change)/15 text-foreground hover:bg-(--prompt-change)/25",
+      )}
+      // The dot and the tint take the colour of the session's gutter bars —
+      // the chip and the marks it shows read as one thing.
+      style={{ "--prompt-change": changes.color } as CSSProperties}
+      onClick={(event) => {
+        if (toggle) return changes.toggleReview();
+        changes.showChanges();
+        onOpenFile(path, openIntentOf(event));
+      }}
+    >
+      <ChangeDot on={on} />
+      {basename(path)}
+      {/* The dot says what the chip toggles to the eye; this says it to a
+          screen reader. aria-pressed carries on/off. */}
+      <span className="sr-only">{t("promptChangesHighlight")}</span>
+    </ControlButton>
+  );
+}
+
+function ChangeDot({ on }: { on: boolean }) {
+  return (
+    <span aria-hidden className="flex size-3 items-center justify-center">
+      <span
+        className={cn(
+          "size-2 rounded-full ring-[1.5px] ring-(--prompt-change) ring-inset transition-colors",
+          on ? "bg-(--prompt-change)" : "bg-transparent",
+        )}
+      />
+    </span>
   );
 }
 
@@ -2267,6 +2378,8 @@ export function DoneState({
   response,
   fallbackText,
   touchedFiles,
+  documentPath = "",
+  changes,
   onOpenFile,
   session,
   sessionStatus,
@@ -2283,6 +2396,10 @@ export function DoneState({
    *  agent didn't deliver a widget_respond response. */
   fallbackText: string | null;
   touchedFiles: string[];
+  /** The document this widget lives in: its chip toggles the changes. */
+  documentPath?: string;
+  /** The session's changes. Absent: every chip just opens its file. */
+  changes?: PromptChangeNavigation;
   onOpenFile: (path: string, intent?: OpenIntent) => void;
   /** The bound session: its tag ends the heading row, the way to its chat. */
   session?: SessionMark;
@@ -2307,7 +2424,12 @@ export function DoneState({
       }
     >
       {choices}
-      <TouchedFileChips paths={touchedFiles} onOpenFile={onOpenFile} />
+      <TouchedFileChips
+        paths={touchedFiles}
+        documentPath={documentPath}
+        changes={changes}
+        onOpenFile={onOpenFile}
+      />
     </WidgetResponseView>
   );
 }

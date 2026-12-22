@@ -1,7 +1,6 @@
 /**
- * The change gutter (MET-327): every session's bars, each in its session's
- * color, the pinned session's marked; a bar names its session and is a way
- * into its review.
+ * The change gutter: the bars of the one session under review, in its
+ * color; a bar names its session and hands its mark to `onPick`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Schema } from "@tiptap/pm/model";
@@ -22,25 +21,14 @@ const schema = new Schema({
 });
 const DOC_PATH = "/ws/notes.md";
 
-/** The slice of the service the gutter reads: pins and sessions. */
+/** The slice of the service the gutter reads: the review and sessions. */
 function fakePrompts(sessions: Record<string, SessionFacts>) {
-  let pinned: string | null = null;
-  const listeners = new Set<() => void>();
+  const review = createPromptReview(testReviewRanges());
   const prompts = {
-    pinned: () => pinned,
-    subscribePins: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    review,
     sessions: { get: (taskId: string) => sessions[taskId], subscribe: () => () => {} },
   } as unknown as PromptWidgetsApi;
-  return {
-    prompts,
-    pin(taskId: string | null) {
-      pinned = taskId;
-      for (const listener of [...listeners]) listener();
-    },
-  };
+  return { prompts, review };
 }
 
 let view: EditorView;
@@ -48,7 +36,6 @@ let fake: ReturnType<typeof fakePrompts>;
 let onPick: ReturnType<typeof vi.fn<(view: EditorView, mark: PromptChangeMark) => void>>;
 
 beforeEach(() => {
-  const review = createPromptReview(testReviewRanges());
   fake = fakePrompts({
     task_a: { title: "Fix intro", harnessId: "claude", colorSlot: 2 },
     task_b: { title: "Tidy", harnessId: "claude", colorSlot: 4 },
@@ -63,13 +50,13 @@ beforeEach(() => {
         schema.node("paragraph", null, schema.text("second")),
       ]),
       plugins: [
-        promptChangeTrackingPlugin(DOC_PATH, review),
-        promptChangeGutterPlugin(DOC_PATH, fake.prompts, onPick),
+        promptChangeTrackingPlugin(DOC_PATH, fake.review),
+        promptChangeGutterPlugin(fake.prompts, onPick),
       ],
     }),
   });
-  view.dispatch(view.state.tr.insertText("big ", 7).setMeta(PROMPT_CHANGE_META, { taskId: "task_a" }));
-  view.dispatch(view.state.tr.insertText("2", 18).setMeta(PROMPT_CHANGE_META, { taskId: "task_b" }));
+  view.dispatch(view.state.tr.insertText("big ", 7).setMeta(PROMPT_CHANGE_META, { taskId: "task_a", turnId: "trn_a" }));
+  view.dispatch(view.state.tr.insertText("2", 18).setMeta(PROMPT_CHANGE_META, { taskId: "task_b", turnId: "trn_b" }));
 });
 
 afterEach(() => {
@@ -80,29 +67,25 @@ afterEach(() => {
 const bars = () => [...document.querySelectorAll<HTMLElement>("[data-prompt-change-mark]")];
 
 describe("the change gutter", () => {
-  it("draws every session's bars, each in its session's color and named by it", () => {
+  it("draws only the reviewed session's bars, in its color and named by it", () => {
+    expect(bars()).toEqual([]);
+    fake.review.setReviewing("task_a");
     expect(
       bars().map((bar) => [
         bar.dataset.promptChangeMark,
         bar.style.getPropertyValue("--prompt-change"),
         bar.textContent,
       ]),
-    ).toEqual([
-      ["task_a", "hsl(var(--session-3))", "Fix intro"],
-      ["task_b", "hsl(var(--session-5))", "Tidy"],
-    ]);
-  });
-
-  it("marks the pinned session's bars, and follows the pin", () => {
-    expect(bars().filter((bar) => "pinned" in bar.dataset)).toEqual([]);
-    fake.pin("task_b");
-    expect(bars().filter((bar) => "pinned" in bar.dataset).map((bar) => bar.dataset.promptChangeMark)).toEqual([
-      "task_b",
-    ]);
+    ).toEqual([["task_a", "hsl(var(--session-3))", "Fix intro"]]);
+    fake.review.setReviewing("task_b");
+    expect(bars().map((bar) => bar.dataset.promptChangeMark)).toEqual(["task_b"]);
+    fake.review.setReviewing(null);
+    expect(bars()).toEqual([]);
   });
 
   it("hands a pressed bar's mark to onPick", () => {
-    const bar = bars()[1];
+    fake.review.setReviewing("task_b");
+    const bar = bars()[0];
     bar.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     expect(onPick).toHaveBeenCalledWith(view, { pos: Number(bar.dataset.pos), taskId: "task_b" });
   });

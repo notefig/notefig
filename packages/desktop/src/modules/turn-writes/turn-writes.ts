@@ -171,7 +171,7 @@ export function createTurnWrites({
     },
     attribute(path, contentHash) {
       const writer = writerOf(path, contentHash);
-      return writer ? { taskId: writer.taskId } : null;
+      return writer ? { taskId: writer.taskId, turnId: writer.turnId } : null;
     },
     track() {
       const report = (error: unknown) =>

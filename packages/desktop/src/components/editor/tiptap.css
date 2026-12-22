@@ -66,6 +66,11 @@
   --drag-handle-size: 1.75rem;
   --drag-handle-gutter: calc(var(--drag-handle-size) + 4px);
   padding-inline: calc(var(--change-bars) + var(--drag-handle-gutter));
+  /* The status bar (status-bar.tsx) floats over the pane's bottom corner:
+     a pinned widget stuck to the bottom edge sits above it (widgets'
+     seat.css). The bar is about 43px tall; the pane ends 12px above the
+     window's edge. */
+  --seat-inset-bottom: 2rem;
 }
 
 .tiptap-editor-wrapper .ProseMirror {

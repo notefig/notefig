@@ -110,6 +110,13 @@ function render(
             activeToolLine: null,
             assistantTeaser: null,
             queueAhead: 0,
+            changes: {
+              counts: new Map(),
+              reviewing: false,
+              color: "",
+              toggleReview: noop,
+              showChanges: noop,
+            },
             ...overrides.display,
           },
           actions,

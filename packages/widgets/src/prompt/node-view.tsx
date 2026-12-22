@@ -837,12 +837,12 @@ export const AiPromptNode = AiPromptNodeBase.extend<AiPromptNodeOptions>({
     const { options } = this;
     return [
       // What each session changed in this document — the tracking and
-      // its look are separate plugins on purpose. A bar is a way into its
-      // session's review: clicking one pins the session there.
+      // its look are separate plugins on purpose. Clicking a bar pins its
+      // session there.
       ...(options.filePath
         ? [
             promptChangeTrackingPlugin(options.filePath, options.prompts.review),
-            promptChangeGutterPlugin(options.filePath, options.prompts, (view, mark) => {
+            promptChangeGutterPlugin(options.prompts, (view, mark) => {
               options.prompts.pin(options.filePath!, mark.taskId);
               revealPromptChange(view, mark);
             }),

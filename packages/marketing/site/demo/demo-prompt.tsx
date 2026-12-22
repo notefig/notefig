@@ -237,13 +237,11 @@ const SUMMON = timeline<PromptState>(WRITING);
 /** The demo's turn writes nothing for real, so it has no changes to
  *  review: each touched file's chip just opens it. */
 const NO_CHANGES: PromptChangeNavigation = {
-  count: 0,
+  counts: new Map(),
   reviewing: false,
   color: "",
   toggleReview: noop,
   showChanges: noop,
-  index: null,
-  step: noop,
 };
 
 /** The widget's own derivations, run over the state's transcript: a done
@@ -259,7 +257,6 @@ function displayFor({ phase, entries, queueAhead }: PromptState) {
     activeToolLine: running ? deriveActiveToolLine(entries) : null,
     assistantTeaser: running ? deriveLatestAssistantLine(entries) : null,
     queueAhead,
-    changeCounts: new Map<string, number>(),
     changes: NO_CHANGES,
   };
 }

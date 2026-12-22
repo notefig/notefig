@@ -15,7 +15,6 @@ import {
   type SavedReviewRanges,
 } from "../change-store";
 import {
-  clearPromptChangesTr,
   documentFingerprint,
   promptChangeTrackingPlugin,
   promptChangesOf,
@@ -33,8 +32,8 @@ const schema = new Schema({
 });
 
 const DOC_PATH = "/ws/notes.md";
-const ROUND = { taskId: "task_a" };
-const OTHER = { taskId: "task_b" };
+const ROUND = { taskId: "task_a", turnId: "trn_1" };
+const OTHER = { taskId: "task_b", turnId: "trn_9" };
 
 /** The review store the plugin keeps its changes in — one per test. */
 let review: PromptReview;
@@ -69,7 +68,7 @@ const openAt = (documentPath: string, doc = docOf("hello world")) =>
     }),
   });
 
-function asRound(tr: Transaction, writer: { taskId: string } = ROUND): Transaction {
+function asRound(tr: Transaction, writer: { taskId: string; turnId: string } = ROUND): Transaction {
   return tr.setMeta(PROMPT_CHANGE_META, writer);
 }
 
@@ -160,7 +159,7 @@ describe("prompt change tracking", () => {
     changed.destroy();
   });
 
-  it("adds a session's follow-up to its changes, never wipes them", () => {
+  it("adds a turn's later writes to its changes", () => {
     let state = stateOf("hello world");
     state = state.apply(asRound(state.tr.insertText("big ", 7)));
     state = state.apply(asRound(state.tr.insertText("A ", 1)));
@@ -171,19 +170,15 @@ describe("prompt change tracking", () => {
     expect(promptChangesOf(state).every((change) => change.taskId === ROUND.taskId)).toBe(true);
   });
 
-  it("clears one session's changes when the user is done reviewing them", () => {
+  it("replaces a session's changes with its new turn's, and keeps other sessions'", () => {
     let state = stateOf("hello world");
     state = state.apply(asRound(state.tr.insertText("big ", 7)));
     state = state.apply(asRound(state.tr.insertText("A ", 1), OTHER));
-    expect(promptChangesOf(state)).toHaveLength(2);
-    const tr = clearPromptChangesTr(state, ROUND.taskId);
-    expect(tr.getMeta("addToHistory")).toBe(false);
-    state = state.apply(tr);
-    expect(promptChangesOf(state)).toEqual([{ ...OTHER, from: 1, to: 3 }]);
-    // Clearing a session with no changes leaves the rest alone.
-    const before = promptChangesOf(state);
-    state = state.apply(clearPromptChangesTr(state, "task_none"));
-    expect(promptChangesOf(state)).toBe(before);
+    state = state.apply(asRound(state.tr.insertText("!", 17), { ...ROUND, turnId: "trn_2" }));
+    expect(promptChangesOf(state)).toEqual([
+      { ...OTHER, from: 1, to: 3 },
+      { ...ROUND, turnId: "trn_2", from: 17, to: 18 },
+    ]);
   });
 });
 

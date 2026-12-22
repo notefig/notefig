@@ -174,8 +174,8 @@ describe("createPromptWidgets", () => {
     await t.send("blob_r", "one", { taskId: "task_1", turnId: "trn_1" });
     t.setTurn("trn_1", "task_1", "completed");
     const changes = [
-      { taskId: "task_1", from: 1, to: 3 },
-      { taskId: "task_9", from: 4, to: 5 },
+      { taskId: "task_1", turnId: "trn_1", from: 1, to: 3 },
+      { taskId: "task_9", turnId: "trn_9", from: 4, to: 5 },
     ];
     t.prompts.review.set("/ws/r.md", changes);
     t.prompts.setDocument("blob_r", "/ws/r.md");
@@ -385,7 +385,7 @@ describe("stored rounds (MET-251)", () => {
 
 describe("review ranges (MET-251)", () => {
   const DOC = "/ws/doc.md";
-  const ranges = () => ({ fingerprint: "f", changes: [{ taskId: "task_1", from: 1, to: 4 }] });
+  const ranges = () => ({ fingerprint: "f", changes: [{ taskId: "task_1", turnId: "trn_1", from: 1, to: 4 }] });
 
   it("keeps a document's saved ranges across the session's later rounds", async () => {
     const reviewRanges = testReviewRanges({ [DOC]: ranges() });

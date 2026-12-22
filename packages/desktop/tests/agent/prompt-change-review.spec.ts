@@ -1,9 +1,9 @@
 /**
- * Reviewing what a session changed (MET-327): every block the agent's
- * edits touched gets a gutter bar in the session's colour, straight away.
- * The widget's count steps through them, and ⌥⇧↓ / ⌥⇧↑ from the caret;
- * ✓ (done reviewing) clears them. A mark
- * also goes when its text is overwritten.
+ * Reviewing what a session changed: every block the agent's edits touched
+ * gets a gutter bar in the session's colour while the widget's chip for
+ * the document is on. ⌥⇧↓ / ⌥⇧↑ step through them from the caret, and turn
+ * them on. A mark goes when its text is overwritten; the session's next
+ * turn that writes here replaces them.
  *
  * Both ways an agent write reaches the editor are covered — an ACP
  * `fs/write_text_file` (adopted while the tool call runs) and a harness
@@ -100,7 +100,7 @@ async function scriptEdit(
 test.describe("prompt change review", () => {
   test.setTimeout(90_000);
 
-  test("an ACP write's changed blocks are marked, stepped through, and cleared when reviewed", async ({
+  test("an ACP write's changed blocks are marked while the chip is on, and stepped through", async ({
     page,
   }) => {
     const workspacePath = "/workspace/change-review-acp";
@@ -116,37 +116,34 @@ test.describe("prompt change review", () => {
     await sendWidgetPrompt(page, widget, "add a heading");
     await expect(editor).toContainText("AGENT_HEADING", { timeout: 30_000 });
 
+    // Nothing is marked until the widget's own-document chip is pressed.
+    const highlight = widget.getByRole("button", { name: "notes.md" });
+    await expect(highlight).toHaveAttribute("aria-pressed", "false");
+    await expect(marks(page)).toHaveCount(0);
+    await highlight.click();
+    await expect(highlight).toHaveAttribute("aria-pressed", "true");
+
     // Exactly the blocks it touched — not the untouched paragraph, not the
-    // widget the rewrite had to re-insert — with no toggle to press.
+    // widget the rewrite had to re-insert.
     await expect
       .poll(() => markedBlocks(page))
       .toEqual(["AGENT_HEADING", "para two, revised"]);
-
-    // The count says which change the caret is in; a click goes to the
-    // next, round from the last to the first.
-    const stepper = widget.locator("[data-change-stepper]");
-    await expect(stepper).toContainText("–/2");
-    await stepper.getByRole("button", { name: "Next change" }).click();
-    await expect(stepper).toContainText("1/2");
-    await stepper.getByRole("button", { name: "Next change" }).click();
-    await expect(stepper).toContainText("2/2");
-
-    // ⌥⇧↑ / ⌥⇧↓ step from the caret, wherever it is in the text; ⌥↑ / ⌥↓
-    // still jump between widgets.
-    await editor.getByText("para one", { exact: true }).click();
-    await expect(stepper).toContainText("–/2");
-    await page.keyboard.press("Alt+Shift+ArrowDown");
-    await expect(stepper).toContainText("2/2");
-    await page.keyboard.press("Alt+Shift+ArrowUp");
-    await expect(stepper).toContainText("1/2");
-    await expect(editor.getByText("para one", { exact: true })).toBeVisible();
-    await expect(editor).toContainText("AGENT_HEADING");
-
-    // Done reviewing: the marks go, the text stays.
-    await stepper.getByRole("button", { name: "Done reviewing" }).click();
+    // Pressing it again hides the marks and leaves the text alone.
+    await highlight.click();
+    await expect(highlight).toHaveAttribute("aria-pressed", "false");
     await expect(marks(page)).toHaveCount(0);
-    await expect(stepper).toHaveCount(0);
     await expect(editor).toContainText("para two, revised");
+
+    // ⌥⇧↓ / ⌥⇧↑ step from the caret through the pinned session's changes,
+    // and show them.
+    const caretText = () =>
+      page.evaluate(() => window.getSelection()?.anchorNode?.parentElement?.closest("p, h1")?.textContent ?? "");
+    await editor.getByText("para one", { exact: true }).click();
+    await page.keyboard.press("Alt+Shift+ArrowDown");
+    await expect.poll(caretText).toBe("para two, revised");
+    await expect(highlight).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Alt+Shift+ArrowUp");
+    await expect.poll(caretText).toBe("AGENT_HEADING");
   });
 
   test("a native write adopted after the tool settles is credited; overwriting it clears it", async ({
@@ -164,6 +161,7 @@ test.describe("prompt change review", () => {
     const widget = await summonWidget(page, editor);
     await sendWidgetPrompt(page, widget, "add a closing line");
     await expect(editor).toContainText("NATIVE_LINE", { timeout: 30_000 });
+    await widget.getByRole("button", { name: "notes.md" }).click();
     await expect
       .poll(() => markedBlocks(page))
       .toEqual(["NATIVE_LINE from the harness"]);

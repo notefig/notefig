@@ -171,8 +171,8 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     before.prompts.review.save("/ws/other.md", {
       fingerprint: "f",
       changes: [
-        { taskId: "task_1", from: 1, to: 3 },
-        { taskId: "task_1", from: 5, to: 8 },
+        { taskId: "task_1", turnId: "trn_1", from: 1, to: 3 },
+        { taskId: "task_1", turnId: "trn_1", from: 5, to: 8 },
       ],
     });
     await vi.waitFor(async () =>
@@ -217,7 +217,7 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     // The agent's edits: ranges the session saved for review.
     a.prompts.review.save("/ws/doc.md", {
       fingerprint: "f",
-      changes: [{ taskId: "task_1", from: 1, to: 3 }],
+      changes: [{ taskId: "task_1", turnId: "trn_1", from: 1, to: 3 }],
     });
     expect(a.prompts.get("blob").state).toEqual({ name: "settled", outcome: "done" });
     a.prompts.unbind("blob");
@@ -258,7 +258,7 @@ describe("review ranges in kv (MET-327)", () => {
   it("keeps one entry per document, and drops it when nothing is left to review", async () => {
     const kv = createKv(() => createNodeTestDb().get());
     const ranges = reviewRangesIn(kv);
-    const saved = { fingerprint: "f", changes: [{ taskId: "task_1", from: 1, to: 3 }] };
+    const saved = { fingerprint: "f", changes: [{ taskId: "task_1", turnId: "trn_1", from: 1, to: 3 }] };
     ranges.save("/ws/a.md", saved);
     ranges.save("/ws/b.md", { ...saved, fingerprint: "g" });
     await vi.waitFor(async () => expect((await ranges.loadAll()).size).toBe(2));

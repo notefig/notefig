@@ -1,21 +1,21 @@
 /**
- * A session's way through its changes in this document. There is no review
- * mode: stepping is all a review is. ⌥⇧↓ / ⌥⇧↑ (the seat plugin binds them
- * for the pinned session) take the caret to the next or previous changed
- * block after or before it, bring it into view the way a widget jump does,
- * and pulse its bar. The heading row shows which change the caret is in —
- * so the keys, a click on a bar and plain caret moves all read the same —
- * and ✓ clears the session's changes here: the user has seen them.
+ * A session's changes, from its widget. They are shown one session at a
+ * time: the widget's chip for this document turns its session's on and off
+ * (`toggleReview`), and a chip for another document opens it with them on
+ * (`showChanges`). ⌥⇧↓ / ⌥⇧↑ (the seat plugin binds them) take the caret
+ * to the shown session's next or previous changed block — the pinned
+ * session's when none is shown, which shows it — bring it into view the
+ * way a widget jump does, and pulse its bar.
  *
  * Reads the same marks the gutter draws (`sessionMarks`), so the count and
  * the bars can never disagree.
  */
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/core";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type { PromptReview } from "./change-store";
-import { clearPromptChangesTr } from "./change-tracking";
+import { sessionColor } from "./session-color";
 import { revealPromptChange, sessionMarks, type PromptChangeMark } from "./change-gutter";
 
 /** Which of `marks` the caret is in, or null. */
@@ -52,65 +52,38 @@ function goTo(view: EditorView, mark: PromptChangeMark): void {
 }
 
 export type PromptChangeNavigation = {
-  /** Changed blocks in this document. */
-  count: number;
-  /** 0-based: the changed block the caret is in, null when it is in none. */
-  index: number | null;
-  /** The next change after the caret. */
-  next(): void;
-  /** Done reviewing: the session's changes here are cleared. */
-  clear(): void;
+  /** The session's changed spans, per document. */
+  counts: ReadonlyMap<string, number>;
+  /** Whether the session's changes are the ones shown. */
+  reviewing: boolean;
+  /** The session's color — its gutter bars'. */
+  color: string;
+  toggleReview(): void;
+  /** Show the session's changes (idempotent). */
+  showChanges(): void;
 };
 
-export function usePromptChangeNavigation({
-  review,
-  editor,
-  taskId,
-  onStep,
-}: {
-  review: PromptReview;
-  editor: Editor;
-  /** The widget's session, whose changes it steps through. */
-  taskId: string | null;
-  /** A step is talking to the session: the widget pins it. */
-  onStep(): void;
-}): PromptChangeNavigation {
-  // Re-read when the changes move and when the caret does; React renders
-  // only when the count or the caret's change differ.
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      const stop = review.subscribe(listener);
-      editor.on("selectionUpdate", listener);
-      return () => {
-        stop();
-        editor.off("selectionUpdate", listener);
-      };
-    },
-    [review, editor],
+export function usePromptChangeNavigation(
+  review: PromptReview,
+  /** The widget's session, whose changes these are. */
+  taskId: string | null,
+  /** The color slot of that session, off its task. */
+  colorSlot: number | undefined,
+): PromptChangeNavigation {
+  // A string snapshot, so useSyncExternalStore compares by value — a fresh
+  // Map per read would re-render forever.
+  const key = useSyncExternalStore(review.subscribe, () =>
+    taskId === null ? "[]" : JSON.stringify([...review.counts(taskId)]),
   );
-  const snapshot = useSyncExternalStore(subscribe, () => {
-    if (taskId === null || editor.isDestroyed) return "0:";
-    const marks = sessionMarks(editor.state, taskId);
-    return marks.length === 0 ? "0:" : `${marks.length}:${markAtCaret(editor.state, marks) ?? ""}`;
-  });
-  const [count, at] = snapshot.split(":");
-
-  // From the button the caret may be anywhere (in the card, often): on from
-  // the change it is in, else from the first; past the last, round again.
-  const next = useCallback(() => {
-    if (taskId === null || editor.isDestroyed) return;
-    const marks = sessionMarks(editor.state, taskId);
-    if (marks.length === 0) return;
-    const at = markAtCaret(editor.state, marks);
-    goTo(editor.view, marks[at === null ? 0 : (at + 1) % marks.length]);
-    onStep();
-  }, [editor, taskId, onStep]);
-
-  const clear = useCallback(() => {
-    if (taskId !== null && !editor.isDestroyed) {
-      editor.view.dispatch(clearPromptChangesTr(editor.state, taskId));
-    }
-  }, [editor, taskId]);
-
-  return { count: Number(count), index: at === "" ? null : Number(at), next, clear };
+  const counts = useMemo(() => new Map(JSON.parse(key) as Array<[string, number]>), [key]);
+  const reviewing = useSyncExternalStore(
+    review.subscribe,
+    () => taskId !== null && review.reviewing() === taskId,
+  );
+  const toggleReview = useCallback(
+    () => review.setReviewing(review.reviewing() === taskId ? null : taskId),
+    [review, taskId],
+  );
+  const showChanges = useCallback(() => review.setReviewing(taskId), [review, taskId]);
+  return { counts, reviewing, color: sessionColor(colorSlot), toggleReview, showChanges };
 }

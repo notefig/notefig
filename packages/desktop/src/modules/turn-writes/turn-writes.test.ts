@@ -39,7 +39,7 @@ describe("turn writes", () => {
 
   it("credits a write adopted while its edit is in flight (ACP fs writes)", async () => {
     await call(edit("in_progress"));
-    expect(writes.attribute(DOC, "any-hash")).toEqual({ taskId: "task_1" });
+    expect(writes.attribute(DOC, "any-hash")).toEqual({ taskId: "task_1", turnId: "trn_1" });
     expect(writes.attribute("/ws/other.md", "any-hash")).toBeNull();
   });
 
@@ -48,7 +48,7 @@ describe("turn writes", () => {
     await call(edit("pending"));
     await call(edit("completed"));
     const hash = calculateContentHash("# written by the agent\n");
-    expect(writes.attribute(DOC, hash)).toEqual({ taskId: "task_1" });
+    expect(writes.attribute(DOC, hash)).toMatchObject({ taskId: "task_1" });
     // Different bytes are someone else's change.
     expect(writes.attribute(DOC, calculateContentHash("user edit"))).toBeNull();
   });
@@ -60,7 +60,7 @@ describe("turn writes", () => {
       status: "in_progress",
       content: [{ type: "diff", path: "./notes.md", oldText: null, newText: "x" }],
     } as ToolCallUpdate);
-    expect(writes.attribute(DOC, "h")).toEqual({ taskId: "task_1" });
+    expect(writes.attribute(DOC, "h")).toMatchObject({ taskId: "task_1" });
   });
 
   it("prefers the session whose settled write matches over a later call in flight", async () => {
@@ -68,15 +68,15 @@ describe("turn writes", () => {
     disk.set(DOC, "round one");
     await call(edit("in_progress", "tc_2"), "trn_2", "task_2");
     await call(edit("completed"));
-    expect(writes.attribute(DOC, calculateContentHash("round one"))).toEqual({ taskId: "task_1" });
-    expect(writes.attribute(DOC, "other")).toEqual({ taskId: "task_2" });
+    expect(writes.attribute(DOC, calculateContentHash("round one"))).toMatchObject({ taskId: "task_1" });
+    expect(writes.attribute(DOC, "other")).toMatchObject({ taskId: "task_2" });
   });
 
   it("credits a later session that writes an earlier one's bytes back", async () => {
     disk.set(DOC, "same bytes");
     await call(edit("completed"));
     await call(edit("in_progress", "tc_2"), "trn_2", "task_2");
-    expect(writes.attribute(DOC, calculateContentHash("same bytes"))).toEqual({ taskId: "task_2" });
+    expect(writes.attribute(DOC, calculateContentHash("same bytes"))).toMatchObject({ taskId: "task_2" });
   });
 
   it("closes the calls a turn left open when it settles", async () => {
@@ -93,6 +93,6 @@ describe("turn writes", () => {
 
     // No widget sent this turn: the change is still the session's.
     await call(edit("in_progress", "tc_chat"), "trn_chat", "task_chat");
-    expect(writes.attribute(DOC, "h")).toEqual({ taskId: "task_chat" });
+    expect(writes.attribute(DOC, "h")).toMatchObject({ taskId: "task_chat" });
   });
 });

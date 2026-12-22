@@ -145,10 +145,7 @@ class SeatView {
     outline(seat, card, offset);
     const away = card.getBoundingClientRect().top - (seat.getBoundingClientRect().top + offset);
     const stuck = Math.abs(away) < 1 ? null : away > 0 ? "top" : "bottom";
-    // Stuck to the top, the card folds as far as its seat has gone past the
-    // edge: its bottom keeps to the seat's until only its heading row is
-    // left, so it leaves and comes back with the page, never in one step.
-    card.style.setProperty("--seat-fold", `${stuck === "top" ? Math.min(height - head, away) : 0}px`);
+    card.style.setProperty("--seat-fold", `${foldOf(stuck, height - head, away)}px`);
     if (stuck) card.dataset.stuck = stuck;
     else delete card.dataset.stuck;
   }
@@ -181,6 +178,16 @@ function outline(seat: HTMLElement, card: HTMLElement, offset: number): void {
   seat.style.setProperty("--seat-height", `${box.height}px`);
   seat.style.setProperty("--seat-left", `${box.left - at.left}px`);
   seat.style.setProperty("--seat-right", `${at.right - box.right}px`);
+}
+
+/** How much of the card a fold hides. Stuck to the top, as far as its seat
+ *  has gone past the edge, down to its heading row: its bottom keeps to
+ *  the seat's, so it leaves and comes back with the page, never in one
+ *  step. Stuck to the bottom its body would hang past the edge: down to its
+ *  heading row. */
+function foldOf(stuck: "top" | "bottom" | null, foldable: number, away: number): number {
+  if (stuck === "top") return Math.min(foldable, away);
+  return stuck === "bottom" ? foldable : 0;
 }
 
 /** How much of the card shows folded: its heading row, with as much room
@@ -216,14 +223,16 @@ export function promptSeatPlugin(documentPath: string, prompts: PromptWidgetsApi
       },
     },
     props: {
-      // ⌥⇧↓ / ⌥⇧↑: the pinned session's next or previous change from the
-      // caret. Left to the editor while that session has none here.
+      // ⌥⇧↓ / ⌥⇧↑: the shown session's next or previous change from the
+      // caret — the pinned session's when none is shown, which shows them.
+      // Left to the editor while that session has none here.
       handleKeyDown(view, event) {
         if (!event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey) return false;
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return false;
-        const pinned = prompts.pinned(documentPath);
-        if (!pinned || sessionMarks(view.state, pinned).length === 0) return false;
-        stepPromptChange(view, pinned, event.key === "ArrowDown" ? 1 : -1);
+        const taskId = prompts.review.reviewing() ?? prompts.pinned(documentPath);
+        if (!taskId || sessionMarks(view.state, taskId).length === 0) return false;
+        prompts.review.setReviewing(taskId);
+        stepPromptChange(view, taskId, event.key === "ArrowDown" ? 1 : -1);
         return true;
       },
       decorations(state) {

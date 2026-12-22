@@ -862,7 +862,7 @@ describe("dismissing a settled widget (MET-307)", () => {
       reviewRanges: testReviewRanges({
         "/ws/doc.md": {
           fingerprint: "f",
-          changes: [{ taskId: TASK, from: 1, to: 3 }],
+          changes: [{ taskId: TASK, turnId: "trn_1", from: 1, to: 3 }],
         },
       }),
     });

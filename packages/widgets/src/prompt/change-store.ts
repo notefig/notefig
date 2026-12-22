@@ -2,9 +2,10 @@
  * What each agent session changed in each document — the review half of
  * the prompt widgets' state, owned by the prompt service
  * (./widgets-service.ts, `prompts.review`). A change belongs to the session
- * that wrote it, whichever widget (or the chat) sent the prompt, and stays
- * until the user is done reviewing it: a follow-up prompt adds to the list,
- * it never wipes it.
+ * that wrote it, whichever widget (or the chat) sent the prompt; the
+ * session's next turn that writes to the document replaces them there.
+ * One session's changes are shown at a time (`reviewing`): the widget's
+ * file chip turns them on and off.
  *
  * One copy, read one way. At startup it takes up what the app saved; from
  * then on the editor holding a document maps its changes through every
@@ -27,7 +28,7 @@
  */
 export const PROMPT_CHANGE_META = "notefigPromptChange";
 
-export type PromptChangeAttribution = { taskId: string };
+export type PromptChangeAttribution = { taskId: string; turnId: string };
 
 /**
  * One changed span. `from === to` marks a pure deletion — nothing is left to
@@ -69,6 +70,7 @@ export function createPromptReview(saved: ReviewRangeStore) {
   const listeners = new Set<() => void>();
   /** What was last saved per document, so an unchanged save is skipped. */
   const lastSaved = new Map<string, string>();
+  let reviewing: string | null = null;
 
   const emit = () => {
     for (const listener of [...listeners]) listener();
@@ -117,6 +119,23 @@ export function createPromptReview(saved: ReviewRangeStore) {
       if (lastSaved.get(documentPath) === key) return;
       lastSaved.set(documentPath, key);
       saved.save(documentPath, ranges);
+    },
+    /** A session's changed spans, per document. */
+    counts(taskId: string): Map<string, number> {
+      const counts = new Map<string, number>();
+      for (const [documentPath, { changes }] of byDocument) {
+        const count = changes.filter((change) => change.taskId === taskId).length;
+        if (count > 0) counts.set(documentPath, count);
+      }
+      return counts;
+    },
+    /** The one session whose changes are shown, or null. Showing another's
+     *  hides this one's. */
+    reviewing: (): string | null => reviewing,
+    setReviewing(taskId: string | null): void {
+      if (reviewing === taskId) return;
+      reviewing = taskId;
+      emit();
     },
     subscribe(listener: () => void): () => void {
       listeners.add(listener);

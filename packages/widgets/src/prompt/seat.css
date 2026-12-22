@@ -6,8 +6,10 @@
 [data-prompt-pinned] {
   position: sticky;
   top: 0;
-  /* Stuck to the bottom edge, only its heading row shows. */
-  bottom: calc(var(--seat-head, 40px) - var(--seat-height, 40px));
+  /* Stuck to the bottom edge, only its heading row shows, clear of the
+     edge and of whatever the app draws over the pane's bottom
+     (`--seat-inset-bottom`). */
+  bottom: calc(var(--seat-head, 40px) - var(--seat-height, 40px) + var(--seat-inset-bottom, 0px) + 8px);
   z-index: 20;
   transition: filter 200ms ease;
 }
@@ -33,10 +35,10 @@
   background-color: hsl(var(--card));
 }
 
-/* Stuck to the top edge: folded as far as its seat has gone past the edge
+/* Stuck to either edge: folded as far as its seat has gone past the edge
    (seat.ts measures it each frame), down to its heading row. Opened again
    while the user works in it: replying, picking, answering. */
-[data-prompt-pinned][data-stuck="top"]:not(:focus-within) [data-seat-card] {
+[data-prompt-pinned][data-stuck]:not(:focus-within) [data-seat-card] {
   /* On the card box, not the node: the node's shadow is drawn after its
      own clip, so it follows the folded shape. */
   clip-path: inset(0 0 var(--seat-fold, 0px) 0 round 0.5rem);
@@ -44,11 +46,11 @@
 
 /* The fold cuts the card's own border away at the bottom: a frame drawn
    around what shows closes it. */
-[data-prompt-pinned][data-stuck="top"]:not(:focus-within) [data-seat-card] {
+[data-prompt-pinned][data-stuck]:not(:focus-within) [data-seat-card] {
   position: relative;
 }
 
-[data-prompt-pinned][data-stuck="top"]:not(:focus-within) [data-seat-card]::after {
+[data-prompt-pinned][data-stuck]:not(:focus-within) [data-seat-card]::after {
   content: "";
   position: absolute;
   inset: -1px -1px auto;

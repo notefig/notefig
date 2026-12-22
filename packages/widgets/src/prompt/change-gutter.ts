@@ -4,11 +4,10 @@
  * colour — the dirty-diff gutter of a code editor. The text itself is never
  * styled.
  *
- * Every session's bars are always there, faint; the session pinned in the
- * document (./widgets-service.ts, `pinned`) draws its own at full strength,
- * so the widget that follows you and its changes read as one thing. A bar
- * says who made it on hover, and clicking it starts that session's review
- * there (`onPick`). Moving between changes is the widget's job
+ * One session's bars show at a time, the one under review
+ * (./change-store.ts, `reviewing`): its widget's file chip turns them on
+ * and off. A bar says who made it on hover, and clicking it pins that
+ * session there (`onPick`). Moving between changes is the widget's job
  * (./change-navigator.ts), which asks this module to reveal a block —
  * scroll it into view and pulse its bar so the eye lands on it. A block a
  * session only removed has no bar: there is nothing left to point at.
@@ -58,17 +57,15 @@ export function sessionMarks(state: EditorState, taskId: string): PromptChangeMa
   return promptChangeMarks(state).filter((mark) => mark.taskId === taskId);
 }
 
-/** Gutter offset left of the text, and the spacing between two sessions'
- *  bars on one block (px). */
+/** Gutter offset left of the text (px). */
 const GUTTER_OFFSET = 14;
-const BAR_SPACING = 6;
 /** How long a revealed bar stays emphasised. Cosmetic only. */
 const PULSE_MS = 900;
 
-/** A bar, with room for the pointer either side of it; faint until its
- *  session is the pinned one. Its name shows over it on hover. */
+/** A bar, with room for the pointer either side of it. Its session's name
+ *  shows over it on hover. */
 const BAR_CLASS =
-  "group pointer-events-auto absolute w-[3px] -translate-x-1/2 cursor-pointer rounded-full bg-(--prompt-change) opacity-45 transition-[width,box-shadow,opacity] duration-300 before:absolute before:inset-y-0 before:-inset-x-1.5 before:content-[''] hover:opacity-100 data-[pinned]:opacity-100 data-[pulse]:w-[5px] data-[pulse]:opacity-100 data-[pulse]:shadow-[0_0_0_3px_var(--prompt-change-glow)] motion-reduce:transition-none";
+  "group pointer-events-auto absolute w-[3px] -translate-x-1/2 cursor-pointer rounded-full bg-(--prompt-change) transition-[width,box-shadow] duration-300 before:absolute before:inset-y-0 before:-inset-x-1.5 before:content-[''] data-[pulse]:w-[5px] data-[pulse]:shadow-[0_0_0_3px_var(--prompt-change-glow)] motion-reduce:transition-none";
 const LABEL_CLASS =
   "pointer-events-none absolute top-0 right-3 hidden whitespace-nowrap rounded-md border border-border bg-popover px-1.5 py-0.5 text-[0.6875rem] text-popover-foreground shadow-sm group-hover:block";
 
@@ -96,7 +93,6 @@ class PromptChangeGutter implements PluginView {
 
   constructor(
     private readonly view: EditorView,
-    private readonly documentPath: string,
     private readonly prompts: PromptWidgetsApi,
     private readonly onPick: (mark: PromptChangeMark) => void,
   ) {
@@ -115,9 +111,9 @@ class PromptChangeGutter implements PluginView {
     this.resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.render(true));
     gutters.set(view, this);
     const redraw = () => this.render(false);
-    // The pin moving, or a session's row (its colour, its title) arriving,
-    // changes what is drawn without touching the document.
-    this.stops = [prompts.subscribePins(redraw), prompts.sessions.subscribe(redraw)];
+    // Another session's changes shown, or a session's row (its colour, its
+    // title) arriving, changes what is drawn without touching the document.
+    this.stops = [prompts.review.subscribe(redraw), prompts.sessions.subscribe(redraw)];
     this.render(true);
   }
 
@@ -181,36 +177,31 @@ class PromptChangeGutter implements PluginView {
   }
 
   private render(force: boolean): void {
-    const marks = promptChangeMarks(this.view.state);
-    const pinned = this.prompts.pinned(this.documentPath);
-    const key = JSON.stringify([marks, pinned, marks.map((mark) => this.prompts.sessions.get(mark.taskId))]);
+    const reviewing = this.prompts.review.reviewing();
+    const marks = reviewing === null ? [] : sessionMarks(this.view.state, reviewing);
+    const key = JSON.stringify([marks, marks.map((mark) => this.prompts.sessions.get(mark.taskId))]);
     if (!force && key === this.lastKey) return;
     this.lastKey = key;
     this.layer.replaceChildren();
     this.observeLayout(marks.length > 0);
-    if (marks.length > 0) this.layer.append(...this.bars(marks, pinned));
+    if (marks.length > 0) this.layer.append(...this.bars(marks));
   }
 
-  /** A bar per mark beside its block; a block two sessions changed gets
-   *  their bars side by side. */
-  private bars(marks: PromptChangeMark[], pinned: string | null): HTMLDivElement[] {
+  /** A bar per mark beside its block. */
+  private bars(marks: PromptChangeMark[]): HTMLDivElement[] {
     const origin = this.layer.getBoundingClientRect();
     const gutterX = this.view.dom.getBoundingClientRect().left - origin.left - GUTTER_OFFSET;
-    const barsOnBlock = new Map<number, number>();
     const bars: HTMLDivElement[] = [];
     for (const mark of marks) {
       const dom = this.view.nodeDOM(mark.pos);
       if (!(dom instanceof HTMLElement)) continue;
       const box = dom.getBoundingClientRect();
-      const index = barsOnBlock.get(mark.pos) ?? 0;
-      barsOnBlock.set(mark.pos, index + 1);
       const session = this.prompts.sessions.get(mark.taskId);
       const bar = markBar(mark, session?.colorSlot, session?.title ?? "", {
-        left: gutterX - index * BAR_SPACING,
+        left: gutterX,
         top: box.top - origin.top,
         height: box.height,
       });
-      bar.toggleAttribute("data-pinned", mark.taskId === pinned);
       bar.toggleAttribute("data-pulse", this.isPulsed(mark));
       bars.push(bar);
     }
@@ -249,12 +240,11 @@ function markBar(
 }
 
 export function promptChangeGutterPlugin(
-  documentPath: string,
   prompts: PromptWidgetsApi,
   onPick: (view: EditorView, mark: PromptChangeMark) => void,
 ): Plugin {
   return new Plugin({
     key: gutterKey,
-    view: (view) => new PromptChangeGutter(view, documentPath, prompts, (mark) => onPick(view, mark)),
+    view: (view) => new PromptChangeGutter(view, prompts, (mark) => onPick(view, mark)),
   });
 }
