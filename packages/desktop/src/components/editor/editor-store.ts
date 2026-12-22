@@ -63,6 +63,7 @@ import {
   createImageDropHandler,
   createImagePasteHandler,
 } from "./editor-image-paste";
+import { createLinkPasteHandler } from "./editor-link-paste";
 import {
   composeDropHandlers,
   createProtocolDropHandler,
@@ -374,6 +375,11 @@ function createMarkdownInstance(
     ...(dictation ? [dictationExtension(dictation)] : []),
   ];
 
+  const baseDir = getDirectoryPath(filePath);
+  const imageDropHandler = createImageDropHandler(fs, baseDir);
+  const imagePasteHandler = createImagePasteHandler(fs, baseDir);
+  const linkPasteHandler = createLinkPasteHandler();
+
   const editor = new Editor({
     extensions,
     content,
@@ -386,9 +392,10 @@ function createMarkdownInstance(
       // (`<fileDir>/assets/`), matching how image srcs are resolved.
       handleDrop: composeDropHandlers(
         createProtocolDropHandler(),
-        createImageDropHandler(fs, getDirectoryPath(filePath)),
+        imageDropHandler,
       ),
-      handlePaste: createImagePasteHandler(fs, getDirectoryPath(filePath)),
+      handlePaste: (view, event) =>
+        imagePasteHandler(view, event) || linkPasteHandler(view, event),
 
       handleDOMEvents: {
         // Mod held over a document that follows links: a pointer on them.
