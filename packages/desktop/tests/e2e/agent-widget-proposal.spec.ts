@@ -379,11 +379,14 @@ test.describe("agent widgets: proposal", () => {
   test("⌥ with a digit runs its controls from the reply row or the selected block, the answers on ⌥⇧", async ({ page }) => {
     const { editor, proposal } = await placed(page, "keys");
     const node = editor.locator(".node-agentWidgetProposal");
-    // Its controls are numbered in the order the page shows them, each family on its own.
+    // Its controls are numbered in the order the page shows them, each family
+    // on its own; one a style hides takes no number.
     const chordOf = (control: string, family: "" | "choice") =>
       proposal.evaluate(
         (scope, [control, family]) => {
-          const controls = [...scope.querySelectorAll(`[data-block-control="${family}"]`)];
+          const controls = [...scope.querySelectorAll(`[data-block-control="${family}"]`)].filter((each) =>
+            each.checkVisibility(),
+          );
           return controls.findIndex((each) => each.matches(control)) + 1;
         },
         [control, family] as const,
