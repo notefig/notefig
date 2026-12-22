@@ -105,7 +105,7 @@ describe("DoneState", () => {
     expect(renderedBody()?.textContent).toBe("last assistant words");
   });
 
-  it("file chips: the widget's own document toggles highlighting, another marked one opens highlighted", () => {
+  it("file chips open their file, every one alike: changes are reviewed from the heading's stepper", () => {
     const calls: string[] = [];
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -118,21 +118,7 @@ describe("DoneState", () => {
             cancelled: false,
             response: null,
             fallbackText: null,
-            touchedFiles: ["/ws/doc.md", "/ws/other.md", "/ws/plain.md"],
-            documentPath: "/ws/doc.md",
-            changeCounts: new Map([
-              ["/ws/doc.md", 2],
-              ["/ws/other.md", 1],
-            ]),
-            changes: {
-              count: 2,
-              reviewing: false,
-              color: "red",
-              toggleReview: () => calls.push("toggle"),
-              showChanges: () => calls.push("show"),
-              index: null,
-              step: noop,
-            },
+            touchedFiles: ["/ws/doc.md", "/ws/other.md"],
             onOpenFile: (path: string) => calls.push(`open ${path}`),
             onOpenChat: noop,
             onDismiss: noop,
@@ -141,25 +127,13 @@ describe("DoneState", () => {
       ),
     );
     const chip = (name: string) =>
-      [...container!.querySelectorAll("button")].find(
-        (button) => button.textContent?.startsWith(name),
-      )!;
-    expect(chip("doc.md").getAttribute("aria-pressed")).toBe("false");
-    // Highlight chips say what they toggle to a screen reader; a plain
-    // chip is just its file name.
-    expect(chip("doc.md").textContent).toBe("doc.mdpromptChangesHighlight");
-    expect(chip("other.md").textContent).toBe("other.mdpromptChangesHighlight");
-    expect(chip("plain.md").textContent).toBe("plain.md");
-    for (const name of ["doc.md", "other.md", "plain.md"]) {
+      [...container!.querySelectorAll("button")].find((button) => button.textContent === name)!;
+    for (const name of ["doc.md", "other.md"]) {
+      expect(chip(name).getAttribute("aria-pressed")).toBeNull();
       act(() => {
         chip(name).dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
     }
-    expect(calls).toEqual([
-      "toggle",
-      "show",
-      "open /ws/other.md",
-      "open /ws/plain.md",
-    ]);
+    expect(calls).toEqual(["open /ws/doc.md", "open /ws/other.md"]);
   });
 });

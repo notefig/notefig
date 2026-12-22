@@ -30,9 +30,7 @@ import type { AgentEntry } from "@notefig/shared/agent";
 import {
   deriveRoundOutcome,
   roundStatus,
-  type ReviewRangeStore,
   type RoundOutcome,
-  type SavedReviewRanges,
   type StoredRound,
   type StoredRoundObservation,
 } from "@notefig/widgets";
@@ -86,16 +84,7 @@ export interface PromptRoundRow {
   /** Its widget moved on from it (Edit, dismiss, another session): a
    *  question it asked is no longer asked. */
   left?: true;
-  /** The ranges this round changed, per document, with the fingerprint of
-   *  the document they were mapped onto (see documentFingerprint). */
-  changes?: RoundChanges[];
 }
-
-export type RoundChanges = {
-  documentPath: string;
-  fingerprint: string;
-  ranges: { from: number; to: number }[];
-};
 
 export interface PromptRound {
   turnId: string;
@@ -205,9 +194,6 @@ export interface PromptRoundsApi {
   track(): () => void;
   /** Watch a widget's newest round, as the widget reads it. */
   observeNewest(blobId: string, onChange: () => void): StoredRoundObservation;
-  /** Where the prompt widgets keep each document's review ranges: on the
-   *  rounds that made them. */
-  readonly reviewRanges: ReviewRangeStore;
 }
 
 export function createPromptRounds({
@@ -261,66 +247,6 @@ export function createPromptRounds({
         },
         destroy: () => subscription.unsubscribe(),
       };
-    },
-    reviewRanges: {
-      async loadAll() {
-        await rounds.preload();
-        const byDocument = new Map<string, SavedReviewRanges>();
-        for (const row of rounds.values()) {
-          for (const { documentPath, fingerprint, ranges } of row.changes ?? []) {
-            const saved = byDocument.get(documentPath) ?? { fingerprint, changes: [] };
-            for (const range of ranges) {
-              saved.changes.push({ blobId: row.blobId ?? "", turnId: row.turnId, ...range });
-            }
-            byDocument.set(documentPath, saved);
-          }
-        }
-        return byDocument;
-      },
-      save(documentPath, { fingerprint, changes }) {
-        const byTurn = new Map<string, { from: number; to: number }[]>();
-        for (const { turnId, from, to } of changes) {
-          const ranges = byTurn.get(turnId);
-          if (ranges) ranges.push({ from, to });
-          else byTurn.set(turnId, [{ from, to }]);
-        }
-        const touched = [...rounds.values()]
-          .filter(
-            (row) =>
-              byTurn.has(row.turnId) ||
-              row.changes?.some((c) => c.documentPath === documentPath),
-          )
-          .map((row) => row.turnId);
-        if (touched.length === 0) return;
-        void rounds
-          .update(touched, (drafts) => {
-            for (const draft of drafts) {
-              const others = (draft.changes ?? []).filter(
-                (c) => c.documentPath !== documentPath,
-              );
-              const ranges = byTurn.get(draft.turnId);
-              draft.changes = ranges
-                ? [...others, { documentPath, fingerprint, ranges }]
-                : others;
-            }
-          })
-          .isPersisted.promise.catch((error) => {
-            console.error("Failed to save review ranges:", error);
-          });
-      },
-      forget(blobId) {
-        const held = [...rounds.values()]
-          .filter((row) => row.blobId === blobId && row.changes?.length)
-          .map((row) => row.turnId);
-        if (held.length === 0) return;
-        void rounds
-          .update(held, (drafts) => {
-            for (const draft of drafts) draft.changes = [];
-          })
-          .isPersisted.promise.catch((error) => {
-            console.error("Failed to forget review ranges:", error);
-          });
-      },
     },
     async recordStarted(detail, now = Date.now()) {
       await rounds.preload();

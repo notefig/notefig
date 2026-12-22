@@ -8,6 +8,7 @@ import { useEditorFocusLifecycle } from "./use-editor-focus-lifecycle";
 import { useEditorViewportMemory } from "./use-editor-viewport-memory";
 import { useLinkPrompt } from "./use-link-prompt";
 import { usePromptWidgetNavigation } from "./use-prompt-widget-navigation";
+import { usePinSessionHotkey } from "./use-pin-session-hotkey";
 import { TiptapToolbar } from "./tiptap-toolbar";
 import { EditorDragHandle } from "./editor-drag-handle";
 import { PromptMentionMenu } from "@notefig/widgets";
@@ -78,6 +79,7 @@ export function TextEditor({
   );
   useEditorFocusLifecycle(editor, file.path);
   usePromptWidgetNavigation(editor);
+  usePinSessionHotkey(editor, file.path, promptWidgets);
   const scrollRef = useEditorViewportMemory(editor, file.path);
   const handleLinkToggle = useLinkPrompt(editor);
 

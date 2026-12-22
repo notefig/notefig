@@ -73,7 +73,8 @@ import {
   widgetCapabilities,
 } from "./interactions";
 import { promptChangeTrackingPlugin } from "./change-tracking";
-import { promptChangeGutterPlugin } from "./change-gutter";
+import { promptChangeGutterPlugin, revealPromptChange } from "./change-gutter";
+import { promptSeatPlugin } from "./seat";
 import {
   documentMenu,
   getMentionService,
@@ -664,6 +665,9 @@ export const AiPromptNode = AiPromptNodeBase.extend<AiPromptNodeOptions>({
       "Shift-Enter": () => insertDraftHardBreak(this.editor),
       "Mod-Enter": () => insertDraftHardBreak(this.editor),
       Escape: forward("Escape"),
+      // A fresh draft: between the pinned session and another (MET-327).
+      // Anywhere else the key goes on to the list and table keymaps.
+      Tab: forward("Tab"),
       // Plain Backspace, clamped like its Mod/Alt variants below: the
       // composer map gets its dismiss chance first (empty draft), then
       // the character/selection delete happens as a
@@ -832,12 +836,17 @@ export const AiPromptNode = AiPromptNodeBase.extend<AiPromptNodeOptions>({
   addProseMirrorPlugins() {
     const { options } = this;
     return [
-      // What each widget's latest round changed in this document — the
-      // tracking and its look are separate plugins on purpose.
+      // What each session changed in this document — the tracking and
+      // its look are separate plugins on purpose. A bar is a way into its
+      // session's review: clicking one pins the session there.
       ...(options.filePath
         ? [
             promptChangeTrackingPlugin(options.filePath, options.prompts.review),
-            promptChangeGutterPlugin(options.prompts.review),
+            promptChangeGutterPlugin(options.filePath, options.prompts, (view, mark) => {
+              options.prompts.pin(options.filePath!, mark.taskId);
+              revealPromptChange(view, mark);
+            }),
+            promptSeatPlugin(options.filePath, options.prompts),
             promptInteractionsPlugin(options.prompts),
             promptRemovalsPlugin(options.prompts),
           ]

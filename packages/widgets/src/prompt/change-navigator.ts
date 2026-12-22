@@ -1,107 +1,116 @@
 /**
- * The widget's side of change review, driven from its file chips. A review
- * is a mode on one widget at a time: turning it on marks this widget's
- * changed blocks in the gutter (and ends any other widget's review);
- * turning it off hides them again. The
- * changes themselves stay until the widget moves on to a new turn, so there
- * is nothing to clear.
+ * A session's way through its changes in this document. There is no review
+ * mode: stepping is all a review is. ⌥⇧↓ / ⌥⇧↑ (the seat plugin binds them
+ * for the pinned session) take the caret to the next or previous changed
+ * block after or before it, bring it into view the way a widget jump does,
+ * and pulse its bar. The heading row shows which change the caret is in —
+ * so the keys, a click on a bar and plain caret moves all read the same —
+ * and ✓ clears the session's changes here: the user has seen them.
  *
- * `step` walks the changed blocks in this document — scrolling each into
- * view and pulsing its bar. The widget does not render it yet; it is kept
- * for the stepping controls to come.
- *
- * Reads the same marks the gutter draws (`promptChangeMarks`), so the count
- * and the bars can never disagree, and re-reads whenever the change store
- * moves — which the tracking plugin makes happen after every transaction
- * that moves a change.
+ * Reads the same marks the gutter draws (`sessionMarks`), so the count and
+ * the bars can never disagree.
  */
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/core";
+import { TextSelection, type EditorState } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import type { PromptReview } from "./change-store";
-import { sessionColor } from "./session-color";
-import {
-  promptChangeMarks,
-  revealPromptChange,
-  type PromptChangeMark,
-} from "./change-gutter";
+import { clearPromptChangesTr } from "./change-tracking";
+import { revealPromptChange, sessionMarks, type PromptChangeMark } from "./change-gutter";
+
+/** Which of `marks` the caret is in, or null. */
+function markAtCaret(state: EditorState, marks: PromptChangeMark[]): number | null {
+  const { from } = state.selection;
+  const index = marks.findIndex((mark) => {
+    const size = state.doc.nodeAt(mark.pos)?.nodeSize ?? 0;
+    return from > mark.pos && from < mark.pos + size;
+  });
+  return index === -1 ? null : index;
+}
+
+/**
+ * Take the caret to the session's next (1) or previous (-1) changed block
+ * from where it is, and reveal it. False when there is none that way.
+ */
+export function stepPromptChange(view: EditorView, taskId: string, direction: 1 | -1): boolean {
+  const { state } = view;
+  const marks = sessionMarks(state, taskId);
+  const { from } = state.selection;
+  const at = markAtCaret(state, marks);
+  const target =
+    direction === 1
+      ? marks.find((mark, i) => (at === null ? mark.pos >= from : i > at))
+      : [...marks].reverse().find((mark, i) => (at === null ? mark.pos < from : marks.length - 1 - i < at));
+  if (!target) return false;
+  goTo(view, target);
+  return true;
+}
+
+function goTo(view: EditorView, mark: PromptChangeMark): void {
+  view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(mark.pos + 1))));
+  revealPromptChange(view, mark);
+}
 
 export type PromptChangeNavigation = {
   /** Changed blocks in this document. */
   count: number;
-  /** Whether this widget is the one under review. */
-  reviewing: boolean;
-  /** The widget's session color — its gutter bars'. */
-  color: string;
-  toggleReview(): void;
-  /** Turn this widget's review on (idempotent). */
-  showChanges(): void;
-  /** 0-based position of the last revealed block, null before the first. */
+  /** 0-based: the changed block the caret is in, null when it is in none. */
   index: number | null;
-  step(direction: 1 | -1): void;
+  /** The next change after the caret. */
+  next(): void;
+  /** Done reviewing: the session's changes here are cleared. */
+  clear(): void;
 };
 
-function widgetMarks(editor: Editor, blobId: string): PromptChangeMark[] {
-  if (editor.isDestroyed) return [];
-  return promptChangeMarks(editor.state).filter(
-    (mark) => mark.blobId === blobId,
-  );
-}
-
-export function usePromptChangeNavigation(
-  review: PromptReview,
-  blobId: string,
-  editor: Editor,
-  /** The color slot of the widget's session, off its bound task. */
-  colorSlot: number | undefined,
-): PromptChangeNavigation {
-  const count = useSyncExternalStore(
-    review.subscribe,
-    () => widgetMarks(editor, blobId).length,
-  );
-  const reviewing = useSyncExternalStore(
-    review.subscribe,
-    () => review.reviewing() === blobId,
-  );
-  const [position, setPosition] = useState<number | null>(null);
-  // Blocks can merge or go away under the cursor; the position never
-  // points past the end.
-  const index =
-    position === null || count === 0 ? null : Math.min(position, count - 1);
-
-  const toggleReview = useCallback(() => {
-    setPosition(null);
-    review.setReviewing(review.reviewing() === blobId ? null : blobId, colorSlot);
-  }, [review, blobId, colorSlot]);
-
-  const showChanges = useCallback(
-    () => review.setReviewing(blobId, colorSlot),
-    [review, blobId, colorSlot],
-  );
-
-  const step = useCallback(
-    (direction: 1 | -1) => {
-      const marks = widgetMarks(editor, blobId);
-      if (marks.length === 0) return;
-      const next =
-        index === null
-          ? direction === 1
-            ? 0
-            : marks.length - 1
-          : (index + direction + marks.length) % marks.length;
-      setPosition(next);
-      review.setReviewing(blobId, colorSlot);
-      revealPromptChange(editor.view, marks[next]);
+export function usePromptChangeNavigation({
+  review,
+  editor,
+  taskId,
+  onStep,
+}: {
+  review: PromptReview;
+  editor: Editor;
+  /** The widget's session, whose changes it steps through. */
+  taskId: string | null;
+  /** A step is talking to the session: the widget pins it. */
+  onStep(): void;
+}): PromptChangeNavigation {
+  // Re-read when the changes move and when the caret does; React renders
+  // only when the count or the caret's change differ.
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stop = review.subscribe(listener);
+      editor.on("selectionUpdate", listener);
+      return () => {
+        stop();
+        editor.off("selectionUpdate", listener);
+      };
     },
-    [review, editor, blobId, index, colorSlot],
+    [review, editor],
   );
+  const snapshot = useSyncExternalStore(subscribe, () => {
+    if (taskId === null || editor.isDestroyed) return "0:";
+    const marks = sessionMarks(editor.state, taskId);
+    return marks.length === 0 ? "0:" : `${marks.length}:${markAtCaret(editor.state, marks) ?? ""}`;
+  });
+  const [count, at] = snapshot.split(":");
 
-  return {
-    count,
-    reviewing,
-    color: sessionColor(colorSlot),
-    toggleReview,
-    showChanges,
-    index,
-    step,
-  };
+  // From the button the caret may be anywhere (in the card, often): on from
+  // the change it is in, else from the first; past the last, round again.
+  const next = useCallback(() => {
+    if (taskId === null || editor.isDestroyed) return;
+    const marks = sessionMarks(editor.state, taskId);
+    if (marks.length === 0) return;
+    const at = markAtCaret(editor.state, marks);
+    goTo(editor.view, marks[at === null ? 0 : (at + 1) % marks.length]);
+    onStep();
+  }, [editor, taskId, onStep]);
+
+  const clear = useCallback(() => {
+    if (taskId !== null && !editor.isDestroyed) {
+      editor.view.dispatch(clearPromptChangesTr(editor.state, taskId));
+    }
+  }, [editor, taskId]);
+
+  return { count: Number(count), index: at === "" ? null : Number(at), next, clear };
 }

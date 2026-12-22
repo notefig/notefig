@@ -15,6 +15,7 @@ import {
   type SavedReviewRanges,
 } from "../change-store";
 import {
+  clearPromptChangesTr,
   documentFingerprint,
   promptChangeTrackingPlugin,
   promptChangesOf,
@@ -32,7 +33,8 @@ const schema = new Schema({
 });
 
 const DOC_PATH = "/ws/notes.md";
-const ROUND = { blobId: "blob_a", turnId: "trn_1" };
+const ROUND = { taskId: "task_a" };
+const OTHER = { taskId: "task_b" };
 
 /** The review store the plugin keeps its changes in — one per test. */
 let review: PromptReview;
@@ -67,17 +69,17 @@ const openAt = (documentPath: string, doc = docOf("hello world")) =>
     }),
   });
 
-function asRound(tr: Transaction): Transaction {
-  return tr.setMeta(PROMPT_CHANGE_META, ROUND);
+function asRound(tr: Transaction, writer: { taskId: string } = ROUND): Transaction {
+  return tr.setMeta(PROMPT_CHANGE_META, writer);
 }
 
 const spans = (state: EditorState) =>
   promptChangesOf(state).map(({ from, to }) => [from, to]);
 
 describe("prompt change tracking", () => {
-  it("records what a round's transaction touched, and nothing else", () => {
+  it("records what a session's transaction touched, and nothing else", () => {
     let state = stateOf("hello world");
-    // A user edit is not a round's change.
+    // A user edit is not a session's change.
     state = state.apply(state.tr.insertText("!", 12));
     expect(promptChangesOf(state)).toEqual([]);
 
@@ -137,7 +139,7 @@ describe("prompt change tracking", () => {
       asRound(state.tr.insertText("1", 1, 2).insertText("E", 3, 4)),
     );
     state = state.apply(asRound(state.tr.delete(5, 10)));
-    expect(promptChangeMarks(state)).toEqual([{ pos: 0, blobId: ROUND.blobId }]);
+    expect(promptChangeMarks(state)).toEqual([{ pos: 0, taskId: ROUND.taskId }]);
   });
 
   it("takes a closed document's changes back only onto the document they were mapped on", () => {
@@ -153,19 +155,35 @@ describe("prompt change tracking", () => {
     // Same size, other text: the file changed while no editor held it.
     const changed = openAt(DOC_PATH, docOf("hello WORLD big"));
     expect(spans(changed.state)).toEqual([]);
-    // And the store follows: nothing left to count.
-    expect(review.counts(ROUND.blobId)).toEqual(new Map());
+    // And the store follows: nothing left.
+    expect(review.changes(DOC_PATH)).toEqual([]);
     changed.destroy();
   });
 
-  it("reviews one widget at a time, and ends a review whose changes are gone", () => {
-    review.setReviewing(ROUND.blobId);
-    review.setReviewing("blob_b");
-    expect(review.reviewing()).toBe("blob_b");
-    review.discard(ROUND.blobId);
-    expect(review.reviewing()).toBe("blob_b");
-    review.discard("blob_b");
-    expect(review.reviewing()).toBeNull();
+  it("adds a session's follow-up to its changes, never wipes them", () => {
+    let state = stateOf("hello world");
+    state = state.apply(asRound(state.tr.insertText("big ", 7)));
+    state = state.apply(asRound(state.tr.insertText("A ", 1)));
+    expect(spans(state)).toEqual([
+      [1, 3],
+      [9, 13],
+    ]);
+    expect(promptChangesOf(state).every((change) => change.taskId === ROUND.taskId)).toBe(true);
+  });
+
+  it("clears one session's changes when the user is done reviewing them", () => {
+    let state = stateOf("hello world");
+    state = state.apply(asRound(state.tr.insertText("big ", 7)));
+    state = state.apply(asRound(state.tr.insertText("A ", 1), OTHER));
+    expect(promptChangesOf(state)).toHaveLength(2);
+    const tr = clearPromptChangesTr(state, ROUND.taskId);
+    expect(tr.getMeta("addToHistory")).toBe(false);
+    state = state.apply(tr);
+    expect(promptChangesOf(state)).toEqual([{ ...OTHER, from: 1, to: 3 }]);
+    // Clearing a session with no changes leaves the rest alone.
+    const before = promptChangesOf(state);
+    state = state.apply(clearPromptChangesTr(state, "task_none"));
+    expect(promptChangesOf(state)).toBe(before);
   });
 });
 
@@ -221,29 +239,27 @@ describe("saved review ranges", () => {
     view.destroy();
   });
 
-  it("counts a document's saved ranges until an editor opens it, then its live ones", async () => {
+  it("holds a document's saved ranges unchecked until an editor opens it", async () => {
     await loaded({ [DOC_PATH]: savedFor(docOf("other"), 3), "/ws/closed.md": savedFor(undefined, 2) });
-    expect(review.counts(ROUND.blobId)).toEqual(
-      new Map([
-        [DOC_PATH, 3],
-        ["/ws/closed.md", 2],
-      ]),
-    );
-    // Opened: the file changed while closed, so nothing is restored and
-    // its saved count no longer stands for anything shown.
+    expect(review.changes(DOC_PATH)).toHaveLength(3);
+    expect(review.unchecked(DOC_PATH)).toBe(documentFingerprint(docOf("other")));
+    expect(review.changes("/ws/closed.md")).toHaveLength(2);
+    // Opened: the file changed while closed, so nothing is restored.
     const view = openAt(DOC_PATH);
-    expect(review.counts(ROUND.blobId)).toEqual(new Map([["/ws/closed.md", 2]]));
+    expect(review.changes(DOC_PATH)).toEqual([]);
+    expect(review.unchecked(DOC_PATH)).toBeNull();
     view.dispatch(asRound(view.state.tr.insertText("X", 1)));
-    expect(review.counts(ROUND.blobId).get(DOC_PATH)).toBe(1);
+    expect(review.changes(DOC_PATH)).toHaveLength(1);
     // Closed again, this run's ranges are still newer than the saved ones.
     view.destroy();
-    expect(review.counts(ROUND.blobId).get(DOC_PATH)).toBe(1);
+    expect(review.changes(DOC_PATH)).toHaveLength(1);
+    expect(review.changes("/ws/closed.md")).toHaveLength(2);
   });
 
-  it("doesn't count saved ranges an editor rejected once it closes", async () => {
+  it("drops saved ranges an editor rejected, even once it closes", async () => {
     await loaded({ [DOC_PATH]: savedFor(docOf("other"), 3) });
     openAt(DOC_PATH).destroy();
-    expect(review.counts(ROUND.blobId)).toEqual(new Map());
+    expect(review.changes(DOC_PATH)).toEqual([]);
   });
 
   it("saves a document's ranges only when they changed", () => {

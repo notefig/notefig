@@ -1,36 +1,33 @@
 /**
- * What each prompt widget's rounds changed in each document — the review
- * half of the widget's state, owned by the prompt service
- * (./widgets-service.ts, `prompts.review`) and governed by its rules: keyed
- * by ids that never recur, and gone the moment the widget binds a different
- * turn (a new send, a dismiss, an edit — the service discards them).
+ * What each agent session changed in each document — the review half of
+ * the prompt widgets' state, owned by the prompt service
+ * (./widgets-service.ts, `prompts.review`). A change belongs to the session
+ * that wrote it, whichever widget (or the chat) sent the prompt, and stays
+ * until the user is done reviewing it: a follow-up prompt adds to the list,
+ * it never wipes it.
  *
- * One copy, read one way. At startup it takes up what the app saved
- * (MET-251); from then on the editor holding a document maps its changes
- * through every transaction (./change-tracking.ts) and writes them back
- * here, and the app keeps the saved copy in step. Changes are positions in
- * the document they were mapped onto, so those of a document no editor
- * holds — saved by an earlier run, or left by an editor that closed — wait
- * `unchecked` until an editor opens it and checks its fingerprint: the
- * same document takes them up, a changed one drops them. Until then they
- * count as they are — the widget's face reads the same counts whether a
- * document is open or not.
+ * One copy, read one way. At startup it takes up what the app saved; from
+ * then on the editor holding a document maps its changes through every
+ * transaction (./change-tracking.ts) and writes them back here, and the app
+ * keeps the saved copy in step. Changes are positions in the document they
+ * were mapped onto, so those of a document no editor holds — saved by an
+ * earlier run, or left by an editor that closed — wait `unchecked` until an
+ * editor opens it and checks its fingerprint: the same document takes them
+ * up, a changed one drops them.
  *
- * This knows nothing about who decides a change belongs to a round (the
+ * This knows nothing about who decides a change belongs to a session (the
  * app, via PROMPT_CHANGE_META on the transaction) or how changes look
  * (./change-gutter.ts): it is the contract between those two.
  */
-import { useMemo, useSyncExternalStore } from "react";
-
 /**
- * Transaction meta naming the round a transaction's edits belong to. The
+ * Transaction meta naming the session a transaction's edits belong to. The
  * app sets it on the adoption transaction that brings an agent's write into
  * the editor; every range the transaction's steps touch is recorded as a
- * change by that round.
+ * change by that session.
  */
 export const PROMPT_CHANGE_META = "notefigPromptChange";
 
-export type PromptChangeAttribution = { blobId: string; turnId: string };
+export type PromptChangeAttribution = { taskId: string };
 
 /**
  * One changed span. `from === to` marks a pure deletion — nothing is left to
@@ -41,27 +38,24 @@ export type PromptChange = PromptChangeAttribution & {
   to: number;
 };
 
-/** A document's review ranges, with the fingerprint of the document they
- *  were mapped onto — they only mean something against that document. */
+/** A document's changes, with the fingerprint of the document they were
+ *  mapped onto — they only mean something against that document. */
 export type SavedReviewRanges = {
   fingerprint: string;
   changes: PromptChange[];
 };
 
-/** Where review ranges are kept between runs. */
+/** Where review ranges are kept between runs, by document. */
 export interface ReviewRangeStore {
   /** Every document's saved ranges, once what was stored has loaded. */
   loadAll(): Promise<ReadonlyMap<string, SavedReviewRanges>>;
   save(documentPath: string, saved: SavedReviewRanges): void;
-  /** Drop every range a widget's rounds made, in every document. */
-  forget(blobId: string): void;
 }
 
 /** Keeps nothing: for a service with no app behind it. */
 export const NO_SAVED_REVIEW_RANGES: ReviewRangeStore = {
   loadAll: async () => new Map(),
   save() {},
-  forget() {},
 };
 
 export type PromptReview = ReturnType<typeof createPromptReview>;
@@ -75,9 +69,6 @@ export function createPromptReview(saved: ReviewRangeStore) {
   const listeners = new Set<() => void>();
   /** What was last saved per document, so an unchanged save is skipped. */
   const lastSaved = new Map<string, string>();
-  let reviewing: string | null = null;
-  /** The color slot of the session the widget under review belongs to. */
-  let reviewingSlot: number | null = null;
 
   const emit = () => {
     for (const listener of [...listeners]) listener();
@@ -127,48 +118,6 @@ export function createPromptReview(saved: ReviewRangeStore) {
       lastSaved.set(documentPath, key);
       saved.save(documentPath, ranges);
     },
-    /** Forget every change a widget's rounds made, in every document. */
-    discard(blobId: string): void {
-      // Nothing left to review once the changes are gone.
-      let changed = reviewing === blobId;
-      if (changed) {
-        reviewing = null;
-        reviewingSlot = null;
-      }
-      for (const [documentPath, entry] of byDocument) {
-        const kept = entry.changes.filter((change) => change.blobId !== blobId);
-        if (kept.length === entry.changes.length) continue;
-        changed = true;
-        byDocument.set(documentPath, { ...entry, changes: kept });
-      }
-      saved.forget(blobId);
-      if (changed) emit();
-    },
-    /** A widget's changed spans, per document. */
-    counts(blobId: string): Map<string, number> {
-      const counts = new Map<string, number>();
-      for (const [documentPath, { changes }] of byDocument) {
-        const count = changes.filter((change) => change.blobId === blobId).length;
-        if (count > 0) counts.set(documentPath, count);
-      }
-      return counts;
-    },
-    /** The one widget under review, or null. Review is a mode, not a
-     *  filter: only that widget's changes are marked in the documents, and
-     *  starting a review on another widget ends this one. */
-    reviewing: (): string | null => reviewing,
-    /** The color slot of the reviewed widget's session — the marks are
-     *  drawn in it — or null when there is none to draw in. */
-    reviewingSlot: (): number | null => reviewingSlot,
-    /** Start (or end, with null) a widget's review. The widget hands over
-     *  its session's color slot, which it reads off its bound task. */
-    setReviewing(blobId: string | null, colorSlot?: number | null): void {
-      const slot = blobId === null ? null : (colorSlot ?? null);
-      if (reviewing === blobId && reviewingSlot === slot) return;
-      reviewing = blobId;
-      reviewingSlot = slot;
-      emit();
-    },
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => {
@@ -176,20 +125,4 @@ export function createPromptReview(saved: ReviewRangeStore) {
       };
     },
   };
-}
-
-/** Live `review.counts` for a widget's face. */
-export function usePromptChangeCounts(
-  review: PromptReview,
-  blobId: string,
-): Map<string, number> {
-  // The snapshot is a string so useSyncExternalStore can compare it by
-  // value — a fresh Map per read would re-render forever.
-  const key = useSyncExternalStore(review.subscribe, () =>
-    JSON.stringify([...review.counts(blobId)]),
-  );
-  return useMemo(
-    () => new Map(JSON.parse(key) as Array<[string, number]>),
-    [key],
-  );
 }

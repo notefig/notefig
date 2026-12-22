@@ -46,11 +46,9 @@ import { HeadingLine } from "./heading-line";
 import { pickedChipClass } from "./choice-chip";
 import { PermissionAsk } from "./permission-ask";
 import { AnimatedHeight } from "./animated-height";
-import { usePromptChangeCounts, type PromptReview } from "../change-store";
-import {
-  usePromptChangeNavigation,
-  type PromptChangeNavigation,
-} from "../change-navigator";
+import { usePromptChangeNavigation } from "../change-navigator";
+import { SeatControls, SeatProvider, type Seat } from "./seat-controls";
+import { glideTo } from "../../widget-jump";
 import { usePromptWidgetHost } from "../host-context";
 import type { PromptWidgetHost } from "../host";
 import {
@@ -64,7 +62,7 @@ import { basename } from "../basename";
 import { SessionTag, type SessionMark } from "./session-button";
 import type { SessionStatus } from "./session-status";
 import { SessionPicker, useTargetHarnessId } from "./session-picker";
-import type { PromptWidget, PromptWidgetsApi } from "../widgets-service";
+import { draftClosed, type PromptWidget, type PromptWidgetsApi } from "../widgets-service";
 import { takeBackSend, type InteractionKind, type InteractionSend } from "../interaction-kind";
 import { ControlButton, ControlKey } from "../../block-controls/control-button";
 import { CONTROL_ATTRIBUTE, type ControlFamily } from "../../block-controls/controls";
@@ -287,9 +285,6 @@ function usePromptBlobRound({
  * it finished (MET-308).
  */
 function usePromptBlobDisplay({
-  review,
-  blobId,
-  editor,
   phase,
   widget,
   sortedEntries,
@@ -297,14 +292,10 @@ function usePromptBlobDisplay({
   task,
   pendingPermission,
 }: {
-  review: PromptReview;
-  blobId: string;
-  editor: Editor;
   phase: BlobPhase;
   widget: PromptWidget;
   sortedEntries: AgentEntry[];
   taskTurns: AgentTurn[];
-  /** The bound session: its change marks are drawn in its color. */
   task: AgentTaskRow | undefined;
   pendingPermission: boolean;
 }): PromptBlobDisplay {
@@ -330,8 +321,6 @@ function usePromptBlobDisplay({
     assistantTeaser:
       running && !compacting ? deriveLatestAssistantLine(sortedEntries) : null,
     queueAhead: queuePosition(phase, taskTurns, widget.boundTurnId),
-    changeCounts: usePromptChangeCounts(review, blobId),
-    changes: usePromptChangeNavigation(review, blobId, editor, task?.colorSlot),
     sessionActivity: deriveSessionActivity({
       task,
       taskTurns,
@@ -512,6 +501,7 @@ function useComposerKeys({
   actions,
   choiceKey,
   kindKey,
+  toggleAim,
 }: {
   blobId: string;
   editor: Editor;
@@ -533,9 +523,12 @@ function useComposerKeys({
   choiceKey: ChoiceAnswer["onKey"];
   /** A kind's own keys come before the engine's (its fields). */
   kindKey?: (key: string, draft: string) => boolean;
+  /** Tab in a fresh draft: between the pinned session and another; null
+   *  when there is no choice to make. */
+  toggleAim: (() => void) | null;
 }) {
-  const latest = useRef({ draftIO, capabilities, composing, actions, choiceKey, kindKey });
-  latest.current = { draftIO, capabilities, composing, actions, choiceKey, kindKey };
+  const latest = useRef({ draftIO, capabilities, composing, actions, choiceKey, kindKey, toggleAim });
+  latest.current = { draftIO, capabilities, composing, actions, choiceKey, kindKey, toggleAim };
 
   useEffect(
     () =>
@@ -549,6 +542,10 @@ function useComposerKeys({
         // meant to delete the last character.
         const text = io.read();
         if (kindTakesKey(editor, input.key, text, latest.current.kindKey)) return true;
+        if (input.key === "Tab" && !input.shiftKey && fresh && latest.current.toggleAim) {
+          latest.current.toggleAim();
+          return true;
+        }
         const choice = latest.current.choiceKey(input.key, text);
         if (choice !== null) return choice;
         const action = deriveComposerKeyAction({
@@ -629,10 +626,6 @@ interface PromptBlobDisplay extends OutcomeDisplay {
   activeToolLine: string | null;
   assistantTeaser: string | null;
   queueAhead: number;
-  /** Changes this widget's round left marked, per document. */
-  changeCounts: ReadonlyMap<string, number>;
-  /** Review of the round's changes in this document. */
-  changes: PromptChangeNavigation;
   /** What the bound session is doing apart from this round (MET-284).
    *  Absent for a face with no session behind it (the marketing demo). */
   sessionActivity?: SessionActivity;
@@ -656,7 +649,7 @@ interface PromptBlobFaceActions {
   editPrompt?: () => void;
   /** A kind's send from its Head (../interaction-kind.ts). */
   sendKind?: (make: (draft: string) => InteractionSend | null) => Promise<void>;
-  retry: () => void;
+  retry?: () => void;
   stop: () => void;
   dismiss: () => void;
   // Only armed when the node view supplied removeNode (the "/" contract).
@@ -905,6 +898,7 @@ export function PromptBlobFace({
     >
       <AnimatedHeight>
         <div
+          data-seat-card=""
           className={cn(
             "rounded-lg border",
             blobCardClass(phase, response === "issue"),
@@ -950,7 +944,6 @@ export function PromptBlobFace({
               display={display}
               task={task}
               boundTaskId={boundTaskId}
-              documentPath={documentPath}
               actions={actions}
             />
             <RemovalRefusedHint shown={rules?.removalRefused === true} />
@@ -1148,7 +1141,6 @@ function SettledState({
   display,
   task,
   boundTaskId,
-  documentPath,
   actions,
 }: {
   mark: React.ReactNode;
@@ -1156,7 +1148,6 @@ function SettledState({
   display: PromptBlobDisplay;
   task: AgentTaskRow | undefined;
   boundTaskId: string | null;
-  documentPath: string;
   actions: PromptBlobFaceActions;
 }) {
   if (phase === "done" || phase === "needs-answer") {
@@ -1176,9 +1167,6 @@ function SettledState({
         response={display.widgetResponse}
         fallbackText={display.summary}
         touchedFiles={display.touchedFiles}
-        documentPath={documentPath}
-        changeCounts={display.changeCounts}
-        changes={display.changes}
         onOpenFile={(path, intent) => actions.openFile(path, intent)}
         session={task}
         sessionStatus={sessionStatusOf(display)}
@@ -1231,13 +1219,27 @@ function openBoundChatAction(
   return (intent) => host.openAgentTab(boundTaskId, intent);
 }
 
+/** Answering a session is talking to it: the widget pins it here. */
 function answerPermissionAction(
   host: PromptWidgetHost,
   boundTaskId: string | null,
+  prompts: PromptWidgetsApi,
+  blobId: string,
 ): ((requestId: string, optionId: string) => void) | undefined {
   if (!boundTaskId) return undefined;
-  return (requestId, optionId) =>
+  return (requestId, optionId) => {
+    prompts.engage(blobId);
     host.respondPermission(boundTaskId, requestId, optionId);
+  };
+}
+
+/** A card a newer one superseded keeps its answer, not its voice: only the
+ *  session's latest card asks again. */
+function voiced<T extends { editPrompt?: () => void; retry?: () => void }>(
+  actions: T,
+  superseded: boolean,
+): T {
+  return superseded ? { ...actions, editPrompt: undefined, retry: undefined } : actions;
 }
 
 function autoApproveAction(
@@ -1270,7 +1272,7 @@ function shownDraft(
  * itself a container in the literal sense — one hook call and one element —
  * and gives the widget's wiring a name of its own.
  */
-function usePromptBlobModel(placement: PromptBlobPlacement) {
+function usePromptBlobModel(placement: PromptBlobPlacement, aim: Aim) {
   const { prompts, blobId, workspacePath, documentPath, editor, getPos } =
     placement;
   const host = usePromptWidgetHost();
@@ -1282,7 +1284,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
   const phase = phaseOf(state);
   const capabilities = capabilitiesOf(state, {
     summoned: placement.summoned === true,
-    closed: widget.closed,
+    closed: draftClosed(widget),
   });
   // The draft is document content, so it arrives as a prop from the node
   // view rather than from the service. `draftIO` is how the actions write
@@ -1305,6 +1307,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
     removeNode: placement.removeNode,
     draftIO,
     kind,
+    aimed: aim.read,
   });
 
   const { turn, task, sortedEntries, taskTurns, pendingPermissions } = usePromptBlobRound({
@@ -1331,9 +1334,6 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
 
   const display = {
     ...usePromptBlobDisplay({
-      review: prompts.review,
-      blobId,
-      editor,
       phase,
       widget,
       sortedEntries,
@@ -1358,6 +1358,7 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
     actions: { ...actions, sendFollowUp, escapeToEditor },
     choiceKey: choice.onKey,
     kindKey: kind?.onComposerKey,
+    toggleAim: aim.toggle,
   });
 
   const openBoundChat = openBoundChatAction(host, boundTaskId);
@@ -1386,10 +1387,10 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
     kind,
     documentPath,
     actions: {
-      ...actions,
+      ...voiced(actions, widget.superseded),
       sendFollowUp,
       pickOption,
-      answerPermission: answerPermissionAction(host, boundTaskId),
+      answerPermission: answerPermissionAction(host, boundTaskId, prompts, blobId),
       autoApprove: autoApproveAction(host, boundTaskId),
       escapeToEditor,
       openBoundChat,
@@ -1402,8 +1403,93 @@ function usePromptBlobModel(placement: PromptBlobPlacement) {
 export const PromptBlob = memo(function PromptBlob(
   placement: PromptBlobPlacement,
 ) {
-  return <PromptBlobFace {...usePromptBlobModel(placement)} />;
+  const { seat, aim } = useSeat(placement);
+  return (
+    <SeatProvider value={seat}>
+      <PromptBlobFace {...usePromptBlobModel(placement, aim)} />
+    </SeatProvider>
+  );
 });
+
+/**
+ * Where a fresh, unbound draft goes (MET-327): to the session pinned in
+ * its document, which the user last talked to here — the picker shows it.
+ * Tab aims it at a new session, and back.
+ * Read at send time (`read`), so a pin that moves while the draft is open
+ * is the one it goes to.
+ */
+function useAim(
+  prompts: PromptWidgetsApi,
+  workspacePath: string,
+  documentPath: string,
+  boundTaskId: string | null,
+) {
+  const host = usePromptWidgetHost();
+  const pinned = useSyncExternalStore(prompts.subscribePins, () => prompts.pinned(documentPath));
+  const [elsewhere, setElsewhere] = useState(false);
+  const target = boundTaskId === null && !elsewhere ? pinned : null;
+  const latest = useRef(target);
+  latest.current = target;
+  const read = useCallback(() => latest.current, []);
+  const toggle = useCallback(() => {
+    setElsewhere((value) => !value);
+    // Away from the pinned session is to a new one: when the workspace's
+    // shared session is the pinned one, the next send starts afresh on its
+    // harness, as the picker's "new session" does.
+    const harness = pinned ? prompts.sessions.get(pinned)?.harnessId : undefined;
+    if (!elsewhere && pinned && harness && host.peekSession(workspacePath) === pinned) {
+      host.dropSession(workspacePath, harness);
+    }
+  }, [prompts, host, workspacePath, pinned, elsewhere]);
+  return { target, read, toggle: boundTaskId === null && pinned !== null ? toggle : null };
+}
+
+type Aim = Pick<ReturnType<typeof useAim>, "read" | "toggle">;
+
+/** The widget's place among the document's sessions (MET-327): whether
+ *  its session is pinned here, and its way through that session's
+ *  changes. Stepping and answering pin the session; scrolling never does. */
+function useSeat({
+  prompts,
+  blobId,
+  workspacePath,
+  documentPath,
+  editor,
+  getPos,
+}: PromptBlobPlacement): { seat: Seat; aim: Aim } {
+  const boundTaskId = useSyncExternalStore(
+    useCallback((cb) => prompts.subscribe(blobId, cb), [prompts, blobId]),
+    () => prompts.get(blobId).boundTaskId,
+  );
+  const aim = useAim(prompts, workspacePath, documentPath, boundTaskId);
+  const engage = useCallback(() => prompts.engage(blobId), [prompts, blobId]);
+  const changes = usePromptChangeNavigation({
+    review: prompts.review,
+    editor,
+    taskId: boundTaskId,
+    onStep: engage,
+  });
+  const pinned = useSyncExternalStore(
+    prompts.subscribePins,
+    () => boundTaskId !== null && prompts.pinned(documentPath) === boundTaskId,
+  );
+  const seat: Seat = {
+    changes,
+    pinned,
+    aimed: aim.target,
+    togglePin: () => prompts.pin(documentPath, pinned ? null : boundTaskId),
+    backToSeat() {
+      const pos = getPos?.();
+      const dom = pos === undefined ? null : editor.view.nodeDOM(pos);
+      if (!(dom instanceof HTMLElement)) return;
+      // Stuck, the card is not where it lives: its seat, just before it,
+      // is.
+      const seat = dom.previousElementSibling;
+      glideTo(editor.view, seat instanceof HTMLElement && seat.matches("[data-prompt-seat]") ? seat : dom);
+    },
+  };
+  return { seat, aim };
+}
 
 /**
  * The widget's send paths (round one + reply). The service runs the state
@@ -1420,6 +1506,7 @@ function usePromptSendActions({
   getPos,
   draftIO,
   kind,
+  aimed,
 }: {
   prompts: PromptWidgetsApi;
   blobId: string;
@@ -1429,6 +1516,9 @@ function usePromptSendActions({
   getPos?: () => number | undefined;
   draftIO: DraftIO;
   kind?: InteractionKind;
+  /** The session an unbound draft goes to, read at send time: the pinned
+   *  one unless the user aimed it elsewhere. */
+  aimed: () => string | null;
 }) {
   const { t } = useTranslation();
   const host = usePromptWidgetHost();
@@ -1486,7 +1576,7 @@ function usePromptSendActions({
     const sent = await prompts.send(blobId, text, async () => {
       const taskId = await resolvePromptTarget(
         host,
-        prompts.get(blobId).boundTaskId,
+        prompts.get(blobId).boundTaskId ?? aimed(),
         workspacePath,
       );
       return dispatchPrompt(taskId, text);
@@ -1496,7 +1586,7 @@ function usePromptSendActions({
     // The field closes while the agent works: the caret goes back to
     // the document rather than staying in a draft that takes no typing.
     draftIO.leave();
-  }, [prompts, host, blobId, trust, workspacePath, dispatchPrompt, draftIO]);
+  }, [prompts, host, blobId, trust, workspacePath, dispatchPrompt, draftIO, aimed]);
 
   // Reply (MET-92): continue the conversation on the BOUND task — never the
   // shared session, which the picker may have re-targeted since this
@@ -1601,10 +1691,12 @@ function usePromptBlobActions({
   removeNode,
   draftIO,
   kind,
+  aimed,
 }: PromptBlobPlacement & {
   summoned: boolean;
   reference: PromptReference | null;
   draftIO: DraftIO;
+  aimed: () => string | null;
 }) {
   const host = usePromptWidgetHost();
   const { send, sendFollowUp, sendKind, takeBackKind } = usePromptSendActions({
@@ -1616,6 +1708,7 @@ function usePromptBlobActions({
     getPos,
     draftIO,
     kind,
+    aimed,
   });
   const isKind = kind !== undefined;
   const latestKind = useRef(kind);
@@ -1970,7 +2063,7 @@ function StatusRow({
 }) {
   const secondLine = teaser ?? prompt;
   return (
-    <div className="flex items-center gap-2 px-2.5 py-1.5">
+    <div className="flex items-center gap-2 px-2.5 py-1.5" data-seat-head="">
       {shimmer && (
         <OrbLoader state="connecting" className="text-muted-foreground" />
       )}
@@ -2042,6 +2135,7 @@ function StatusControls({
         <Square className="fill-current" />
       </ControlButton>
       {/* Last, not among the actions: the session the row belongs to. */}
+      <SeatControls />
       <SessionTag
         session={session}
         status={sessionStatus}
@@ -2103,123 +2197,36 @@ export function ReferenceChip({
   );
 }
 
-/** What a file chip does. The widget's own document is already open, so
- *  its chip toggles the highlighting there; another document the round
- *  marked opens with the highlighting on — that is why you go there; any
- *  other chip just opens its file. */
-type ChipAction = "toggle" | "open-highlighted" | "open";
-
-function chipAction(
-  path: string,
-  documentPath: string,
-  changeCounts: ReadonlyMap<string, number>,
-  changes: PromptChangeNavigation | undefined,
-): ChipAction {
-  if (!changes || !changeCounts.has(path)) return "open";
-  return path === documentPath ? "toggle" : "open-highlighted";
-}
-
 /** The documents a finished turn wrote to, each a shortcut back into the
- *  file — and the switch for highlighting what the round changed (see
- *  `chipAction`). Its own component so the done face stays readable — that
- *  face is already the branchiest part of the widget. */
+ *  file. What it changed here is in the gutter and the heading's stepper. */
 function TouchedFileChips({
   paths,
-  documentPath,
-  changeCounts,
-  changes,
   onOpenFile,
 }: {
   paths: string[];
-  documentPath: string;
-  changeCounts: ReadonlyMap<string, number>;
-  changes: PromptChangeNavigation | undefined;
   onOpenFile: (path: string, intent?: OpenIntent) => void;
 }) {
   const { t } = useTranslation();
   if (paths.length === 0) return null;
-  const highlighting = Boolean(changes?.reviewing);
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {paths.map((path) => {
-        const action = chipAction(path, documentPath, changeCounts, changes);
-        if (action === "open" || !changes) {
-          return (
-            <OpenInNewTabContextMenu
-              key={path}
-              label={t("openInNewTab")}
-              onOpenInNewTab={() => onOpenFile(path, "new-tab")}
-            >
-              <ControlButton
-                shape="tag"
-                title={path}
-                onClick={(event) => onOpenFile(path, openIntentOf(event))}
-              >
-                <FileText />
-                {basename(path)}
-              </ControlButton>
-            </OpenInNewTabContextMenu>
-          );
-        }
-        const on = highlighting;
-        const chip = (
+      {paths.map((path) => (
+        <OpenInNewTabContextMenu
+          key={path}
+          label={t("openInNewTab")}
+          onOpenInNewTab={() => onOpenFile(path, "new-tab")}
+        >
           <ControlButton
             shape="tag"
-            key={path}
-            title={action === "toggle" ? t("promptChangesHighlight") : path}
-            aria-pressed={action === "toggle" ? on : undefined}
-            className={cn(
-              on &&
-                "bg-(--prompt-change)/15 text-foreground hover:bg-(--prompt-change)/25",
-            )}
-            // The dot and the tint take the colour of this widget's gutter
-            // bars — the chip and the marks it shows read as one thing.
-            style={{ "--prompt-change": changes.color } as CSSProperties}
-            onClick={(event) => {
-              if (action === "toggle") return changes.toggleReview();
-              changes.showChanges();
-              onOpenFile(path, openIntentOf(event));
-            }}
+            title={path}
+            onClick={(event) => onOpenFile(path, openIntentOf(event))}
           >
-            <ChangeDot on={on} />
+            <FileText />
             {basename(path)}
-            {/* The dot says what the chip toggles to the eye; this says it
-                to a screen reader. aria-pressed carries on/off. */}
-            <span className="sr-only">{t("promptChangesHighlight")}</span>
           </ControlButton>
-        );
-        // The toggle is this widget's own document, already in front.
-        if (action === "toggle") return chip;
-        return (
-          <OpenInNewTabContextMenu
-            key={path}
-            label={t("openInNewTab")}
-            onOpenInNewTab={() => {
-              changes.showChanges();
-              onOpenFile(path, "new-tab");
-            }}
-          >
-            {chip}
-          </OpenInNewTabContextMenu>
-        );
-      })}
+        </OpenInNewTabContextMenu>
+      ))}
     </div>
-  );
-}
-
-
-/** The chip's key to the gutter: a dot in the bars' colour, hollow while
- *  they are hidden, filled while they show. Sits in the icon's 12px box. */
-function ChangeDot({ on }: { on: boolean }) {
-  return (
-    <span aria-hidden className="flex size-3 items-center justify-center">
-      <span
-        className={cn(
-          "size-2 rounded-full ring-[1.5px] ring-(--prompt-change) ring-inset transition-colors",
-          on ? "bg-(--prompt-change)" : "bg-transparent",
-        )}
-      />
-    </span>
   );
 }
 
@@ -2238,9 +2245,6 @@ export function DoneState({
   response,
   fallbackText,
   touchedFiles,
-  documentPath = "",
-  changeCounts = new Map(),
-  changes,
   onOpenFile,
   session,
   sessionStatus,
@@ -2257,10 +2261,6 @@ export function DoneState({
    *  agent didn't deliver a widget_respond response. */
   fallbackText: string | null;
   touchedFiles: string[];
-  /** The document this widget sits in — its chip is the highlight toggle. */
-  documentPath?: string;
-  changeCounts?: ReadonlyMap<string, number>;
-  changes?: PromptChangeNavigation;
   onOpenFile: (path: string, intent?: OpenIntent) => void;
   /** The bound session: its tag ends the heading row, the way to its chat. */
   session?: SessionMark;
@@ -2285,13 +2285,7 @@ export function DoneState({
       }
     >
       {choices}
-      <TouchedFileChips
-        paths={touchedFiles}
-        documentPath={documentPath}
-        changeCounts={changeCounts}
-        changes={changes}
-        onOpenFile={onOpenFile}
-      />
+      <TouchedFileChips paths={touchedFiles} onOpenFile={onOpenFile} />
     </WidgetResponseView>
   );
 }
@@ -2311,6 +2305,7 @@ function DismissControls({
   const { t } = useTranslation();
   return (
     <>
+      <SeatControls />
       <SessionTag
         session={session}
         status={sessionStatus}
@@ -2340,7 +2335,7 @@ function ErrorState({
   onDismiss,
 }: {
   message: string | undefined;
-  onRetry: () => void;
+  onRetry?: () => void;
   /** Absent for a kind: nothing to pull back into a composer. */
   onEdit?: () => void;
   /** The bound session: its tag sits before dismiss, as on the done face.
@@ -2353,19 +2348,21 @@ function ErrorState({
   const { t } = useTranslation();
   return (
     <div className="flex flex-col px-2.5 py-1.5">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2" data-seat-head="">
         <X className="size-3.5 shrink-0 text-destructive" />
         <span className="min-w-0 flex-1 truncate text-xs text-destructive">
           {t("promptBlobFailed")}
           {message ? ` ${message}` : ""}
         </span>
-        <ControlButton
-          title={t("promptBlobRetry")}
-          aria-label={t("promptBlobRetry")}
-          onClick={onRetry}
-        >
-          <RotateCw />
-        </ControlButton>
+        {onRetry && (
+          <ControlButton
+            title={t("promptBlobRetry")}
+            aria-label={t("promptBlobRetry")}
+            onClick={onRetry}
+          >
+            <RotateCw />
+          </ControlButton>
+        )}
         {onEdit && (
           <ControlButton
             title={t("promptBlobEdit")}
@@ -2375,6 +2372,7 @@ function ErrorState({
             <Pencil />
           </ControlButton>
         )}
+        <SeatControls />
         {session && (
           <SessionTag
             session={session}

@@ -5,7 +5,7 @@ import {
   testReviewRanges,
 } from "../../testing/test-prompts";
 import { capabilitiesOf } from "../machine";
-import { roundStatus } from "../widgets-service";
+import { draftClosed, roundStatus } from "../widgets-service";
 
 const ROUND = { taskId: "task_1", turnId: "trn_1" };
 
@@ -169,21 +169,19 @@ describe("createPromptWidgets", () => {
     expect(t.prompts.isNewestStoppable("blob_old")).toBe(true);
   });
 
-  it("forgets a widget's tracked changes when it binds a new turn", async () => {
+  it("keeps a session's changes when its widget sends a follow-up", async () => {
     const t = testPrompts();
     await t.send("blob_r", "one", { taskId: "task_1", turnId: "trn_1" });
     t.setTurn("trn_1", "task_1", "completed");
-    t.prompts.review.set("/ws/r.md", [
-      { blobId: "blob_r", turnId: "trn_1", from: 1, to: 3 },
-      { blobId: "blob_s", turnId: "trn_9", from: 4, to: 5 },
-    ]);
+    const changes = [
+      { taskId: "task_1", from: 1, to: 3 },
+      { taskId: "task_9", from: 4, to: 5 },
+    ];
+    t.prompts.review.set("/ws/r.md", changes);
     t.prompts.setDocument("blob_r", "/ws/r.md");
     await t.send("blob_r", "two", { taskId: "task_1", turnId: "trn_2" });
-    expect(t.prompts.review.changes("/ws/r.md")).toEqual([
-      { blobId: "blob_s", turnId: "trn_9", from: 4, to: 5 },
-    ]);
+    expect(t.prompts.review.changes("/ws/r.md")).toBe(changes);
   });
-
 });
 
 describe("stored rounds (MET-251)", () => {
@@ -387,36 +385,130 @@ describe("stored rounds (MET-251)", () => {
 
 describe("review ranges (MET-251)", () => {
   const DOC = "/ws/doc.md";
-  const ranges = (blobId: string, turnId: string) => ({
-    fingerprint: "f",
-    changes: [{ blobId, turnId, from: 1, to: 4 }],
-  });
+  const ranges = () => ({ fingerprint: "f", changes: [{ taskId: "task_1", from: 1, to: 4 }] });
 
-  it("forgets a widget's saved ranges when it moves to a new round, open document or not", async () => {
-    const reviewRanges = testReviewRanges({ [DOC]: ranges("blob", "trn_1") });
+  it("keeps a document's saved ranges across the session's later rounds", async () => {
+    const reviewRanges = testReviewRanges({ [DOC]: ranges() });
     const t = testPrompts({ reviewRanges });
+    await Promise.resolve();
     await t.send("blob", "one", ROUND);
     t.setTurn("trn_1", "task_1", "completed");
     await t.send("blob", "two", { taskId: "task_1", turnId: "trn_2" });
-    expect(reviewRanges.saved.get(DOC)?.changes).toEqual([]);
-    expect(t.prompts.review.counts("blob")).toEqual(new Map());
+    expect(reviewRanges.saved.get(DOC)?.changes).toHaveLength(1);
+    expect(t.prompts.review.changes(DOC)).toEqual(ranges().changes);
+    expect(t.prompts.review.unchecked(DOC)).toBe("f");
+  });
+});
+
+describe("the pinned session (MET-327)", () => {
+  const DOC = "/ws/doc.md";
+  /** Send from a widget its node view placed in DOC, as the app does. */
+  const sendIn = (t: ReturnType<typeof testPrompts>, blobId: string, round: { taskId: string; turnId: string }) => {
+    t.prompts.setDocument(blobId, DOC);
+    return t.send(blobId, "hi", round);
+  };
+
+  it("pins the session a widget sent to, in the widget's document", async () => {
+    const t = testPrompts();
+    const heard = vi.fn();
+    t.prompts.subscribePins(heard);
+    expect(t.prompts.pinned(DOC)).toBeNull();
+    await sendIn(t, "blob", ROUND);
+    expect(t.prompts.pinned(DOC)).toBe("task_1");
+    expect(t.prompts.pinned("/ws/other.md")).toBeNull();
+    expect(heard).toHaveBeenCalledTimes(1);
+    // Talking to it again is heard too: another of its cards (a queued ask)
+    // may be the one to follow the reader now.
+    t.prompts.pin(DOC, "task_1");
+    expect(heard).toHaveBeenCalledTimes(2);
+    // Unpinning what isn't pinned says nothing.
+    t.prompts.pin("/ws/other.md", null);
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps them when a restore takes up the round that made them", async () => {
-    const reviewRanges = testReviewRanges({ [DOC]: ranges("blob", "trn_1") });
-    const t = testPrompts({ reviewRanges });
-    await Promise.resolve();
-    t.storeRound("blob", {
-      turnId: "trn_1",
-      taskId: "task_1",
-      status: "completed",
-      prompt: "one",
-      outcome: null,
-    });
-    t.prompts.restore("blob", "task_1");
-    expect(t.prompts.get("blob").boundTurnId).toBe("trn_1");
-    expect(reviewRanges.saved.get(DOC)?.changes).toHaveLength(1);
-    expect(t.prompts.review.counts("blob")).toEqual(new Map([[DOC, 1]]));
+  it("pins the session of a widget the user engages with", async () => {
+    const t = testPrompts();
+    await sendIn(t, "blob_a", ROUND);
+    await sendIn(t, "blob_b", { taskId: "task_2", turnId: "trn_2" });
+    expect(t.prompts.pinned(DOC)).toBe("task_2");
+    t.prompts.engage("blob_a");
+    expect(t.prompts.pinned(DOC)).toBe("task_1");
+    // A widget with no session pins nothing.
+    t.prompts.engage("blob_unbound");
+    expect(t.prompts.pinned(DOC)).toBe("task_1");
+  });
+
+  it("unpins when the pinned session's last widget leaves, and pins it back on its return", async () => {
+    // An undo, or an agent's rewrite of the file re-inserting the widget:
+    // what took the pin away gives it back.
+    const t = testPrompts();
+    await sendIn(t, "blob", ROUND);
+    t.prompts.removed("blob");
+    expect(t.prompts.pinned(DOC)).toBeNull();
+    t.prompts.returned("blob");
+    expect(t.prompts.pinned(DOC)).toBe("task_1");
+  });
+
+  it("doesn't take a pin back from a session pinned while it was gone", async () => {
+    const t = testPrompts();
+    await sendIn(t, "blob", ROUND);
+    t.prompts.removed("blob");
+    t.prompts.pin(DOC, "task_9");
+    t.prompts.returned("blob");
+    expect(t.prompts.pinned(DOC)).toBe("task_9");
+  });
+
+  it("keeps the pin while another widget of the session stays", async () => {
+    const t = testPrompts();
+    await sendIn(t, "blob_a", ROUND);
+    await sendIn(t, "blob_b", { taskId: "task_1", turnId: "trn_2" });
+    t.prompts.removed("blob_a");
+    expect(t.prompts.pinned(DOC)).toBe("task_1");
+    t.prompts.removed("blob_b");
+    expect(t.prompts.pinned(DOC)).toBeNull();
+  });
+
+  it("releases the pin when the widget is unbound, but not another session's", async () => {
+    const t = testPrompts();
+    await sendIn(t, "blob_a", ROUND);
+    await sendIn(t, "blob_b", { taskId: "task_2", turnId: "trn_2" });
+    t.prompts.unbind("blob_a");
+    expect(t.prompts.pinned(DOC)).toBe("task_2");
+    t.prompts.unbind("blob_b");
+    expect(t.prompts.pinned(DOC)).toBeNull();
+  });
+
+  it("unpins by hand", async () => {
+    const t = testPrompts();
+    await sendIn(t, "blob", ROUND);
+    t.prompts.pin(DOC, null);
+    expect(t.prompts.pinned(DOC)).toBeNull();
+  });
+
+  it("closes a session's earlier card once a newer one talks to it, and opens it again when that one goes", async () => {
+    const t = testPrompts();
+    await sendIn(t, "blob_a", ROUND);
+    expect(draftClosed(t.prompts.get("blob_a"))).toBe(false);
+
+    // A second card asks the same session (queued behind the first, or later).
+    await sendIn(t, "blob_b", { taskId: "task_1", turnId: "trn_2" });
+    expect(t.prompts.get("blob_a").superseded).toBe(true);
+    expect(draftClosed(t.prompts.get("blob_a"))).toBe(true);
+    expect(t.prompts.get("blob_b").superseded).toBe(false);
+
+    // Another session's card leaves both alone.
+    await sendIn(t, "blob_c", { taskId: "task_2", turnId: "trn_3" });
+    expect(t.prompts.get("blob_b").superseded).toBe(false);
+
+    // The newer card removed, the earlier one is the session's latest again.
+    t.prompts.removed("blob_b");
+    expect(t.prompts.get("blob_a").superseded).toBe(false);
+    t.prompts.returned("blob_b");
+    expect(t.prompts.get("blob_a").superseded).toBe(true);
+
+    // Moved to another session, it no longer holds this one.
+    t.prompts.unbind("blob_b");
+    expect(t.prompts.get("blob_a").superseded).toBe(false);
   });
 });
 

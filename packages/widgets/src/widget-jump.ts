@@ -150,6 +150,17 @@ export function jumpToWidget(view: EditorView, pos: number, land: () => void): v
   if (widget instanceof HTMLElement && isShown(widget)) glide(view, scroller, widget, from);
 }
 
+/**
+ * Bring an element of the document into view the way a jump does, the
+ * selection left where it is: a changed block a review steps to, or a
+ * widget's seat (./prompt/seat.ts).
+ */
+export function glideTo(view: EditorView, element: HTMLElement): void {
+  const scroller = findScroller(view.dom);
+  underWay.get(scroller)?.();
+  if (isShown(element)) glide(view, scroller, element, scroller.scrollTop);
+}
+
 function glide(view: EditorView, scroller: HTMLElement, widget: HTMLElement, from: number): void {
   // Taking the focus may have scrolled.
   scroller.scrollTop = from;

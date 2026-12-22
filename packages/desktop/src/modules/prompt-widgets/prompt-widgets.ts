@@ -23,12 +23,16 @@ import {
   type PromptRoundObserverFactory,
   type PromptRoundSnapshot,
   type PromptWidgetsApi,
+  type ReviewRangeStore,
   type RoundStart,
+  type SavedReviewRanges,
+  type SessionDirectory,
 } from "@notefig/widgets";
 import { defineModule } from "@notefig/core";
 import type { AgentStore } from "@/modules/agents/agent-collections";
 import { agentStoreModule } from "@/modules/agents/agent-collections";
 import { promptRoundsModule } from "@/modules/prompt-rounds";
+import { kvModule, type KvApi } from "@/modules/kv";
 
 declare module "@notefig/core" {
   interface CoreModules {
@@ -96,9 +100,44 @@ export const roundObserverFor =
     };
   };
 
+/** The kv namespace each document's review ranges are kept in, by path. */
+const REVIEW_RANGES = "review-ranges";
+
+/** Each document's review ranges, one kv entry per document: what its
+ *  sessions changed, until the user is done reviewing it. */
+export const reviewRangesIn = (kv: Pick<KvApi, "readAll" | "write" | "remove">): ReviewRangeStore => ({
+  loadAll: async () => new Map(Object.entries(await kv.readAll<SavedReviewRanges>(REVIEW_RANGES))),
+  save(documentPath, saved) {
+    const write =
+      saved.changes.length > 0
+        ? kv.write(REVIEW_RANGES, documentPath, saved)
+        : kv.remove(REVIEW_RANGES, documentPath);
+    write.catch((error) => console.error("Failed to save review ranges:", error));
+  },
+});
+
+/** Sessions by id, off the task rows. */
+export const sessionsIn = (store: Pick<AgentStore, "tasks">): SessionDirectory => ({
+  get(taskId) {
+    const task = store.tasks.get(taskId);
+    return (
+      task && {
+        title: task.title,
+        harnessId: task.harnessId,
+        colorSlot: task.colorSlot,
+        shapeSlot: task.shapeSlot,
+      }
+    );
+  },
+  subscribe(listener) {
+    const subscription = store.tasks.subscribeChanges(listener);
+    return () => subscription.unsubscribe();
+  },
+});
+
 export const promptWidgetsModule = defineModule({
   name: "promptWidgets",
-  needs: [agentStoreModule, promptRoundsModule],
+  needs: [agentStoreModule, promptRoundsModule, kvModule],
   register: (ctx) => {
     const rounds = ctx.use("promptRounds");
     return createPromptWidgets({
@@ -107,7 +146,8 @@ export const promptWidgetsModule = defineModule({
       announceRound: (round) => ctx.hooks.emit("widget:round-started", round),
       announceLeft: (round) => ctx.hooks.emit("widget:round-left", round),
       announceReturned: (round) => ctx.hooks.emit("widget:round-returned", round),
-      reviewRanges: rounds.reviewRanges,
+      reviewRanges: reviewRangesIn(ctx.use("kv")),
+      sessions: sessionsIn(ctx.use("agentStore")),
     });
   },
 });

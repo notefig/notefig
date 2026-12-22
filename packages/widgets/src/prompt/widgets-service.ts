@@ -19,11 +19,16 @@
  * a round has ended, and what it left, is read from that record alone
  * (`roundStatus`), live or after a restart, so the face can't show an
  * ended round without what it left. The turn's rows say only how a live
- * round is going. What its rounds changed in each document is the
+ * round is going. What each session changed in each document is the
  * service's review store (`review`, ./change-store.ts), kept by the app
- * the same way. The rest of the service's state is for this run: a widget
- * restored from the file comes back through `restore`, which takes up its
- * last recorded round.
+ * the same way.
+ *
+ * One session per document is pinned (`pinned`): the one the user last
+ * talked to there. Its widget follows the reader (./seat.ts). Sending,
+ * answering and reviewing pin it (`send`, `engage`); scrolling and reading
+ * never do. The pin, like the rest of the service's state but the records,
+ * is for this run: a widget restored from the file comes back through
+ * `restore`, which takes up its last recorded round.
  */
 import {
   awaitsReply,
@@ -65,8 +70,25 @@ export type PromptRoundObserverFactory = (
   onChange: () => void,
 ) => PromptRoundObservation;
 
+/** What the face and the gutter show of a session (its name and mark),
+ *  and the harness it runs on. */
+export type SessionFacts = {
+  title: string;
+  harnessId: string;
+  colorSlot?: number;
+  shapeSlot?: number;
+};
+
+/** The app's sessions, read by id. */
+export interface SessionDirectory {
+  get(taskId: string): SessionFacts | undefined;
+  /** Any session's row changed. */
+  subscribe(listener: () => void): () => void;
+}
+
 /** What the service needs from the app: a way to watch a round, the
- *  record it keeps of each one, and where it keeps review ranges. It never
+ *  record it keeps of each one, where it keeps review ranges, and its
+ *  sessions' names and marks. It never
  *  drives the agent itself — sending and stopping are handed the commands
  *  by their caller. */
 export interface PromptWidgetsDeps {
@@ -85,6 +107,7 @@ export interface PromptWidgetsDeps {
   announceReturned(round: { blobId: string; turnId: string }): void;
   /** Where a document's review ranges are kept between runs (MET-251). */
   reviewRanges: ReviewRangeStore;
+  sessions: SessionDirectory;
 }
 
 /** What a send's dispatch hands back: the round it started, and where. */
@@ -157,6 +180,11 @@ export type PromptWidget = {
    *  agent widget whose session can't take a send, or one this build can't
    *  read. Never the prompt widget's. */
   closed: boolean;
+  /** A newer card has talked to its session since (MET-327): this one keeps
+   *  what it showed, but only the session's latest card takes a reply, an
+   *  edit or a retry. Kept by the service off every card's session and
+   *  turn; a card the user removes hands it back to the one before. */
+  superseded: boolean;
   /** How an interaction kind's last send is taken back if a Stop withdraws
    *  it before it ran (`InteractionSend`): what was typed for it, and what
    *  the kind puts back. Kept here, not in the card, so a widget remounted
@@ -175,6 +203,11 @@ export type PromptWidget = {
   ordinal: number | null;
 };
 
+/** Its draft takes nothing: closed, or a newer card has its session. */
+export function draftClosed(widget: Pick<PromptWidget, "closed" | "superseded">): boolean {
+  return widget.closed || widget.superseded;
+}
+
 /** A widget bound to a session, located in its document. */
 export type PromptWidgetLocation = {
   blobId: string;
@@ -188,8 +221,20 @@ export interface PromptWidgetsApi {
   subscribe(blobId: string, listener: () => void): () => void;
   /** The bound round's live rows, or undefined when nothing is bound. */
   round(blobId: string): PromptRoundSnapshot | undefined;
-  /** What every widget's rounds changed in each document. */
+  /** What every session changed in each document. */
   readonly review: PromptReview;
+  /** The app's sessions, for their names and marks. */
+  readonly sessions: SessionDirectory;
+
+  /** The session pinned in a document, or null. */
+  pinned(documentPath: string): string | null;
+  /** Pin a session in a document, or unpin with null. */
+  pin(documentPath: string, taskId: string | null): void;
+  /** The user talked to the widget's session (answered it, stepped
+   *  through its changes): it is pinned in the widget's document. */
+  engage(blobId: string): void;
+  /** Any document's pin moved. */
+  subscribePins(listener: () => void): () => void;
 
   /** Record where a widget is mounted. Silent when unchanged. */
   setDocument(blobId: string, documentPath: string): void;
@@ -269,6 +314,7 @@ const EMPTY: PromptWidget = {
   documentPath: null,
   removalRefusedAt: null,
   closed: false,
+  superseded: false,
   takeBack: null,
   outcome: null,
   seenTurnId: null,
@@ -333,6 +379,14 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
   /** Widgets restored from a file marker that haven't taken up their last
    *  recorded round yet — its record may still be loading. */
   const pendingRestore = new Set<string>();
+  /** Widgets whose node left the document (kept for an undo). */
+  const gone = new Set<string>();
+  /** documentPath → the session pinned there. */
+  const pins = new Map<string, string>();
+  /** Widgets whose removal took their session's pin: back (an undo, a
+   *  rewrite that re-inserts it), they put it back. */
+  const releasedPins = new Set<string>();
+  const pinListeners = new Set<() => void>();
 
   const get = (blobId: string) => widgets.get(blobId) ?? EMPTY;
   const review = createPromptReview(deps.reviewRanges);
@@ -360,28 +414,35 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
       return;
     }
     widgets.set(blobId, next);
-    if (
+    const moved =
       next.boundTurnId !== previous.boundTurnId ||
-      next.boundTaskId !== previous.boundTaskId
-    ) {
-      rewatch(blobId);
-    }
-    // Review state belongs to the watched round: a new send, a dismiss or an
-    // edit moves the widget off its round, and what that round changed
-    // stops being this widget's to show — in open documents and saved
-    // ones alike. Taking a round up (a restore adopting its stored round)
-    // is not moving off one: its saved ranges are what it restores.
-    //
-    // After the rewatch: the saved ranges live on the round's record, so
-    // forgetting them rewrites it and the widget hears its record again.
-    // Folded through the old watch, the round it just left — its turn
-    // ended, its record no longer the bound one's — would read as running,
-    // and a dismissed widget would come back working and unremovable
-    // (MET-307).
-    if (previous.boundTurnId && next.boundTurnId !== previous.boundTurnId) {
-      review.discard(blobId);
-    }
+      next.boundTaskId !== previous.boundTaskId;
+    if (moved) rewatch(blobId);
     emit(blobId);
+    if (moved) {
+      resettle(previous.boundTaskId);
+      if (next.boundTaskId !== previous.boundTaskId) resettle(next.boundTaskId);
+    }
+  };
+
+  /** Which of a session's cards is its latest — the one on its newest turn
+   *  (turn ids ascend) among the cards still in a document — and mark the
+   *  rest superseded. */
+  const resettle = (taskId: string | null) => {
+    if (!taskId) return;
+    let latest: string | null = null;
+    let newest = "";
+    for (const [id, widget] of widgets) {
+      if (widget.boundTaskId !== taskId || gone.has(id) || !widget.boundTurnId) continue;
+      if (widget.boundTurnId > newest) {
+        newest = widget.boundTurnId;
+        latest = id;
+      }
+    }
+    for (const [id, widget] of widgets) {
+      if (widget.boundTaskId !== taskId) continue;
+      write(id, { superseded: latest !== null && id !== latest });
+    }
   };
 
   const fire = (blobId: string, event: WidgetEvent) => {
@@ -450,13 +511,37 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     });
   }
 
+  /** Every pin of a session is announced, the same one again included:
+   *  talking to a pinned session through another of its cards (a queued
+   *  ask) moves which card follows the reader. */
+  const pin = (documentPath: string, taskId: string | null) => {
+    if (!taskId && !pins.has(documentPath)) return;
+    if (taskId) pins.set(documentPath, taskId);
+    else pins.delete(documentPath);
+    for (const listener of [...pinListeners]) listener();
+  };
+
+  /** A widget stops holding its session in its document (removed,
+   *  unbound): the pin goes with it, unless another widget there still
+   *  holds that session. */
+  const release = (blobId: string) => {
+    const { documentPath, boundTaskId } = get(blobId);
+    if (!documentPath || !boundTaskId || pins.get(documentPath) !== boundTaskId) return;
+    for (const [otherId, other] of widgets) {
+      if (otherId === blobId || gone.has(otherId)) continue;
+      if (other.documentPath === documentPath && other.boundTaskId === boundTaskId) return;
+    }
+    releasedPins.add(blobId);
+    pin(documentPath, null);
+  };
+
   const findByTask: PromptWidgetsApi["findByTask"] = (
     taskId,
     preferTurnId,
   ) => {
     let fallback: PromptWidgetLocation | null = null;
     for (const [blobId, widget] of widgets) {
-      if (widget.boundTaskId !== taskId || widget.documentPath === null) {
+      if (widget.boundTaskId !== taskId || widget.documentPath === null || gone.has(blobId)) {
         continue;
       }
       const location = {
@@ -519,6 +604,8 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
 
   const unbind = (blobId: string) => {
     pendingRestore.delete(blobId);
+    release(blobId);
+    releasedPins.delete(blobId);
     leave(blobId);
     write(blobId, {
       state: transition(get(blobId).state, { type: "unbound" }),
@@ -570,6 +657,20 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     },
     round: (blobId) => watches.get(blobId)?.observation.get(),
     review,
+    sessions: deps.sessions,
+
+    pinned: (documentPath) => pins.get(documentPath) ?? null,
+    pin,
+    engage(blobId) {
+      const { documentPath, boundTaskId } = get(blobId);
+      if (documentPath && boundTaskId) pin(documentPath, boundTaskId);
+    },
+    subscribePins(listener) {
+      pinListeners.add(listener);
+      return () => {
+        pinListeners.delete(listener);
+      };
+    },
 
     setDocument(blobId, documentPath) {
       watchStored(blobId);
@@ -594,8 +695,19 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
       });
     },
     unbind,
-    removed: leave,
+    removed(blobId) {
+      release(blobId);
+      gone.add(blobId);
+      leave(blobId);
+      resettle(get(blobId).boundTaskId);
+    },
     returned(blobId) {
+      gone.delete(blobId);
+      resettle(get(blobId).boundTaskId);
+      if (releasedPins.delete(blobId)) {
+        const { documentPath, boundTaskId } = get(blobId);
+        if (documentPath && boundTaskId && !pins.has(documentPath)) pin(documentPath, boundTaskId);
+      }
       const { boundTurnId } = get(blobId);
       if (boundTurnId) deps.announceReturned({ blobId, turnId: boundTurnId });
     },
@@ -644,6 +756,8 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
           : "queued";
         fire(blobId, { type: "dispatched", facts: { ...facts, turn } });
         reconcile(blobId);
+        // Talking to a session pins it where it was asked.
+        pin(round.documentPath, taskId);
         return true;
       } catch (error) {
         console.error("Prompt widget send failed:", error);
@@ -702,5 +816,6 @@ export function inertPromptWidgets(): PromptWidgetsApi {
     announceLeft() {},
     announceReturned() {},
     reviewRanges: NO_SAVED_REVIEW_RANGES,
+    sessions: { get: () => undefined, subscribe: () => () => {} },
   });
 }

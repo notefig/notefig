@@ -1,0 +1,104 @@
+/* The pinned session's widget and its seat (MET-327, ./seat.ts). The
+   card's place in the layout never changes: it sticks with `position:
+   sticky` and folds with a clip that follows the scroll. The seat is a
+   zero-height marker that draws a dashed outline the card sits in. */
+
+[data-prompt-pinned] {
+  position: sticky;
+  top: 0;
+  /* Stuck to the bottom edge, only its heading row shows. */
+  bottom: calc(var(--seat-head, 40px) - var(--seat-height, 40px));
+  z-index: 20;
+  transition: filter 200ms ease;
+}
+
+/* The pinned card wears its session's colour, so it stands apart from the
+   rest of the page and from the session's earlier cards. */
+[data-prompt-pinned] [data-seat-card] {
+  border-color: var(--seat-color);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--seat-color) 8%, transparent),
+    color-mix(in srgb, var(--seat-color) 8%, transparent)
+  );
+  transition: background-color 200ms ease;
+}
+
+[data-prompt-pinned][data-stuck] {
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.14));
+}
+
+/* Over the document, nothing shows through it: a resting card is a little
+   translucent where it sits in the text. */
+[data-prompt-pinned][data-stuck] [data-seat-card] {
+  background-color: hsl(var(--card));
+}
+
+/* Stuck to the top edge: folded as far as its seat has gone past the edge
+   (seat.ts measures it each frame), down to its heading row. Opened again
+   while the user works in it: replying, picking, answering. */
+[data-prompt-pinned][data-stuck="top"]:not(:focus-within) [data-seat-card] {
+  /* On the card box, not the node: the node's shadow is drawn after its
+     own clip, so it follows the folded shape. */
+  clip-path: inset(0 0 var(--seat-fold, 0px) 0 round 0.5rem);
+}
+
+/* The fold cuts the card's own border away at the bottom: a frame drawn
+   around what shows closes it. */
+[data-prompt-pinned][data-stuck="top"]:not(:focus-within) [data-seat-card] {
+  position: relative;
+}
+
+[data-prompt-pinned][data-stuck="top"]:not(:focus-within) [data-seat-card]::after {
+  content: "";
+  position: absolute;
+  inset: -1px -1px auto;
+  height: calc(100% + 2px - var(--seat-fold, 0px));
+  border: 1px solid var(--seat-color);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Away from its seat, the heading row keeps only what reviewing and
+   finding the way back need (`data-seat-keep`) and the session's tag. */
+[data-prompt-pinned][data-stuck] [data-seat-head] [data-control-shape]:not([data-seat-keep], [data-session-tag]) {
+  display: none;
+}
+
+[data-seat-back] {
+  display: none !important;
+}
+
+[data-prompt-pinned][data-stuck] [data-seat-back] {
+  display: inline-flex !important;
+}
+
+[data-prompt-seat] {
+  position: relative;
+  height: 0;
+  pointer-events: none;
+}
+
+/* The outline sits a few pixels outside the card, so the card at rest sits
+   in it. Away, the card covers its seat; the outline fades out with it. */
+[data-prompt-seat]::before {
+  content: "";
+  position: absolute;
+  inset-inline: -5px;
+  top: calc(var(--seat-offset, 0px) - 5px);
+  height: calc(var(--seat-height, 40px) + 10px);
+  border: 1.5px dashed var(--seat-color);
+  border-radius: calc(0.5rem + 5px);
+  transition: opacity 200ms ease;
+}
+
+[data-prompt-seat]:has(+ [data-stuck])::before {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-prompt-pinned],
+  [data-prompt-pinned] [data-seat-card],
+  [data-prompt-seat]::before {
+    transition: none;
+  }
+}

@@ -9,7 +9,8 @@ import type { AgentEntry, AgentTurn } from "@/modules/agents/agent-collections";
 import { createPromptRounds } from "@/modules/prompt-rounds";
 import { createNodeTestDb } from "@/testing/node-db";
 import { testAgentStore } from "@/testing/test-agents";
-import { roundObserverFor } from "./prompt-widgets";
+import { createKv } from "@/modules/kv";
+import { reviewRangesIn, roundObserverFor, sessionsIn } from "./prompt-widgets";
 
 function turn(status: AgentTurn["status"]): AgentTurn {
   return {
@@ -25,6 +26,7 @@ function turn(status: AgentTurn["status"]): AgentTurn {
 function app(db = createNodeTestDb()) {
   const store = testAgentStore();
   const hooks = createHooks();
+  const kv = createKv(() => db.get());
   const rounds = createPromptRounds({
     persistence: db.get(),
     turns: store.turns,
@@ -39,9 +41,10 @@ function app(db = createNodeTestDb()) {
     announceRound: (round) => hooks.emit("widget:round-started", round),
     announceLeft: (round) => hooks.emit("widget:round-left", round),
     announceReturned: (round) => hooks.emit("widget:round-returned", round),
-    reviewRanges: rounds.reviewRanges,
+    reviewRanges: reviewRangesIn(kv),
+    sessions: sessionsIn(store),
   });
-  return { db, store, hooks, rounds, prompts };
+  return { db, store, hooks, rounds, prompts, kv };
 }
 
 /** Send from "blob", the dispatch writing the queued turn row. */
@@ -165,15 +168,15 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
 
   it("brings a widget back as it was left after a restart, its review ranges too", async () => {
     const before = await settledRound();
-    before.rounds.reviewRanges.save("/ws/other.md", {
+    before.prompts.review.save("/ws/other.md", {
       fingerprint: "f",
       changes: [
-        { blobId: "blob", turnId: "trn_1", from: 1, to: 3 },
-        { blobId: "blob", turnId: "trn_1", from: 5, to: 8 },
+        { taskId: "task_1", from: 1, to: 3 },
+        { taskId: "task_1", from: 5, to: 8 },
       ],
     });
-    await vi.waitFor(() =>
-      expect(before.rounds.collection.get("trn_1")?.changes).toHaveLength(1),
+    await vi.waitFor(async () =>
+      expect(await before.kv.read("review-ranges", "/ws/other.md")).toBeDefined(),
     );
     // A new run over the same database: no turn rows, no widget state.
     const after = app(before.db);
@@ -189,7 +192,7 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     });
     expect(after.prompts.get("blob").outcome?.summary).toBe("Shortened it.");
     await vi.waitFor(() =>
-      expect(after.prompts.review.counts("blob")).toEqual(new Map([["/ws/other.md", 2]])),
+      expect(after.prompts.review.changes("/ws/other.md")).toHaveLength(2),
     );
   });
 
@@ -211,14 +214,11 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
 
   it("dismissing a settled widget whose round changed the document leaves it composing, not working (MET-307)", async () => {
     const a = await settledRound();
-    // The agent's edits: ranges the round saved for review.
-    a.rounds.reviewRanges.save("/ws/doc.md", {
+    // The agent's edits: ranges the session saved for review.
+    a.prompts.review.save("/ws/doc.md", {
       fingerprint: "f",
-      changes: [{ blobId: "blob", turnId: "trn_1", from: 1, to: 3 }],
+      changes: [{ taskId: "task_1", from: 1, to: 3 }],
     });
-    await vi.waitFor(() =>
-      expect(a.rounds.collection.get("trn_1")?.changes).toHaveLength(1),
-    );
     expect(a.prompts.get("blob").state).toEqual({ name: "settled", outcome: "done" });
     a.prompts.unbind("blob");
     expect(a.prompts.get("blob")).toMatchObject({
@@ -251,5 +251,38 @@ describe("promptWidgets over stored rounds (MET-251)", () => {
     expect(observation.get()).not.toBe(first);
     expect(observation.get()?.status).toBe("live");
     observation.destroy();
+  });
+});
+
+describe("review ranges in kv (MET-327)", () => {
+  it("keeps one entry per document, and drops it when nothing is left to review", async () => {
+    const kv = createKv(() => createNodeTestDb().get());
+    const ranges = reviewRangesIn(kv);
+    const saved = { fingerprint: "f", changes: [{ taskId: "task_1", from: 1, to: 3 }] };
+    ranges.save("/ws/a.md", saved);
+    ranges.save("/ws/b.md", { ...saved, fingerprint: "g" });
+    await vi.waitFor(async () => expect((await ranges.loadAll()).size).toBe(2));
+    expect((await ranges.loadAll()).get("/ws/a.md")).toEqual(saved);
+    ranges.save("/ws/a.md", { fingerprint: "f2", changes: [] });
+    await vi.waitFor(async () => expect([...(await ranges.loadAll()).keys()]).toEqual(["/ws/b.md"]));
+  });
+});
+
+describe("sessions off the task rows (MET-327)", () => {
+  it("reads a session's name and mark, and hears its row change", async () => {
+    const store = testAgentStore();
+    const sessions = sessionsIn(store);
+    const heard = vi.fn();
+    const stop = sessions.subscribe(heard);
+    expect(sessions.get("task_1")).toBeUndefined();
+    store.tasks.insert({
+      taskId: "task_1",
+      title: "Fix intro",
+      colorSlot: 2,
+      shapeSlot: 1,
+    } as never);
+    await vi.waitFor(() => expect(heard).toHaveBeenCalled());
+    expect(sessions.get("task_1")).toEqual({ title: "Fix intro", colorSlot: 2, shapeSlot: 1 });
+    stop();
   });
 });

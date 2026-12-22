@@ -164,6 +164,26 @@ export const HOTKEY_CATALOG: HotkeyEntry[] = [
     labelKey: "previousPromptWidget",
     group: "editing",
   },
+  // src/components/editor/use-pin-session-hotkey.ts
+  {
+    id: "pinSession",
+    binding: "Alt+P",
+    labelKey: "pinSession",
+    group: "editing",
+  },
+  // packages/widgets/src/prompt/seat.ts: the pinned session's changes
+  {
+    id: "nextPromptChange",
+    binding: "Alt+Shift+ArrowDown",
+    labelKey: "nextPromptChange",
+    group: "editing",
+  },
+  {
+    id: "previousPromptChange",
+    binding: "Alt+Shift+ArrowUp",
+    labelKey: "previousPromptChange",
+    group: "editing",
+  },
   {
     id: "lastPromptWidget",
     binding: "Mod+Shift+ArrowDown",

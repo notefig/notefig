@@ -27,9 +27,11 @@ import { usePromptWidgetHost } from "../host-context";
 import type { SessionOption } from "../host";
 import { SessionMarkIcon } from "../session-mark";
 import { SessionTooltip } from "./session-button";
+import { useShownSession } from "./seat-controls";
 
-/** The session the widget's prompts go to: its bound session, else the one
- *  a send would join. Undefined when that session isn't live, or there is
+/** The session the widget's prompts go to: its bound session, else where
+ *  an unbound draft is aimed (the pinned session, MET-327), else the one a
+ *  send would join. Undefined when that session isn't live, or there is
  *  none yet (a send starts one). */
 function useTargetSession(
   workspacePath: string,
@@ -37,7 +39,7 @@ function useTargetSession(
 ): SessionOption | undefined {
   const host = usePromptWidgetHost();
   const sessions = host.useSessionList(workspacePath);
-  const taskId = boundTaskId ?? host.peekSession(workspacePath);
+  const taskId = useShownSession(boundTaskId) ?? host.peekSession(workspacePath);
   return sessions.find((session) => session.taskId === taskId);
 }
 

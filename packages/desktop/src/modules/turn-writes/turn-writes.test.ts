@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { testPrompts, type TestPrompts } from "@notefig/widgets/testing";
 import type { ToolCallUpdate } from "@notefig/shared/agent";
 import { calculateContentHash } from "@/utils/hash";
 import { createTurnWrites, type TurnWritesApi } from "@/modules/turn-writes";
@@ -28,35 +27,19 @@ function edit(status: ToolCallUpdate["status"], id = "tc_1"): ToolCallUpdate {
 }
 
 let writes: TurnWritesApi;
-let prompts: TestPrompts;
 
-/** A widget that sent `turnId` from DOC, mounted so its document is known. */
-async function widgetWatching(blobId: string, turnId: string) {
-  await prompts.send(blobId, "prompt", { taskId: "task_1", turnId });
-  prompts.prompts.setDocument(blobId, DOC);
-}
-
-const call = (toolCall: ToolCallUpdate, turnId = "trn_1") =>
-  writes.recordToolCall({ taskId: "task_1", turnId, workspacePath: "/ws", toolCall });
+const call = (toolCall: ToolCallUpdate, turnId = "trn_1", taskId = "task_1") =>
+  writes.recordToolCall({ taskId, turnId, workspacePath: "/ws", toolCall });
 
 describe("turn writes", () => {
-  beforeEach(async () => {
-    prompts = testPrompts();
-    writes = createTurnWrites({
-      fs,
-      hooks: createHooks(),
-      prompts: prompts.prompts,
-    });
+  beforeEach(() => {
+    writes = createTurnWrites({ fs, hooks: createHooks() });
     disk.clear();
-    await widgetWatching("blob_1", "trn_1");
   });
 
   it("credits a write adopted while its edit is in flight (ACP fs writes)", async () => {
     await call(edit("in_progress"));
-    expect(writes.attribute(DOC, "any-hash")).toEqual({
-      blobId: "blob_1",
-      turnId: "trn_1",
-    });
+    expect(writes.attribute(DOC, "any-hash")).toEqual({ taskId: "task_1" });
     expect(writes.attribute("/ws/other.md", "any-hash")).toBeNull();
   });
 
@@ -65,10 +48,7 @@ describe("turn writes", () => {
     await call(edit("pending"));
     await call(edit("completed"));
     const hash = calculateContentHash("# written by the agent\n");
-    expect(writes.attribute(DOC, hash)).toEqual({
-      blobId: "blob_1",
-      turnId: "trn_1",
-    });
+    expect(writes.attribute(DOC, hash)).toEqual({ taskId: "task_1" });
     // Different bytes are someone else's change.
     expect(writes.attribute(DOC, calculateContentHash("user edit"))).toBeNull();
   });
@@ -80,25 +60,23 @@ describe("turn writes", () => {
       status: "in_progress",
       content: [{ type: "diff", path: "./notes.md", oldText: null, newText: "x" }],
     } as ToolCallUpdate);
-    expect(writes.attribute(DOC, "h")?.blobId).toBe("blob_1");
+    expect(writes.attribute(DOC, "h")).toEqual({ taskId: "task_1" });
   });
 
-  it("prefers the round whose settled write matches over a later call in flight", async () => {
-    await widgetWatching("blob_2", "trn_2");
-    // Round two starts editing, then round one's edit settles.
+  it("prefers the session whose settled write matches over a later call in flight", async () => {
+    // Session two starts editing, then session one's edit settles.
     disk.set(DOC, "round one");
-    await call(edit("in_progress", "tc_2"), "trn_2");
+    await call(edit("in_progress", "tc_2"), "trn_2", "task_2");
     await call(edit("completed"));
-    expect(writes.attribute(DOC, calculateContentHash("round one"))?.turnId).toBe("trn_1");
-    expect(writes.attribute(DOC, "other")?.turnId).toBe("trn_2");
+    expect(writes.attribute(DOC, calculateContentHash("round one"))).toEqual({ taskId: "task_1" });
+    expect(writes.attribute(DOC, "other")).toEqual({ taskId: "task_2" });
   });
 
-  it("credits a later round that writes an earlier round's bytes back", async () => {
-    await widgetWatching("blob_2", "trn_2");
+  it("credits a later session that writes an earlier one's bytes back", async () => {
     disk.set(DOC, "same bytes");
     await call(edit("completed"));
-    await call(edit("in_progress", "tc_2"), "trn_2");
-    expect(writes.attribute(DOC, calculateContentHash("same bytes"))?.turnId).toBe("trn_2");
+    await call(edit("in_progress", "tc_2"), "trn_2", "task_2");
+    expect(writes.attribute(DOC, calculateContentHash("same bytes"))).toEqual({ taskId: "task_2" });
   });
 
   it("closes the calls a turn left open when it settles", async () => {
@@ -109,18 +87,12 @@ describe("turn writes", () => {
     expect(writes.attribute(DOC, calculateContentHash("partial"))).not.toBeNull();
   });
 
-  it("ignores reads, and rounds no widget is watching", async () => {
+  it("ignores reads, and credits a write from the chat to its session like any other", async () => {
     await call({ ...edit("in_progress"), kind: "read" } as ToolCallUpdate);
     expect(writes.attribute(DOC, "h")).toBeNull();
 
-    await call(edit("in_progress", "tc_chat"), "trn_chat");
-    expect(writes.attribute(DOC, "h")).toBeNull();
-
-    // The widget moved on to a new turn: the old round's writes are no
-    // longer its to show.
-    await call(edit("in_progress", "tc_2"));
-    prompts.setTurn("trn_1", "task_1", "completed");
-    await prompts.send("blob_1", "again", { taskId: "task_1", turnId: "trn_2" });
-    expect(writes.attribute(DOC, "h")).toBeNull();
+    // No widget sent this turn: the change is still the session's.
+    await call(edit("in_progress", "tc_chat"), "trn_chat", "task_chat");
+    expect(writes.attribute(DOC, "h")).toEqual({ taskId: "task_chat" });
   });
 });

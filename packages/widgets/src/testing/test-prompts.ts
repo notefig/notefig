@@ -21,29 +21,15 @@ import type {
  *  `saved` is what a previous run left. */
 export function testReviewRanges(
   saved: Record<string, SavedReviewRanges> = {},
-): ReviewRangeStore & {
-  saved: Map<string, SavedReviewRanges>;
-  /** Called with each widget whose ranges a `forget` dropped. */
-  onForget?: (blobId: string) => void;
-} {
+): ReviewRangeStore & { saved: Map<string, SavedReviewRanges> } {
   const byDocument = new Map(Object.entries(saved));
-  const store: ReturnType<typeof testReviewRanges> = {
+  return {
     saved: byDocument,
     loadAll: async () => new Map(byDocument),
     save(documentPath, ranges) {
       byDocument.set(documentPath, ranges);
     },
-    forget(blobId) {
-      let dropped = false;
-      for (const ranges of byDocument.values()) {
-        const kept = ranges.changes.filter((change) => change.blobId !== blobId);
-        dropped ||= kept.length !== ranges.changes.length;
-        ranges.changes = kept;
-      }
-      if (dropped) store.onForget?.(blobId);
-    },
   };
-  return store;
 }
 
 export function testPrompts({
@@ -97,12 +83,6 @@ export function testPrompts({
     for (const listener of [...storedListeners]) listener();
   };
 
-  // The app keeps review ranges on the round rows, so forgetting a
-  // widget's ranges rewrites its rounds: its stored round is heard again.
-  reviewRanges.onForget = () => {
-    for (const listener of [...storedListeners]) listener();
-  };
-
   const prompts = createPromptWidgets({
     observeRound,
     observeStoredRound,
@@ -112,6 +92,25 @@ export function testPrompts({
     announceLeft: () => {},
     announceReturned: () => {},
     reviewRanges,
+    sessions: {
+      get: (taskId) => {
+        const task = tasks.get(taskId);
+        return (
+          task && {
+            title: task.title ?? "",
+            harnessId: task.harnessId ?? "",
+            colorSlot: task.colorSlot,
+            shapeSlot: task.shapeSlot,
+          }
+        );
+      },
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
   });
 
   return {

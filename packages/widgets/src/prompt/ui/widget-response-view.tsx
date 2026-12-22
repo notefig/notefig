@@ -76,7 +76,7 @@ export function WidgetResponseView({
         className="flex flex-col gap-1 px-2 py-1"
         data-widget-response={kind}
       >
-        <div className="flex items-start gap-1.5">
+        <div className="flex items-start gap-1.5" data-seat-head="">
           {tinted && <span className="flex h-[1.125rem]">{tinted}</span>}
           {/* The question is the heading, wrapped rather than cut to one
               line: a question read up to an ellipsis can't be answered. */}
@@ -96,7 +96,7 @@ export function WidgetResponseView({
       className="flex flex-col gap-0.5 px-2 py-1"
       data-widget-response={response?.kind}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5" data-seat-head="">
         {tinted}
         {heading ?? (
           <SummaryLine

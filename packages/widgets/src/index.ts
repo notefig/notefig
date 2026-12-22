@@ -126,14 +126,16 @@ export {
   type PromptWidgetLocation,
   type PromptWidgetsApi,
   type RoundStart,
+  type SessionDirectory,
+  type SessionFacts,
   type StopCommands,
   type StoredRound,
   type StoredRoundObservation,
 } from "./prompt/widgets-service";
 export { capabilitiesOf, type WidgetState } from "./prompt/machine";
 
-/** Prompt change tracking: the app tags a round's edits, the widget keeps
- *  and shows them. */
+/** Prompt change tracking: the app tags a session's edits, the widget
+ *  keeps and shows them. */
 export {
   PROMPT_CHANGE_META,
   type PromptChange,

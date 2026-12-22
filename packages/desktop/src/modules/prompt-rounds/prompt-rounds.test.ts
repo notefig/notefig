@@ -158,49 +158,6 @@ describe("prompt rounds", () => {
     });
   });
 
-  it("keeps a document's review ranges on the rounds that made them", async () => {
-    await rounds.recordStarted({ ...started("t1"), blobId: "blob_1" }, 10);
-    await rounds.recordStarted({ ...started("t2"), blobId: "blob_2" }, 11);
-    const saved = async () =>
-      (await rounds.reviewRanges.loadAll()).get("/ws/a/doc.md");
-    expect(await saved()).toBeUndefined();
-    const changes = [
-      { blobId: "blob_1", turnId: "t1", from: 1, to: 4 },
-      { blobId: "blob_2", turnId: "t2", from: 9, to: 12 },
-    ];
-    rounds.reviewRanges.save("/ws/a/doc.md", { fingerprint: "f1", changes });
-    await vi.waitFor(async () =>
-      expect(await saved()).toEqual({ fingerprint: "f1", changes }),
-    );
-    // A later save replaces the document's ranges; others stay.
-    rounds.reviewRanges.save("/ws/a/doc.md", { fingerprint: "f2", changes: [changes[1]] });
-    await vi.waitFor(async () =>
-      expect(await saved()).toEqual({ fingerprint: "f2", changes: [changes[1]] }),
-    );
-    expect(rounds.collection.get("t1")?.changes).toEqual([]);
-  });
-
-  it("forgets a widget's review ranges in every document", async () => {
-    await rounds.recordStarted({ ...started("t1"), blobId: "blob_1" }, 10);
-    await rounds.recordStarted({ ...started("t2"), blobId: "blob_2" }, 11);
-    rounds.reviewRanges.save("/ws/a/doc.md", {
-      fingerprint: "f",
-      changes: [
-        { blobId: "blob_1", turnId: "t1", from: 1, to: 4 },
-        { blobId: "blob_2", turnId: "t2", from: 9, to: 12 },
-      ],
-    });
-    const saved = async () =>
-      (await rounds.reviewRanges.loadAll()).get("/ws/a/doc.md")?.changes;
-    await vi.waitFor(async () => expect(await saved()).toHaveLength(2));
-    rounds.reviewRanges.forget("blob_1");
-    await vi.waitFor(async () =>
-      expect(await saved()).toEqual([
-        { blobId: "blob_2", turnId: "t2", from: 9, to: 12 },
-      ]),
-    );
-  });
-
   it("settles rounds left live by a previous run, keeps live ones with a turn row", async () => {
     await rounds.recordStarted(started("t_orphan"), 1);
     await rounds.recordStarted(started("t_kept"), 2);

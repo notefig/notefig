@@ -1,9 +1,9 @@
 /**
- * Which prompt round wrote the content an editor is adopting — the app's
+ * Which agent session wrote the content an editor is adopting — the app's
  * half of prompt change tracking. The widget package records and shows a
- * round's changes; all it needs from the app is a tag on the adoption
- * transaction naming the round (PROMPT_CHANGE_META), and this module is the
- * one place that decides it.
+ * session's changes; all it needs from the app is a tag on the adoption
+ * transaction naming the session (PROMPT_CHANGE_META), and this module is
+ * the one place that decides it.
  *
  * Agent writes reach an open editor two ways, and neither says who wrote:
  * an ACP `fs/write_text_file` (adopted inside the write, while the tool
@@ -27,14 +27,12 @@ import type { ToolCallUpdate } from "@notefig/shared/agent";
 import {
   isMutatingToolCall,
   type PromptChangeAttribution,
-  type PromptWidgetsApi,
 } from "@notefig/widgets";
 import type { FileSystemSurface } from "@/adapters/platform-adapter.interface";
 import { calculateContentHash } from "@/utils/hash";
 import { resolveWorkspacePath } from "@/utils/fs";
 import { defineModule, type CoreHookMap, type Hooks } from "@notefig/core";
 import { platformModule } from "@/core/services";
-import { promptWidgetsModule } from "@/modules/prompt-widgets";
 
 type Writer = { taskId: string; turnId: string };
 type InFlightCall = Writer & { key: string; paths: string[] };
@@ -70,11 +68,10 @@ export interface TurnWritesApi {
     detail: Pick<CoreHookMap["agent:turn-settled"], "turnId">,
   ): Promise<void>;
   /**
-   * The round to credit with adopting `contentHash` into the editor for
-   * `path` — null when no round wrote it, or the round that did is no
-   * longer the one its widget is watching (a chat turn, or a widget that
-   * has moved on to a new turn). Reads current state only; never consumes
-   * it.
+   * The session to credit with adopting `contentHash` into the editor for
+   * `path` — null when no agent wrote it. Whether a widget or the chat
+   * sent the prompt doesn't matter: the change is the session's. Reads
+   * current state only; never consumes it.
    */
   attribute(path: string, contentHash: string): PromptChangeAttribution | null;
   /** Boot: the one listener pair. Returns the unsubscribe. */
@@ -84,13 +81,10 @@ export interface TurnWritesApi {
 export function createTurnWrites({
   fs,
   hooks,
-  prompts,
 }: {
   fs: Pick<FileSystemSurface, "readFiles">;
   /** Where tool calls and settled turns are announced. */
   hooks: Pick<Hooks, "on">;
-  /** Which widget watches a round (`core.promptWidgets`). */
-  prompts: Pick<PromptWidgetsApi, "findByTask">;
 }): TurnWritesApi {
   /** path → the unsettled mutating calls on it, keyed task:toolCallId. */
   const inFlight = new Map<string, Map<string, InFlightCall>>();
@@ -177,9 +171,7 @@ export function createTurnWrites({
     },
     attribute(path, contentHash) {
       const writer = writerOf(path, contentHash);
-      if (!writer) return null;
-      const widget = prompts.findByTask(writer.taskId, writer.turnId);
-      return widget ? { blobId: widget.blobId, turnId: writer.turnId } : null;
+      return writer ? { taskId: writer.taskId } : null;
     },
     track() {
       const report = (error: unknown) =>
@@ -204,15 +196,14 @@ declare module "@notefig/core" {
   }
 }
 
-/** Attributes agent writes to the turn that made them. */
+/** Attributes agent writes to the session that made them. */
 export const turnWritesModule = defineModule({
   name: "turnWrites",
-  needs: [platformModule, promptWidgetsModule],
+  needs: [platformModule],
   register: (ctx) =>
     createTurnWrites({
       fs: ctx.use("platform").fs,
       hooks: ctx.hooks,
-      prompts: ctx.use("promptWidgets"),
     }),
   boot: (turnWrites) => turnWrites.track(),
 });

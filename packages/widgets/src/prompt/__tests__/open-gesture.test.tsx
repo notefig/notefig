@@ -65,7 +65,6 @@ function renderDone() {
       response: null,
       fallbackText: "Done.",
       touchedFiles: ["/ws/notes.md"],
-      documentPath: "/ws/doc.md",
       onOpenFile,
       onOpenChat,
       onDismiss: () => {},

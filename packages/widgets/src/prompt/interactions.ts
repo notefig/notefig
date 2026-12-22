@@ -48,7 +48,7 @@ import {
 } from "../block-controls/controls";
 import { indexedNodesWhere } from "../node-index";
 import { capabilitiesOf, type WidgetCapabilities } from "./machine";
-import type { PromptWidgetsApi } from "./widgets-service";
+import { draftClosed, type PromptWidgetsApi } from "./widgets-service";
 import {
   newPromptBlobInstanceId,
   promptDraftRange,
@@ -66,7 +66,7 @@ export function widgetCapabilities(
   const widget = blobId ? prompts.get(blobId) : undefined;
   return capabilitiesOf(widget?.state ?? { name: "composing", confirmingTrust: false }, {
     summoned: Boolean(node.attrs.summoned),
-    closed: widget?.closed,
+    closed: widget ? draftClosed(widget) : false,
   });
 }
 
@@ -531,8 +531,8 @@ function pasteIntoDraft(
   if (!draft) return false;
   const { selection } = view.state;
   if (selection.from < draft.from || selection.to > draft.to) return false;
-  const { state, closed } = prompts.get(draft.blobId);
-  if (!capabilitiesOf(state, { summoned: false, closed }).fieldEditable) return true;
+  const widget = prompts.get(draft.blobId);
+  if (!capabilitiesOf(widget.state, { summoned: false, closed: draftClosed(widget) }).fieldEditable) return true;
   const text = event.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n");
   // No plain text (e.g. HTML-only clipboard) leaves the parsed slice to
   // ProseMirror's default handling instead of replacing the draft with
@@ -721,8 +721,8 @@ export function promptInteractionsPlugin(prompts: PromptWidgetsApi): Plugin {
         // left there).
         const draft = selectionDraft(view.state);
         if (draft) {
-          const { state, closed } = prompts.get(draft.blobId);
-          return !capabilitiesOf(state, { summoned: false, closed }).fieldEditable;
+          const widget = prompts.get(draft.blobId);
+          return !capabilitiesOf(widget.state, { summoned: false, closed: draftClosed(widget) }).fieldEditable;
         }
         // Typing on a selected widget goes into its field — never replaces
         // the widget, which is what ProseMirror would do to a selected node.

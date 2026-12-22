@@ -1,23 +1,25 @@
 /**
- * The editor half of prompt change tracking: records the spans a round's
+ * The editor half of prompt change tracking: records the spans a session's
  * transactions touched and keeps them pointing at the same content as the
  * document moves on — the way a comment anchor follows its text.
  *
- * - A transaction carrying PROMPT_CHANGE_META is a round's edit: every
- *   range its steps touched becomes a change of that round.
+ * - A transaction carrying PROMPT_CHANGE_META is a session's edit: every
+ *   range its steps touched becomes a change of that session.
+ * - A transaction carrying `clearPromptChangesTr`'s meta drops a session's
+ *   changes: the user is done reviewing them.
  * - Every other document change only maps what is recorded. A span whose
  *   content is deleted or overwritten collapses and is dropped — once the
  *   text is gone there is nothing left to review.
  * - Changes are text: a span is narrowed to the text it covers in each
- *   block, so rewriting a paragraph the round added clears it.
+ *   block, so rewriting a paragraph the session added clears it.
  * - Prompt widgets themselves never count. A rewrite that drops a widget's
  *   marker gets the widget re-inserted in the same transaction (the app's
  *   adoption guarantee); that round trip is not a change to the document.
  *
  * The plugin state is the truth while the editor lives; the view mirrors it
  * into the service's review store (./change-store.ts) and reloads from
- * there when the store changes underneath it (a widget binding a new turn
- * discards its changes, saved changes finish loading).
+ * there when the store changes underneath it (saved changes finish
+ * loading).
  */
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
@@ -38,6 +40,15 @@ export const promptChangesKey = new PluginKey<readonly PromptChange[]>(
 );
 
 const RELOAD_META = "reload";
+
+/** Drop every change `taskId` made in this document: reviewed. Kept out of
+ *  the undo history — it is the review's, not the document's. */
+export function clearPromptChangesTr(state: EditorState, taskId: string): Transaction {
+  return state.tr
+    .setMeta(promptChangesKey, { clear: taskId })
+    .setMeta(UI_ONLY_TRANSACTION_META, true)
+    .setMeta("addToHistory", false);
+}
 
 /** The changes the editor state currently holds (empty without the plugin). */
 export function promptChangesOf(state: EditorState): readonly PromptChange[] {
@@ -107,7 +118,7 @@ function withoutWidgets(spans: Span[], doc: PMNode): Span[] {
 }
 
 /**
- * Narrow spans to the text they cover, one span per textblock. A round that
+ * Narrow spans to the text they cover, one span per textblock. A session that
  * inserts a paragraph touched the paragraph node too, but what there is to
  * review is its text: kept at node level, the span would outlive the user
  * rewriting every word of it. A span with no text in it (an image, an
@@ -132,7 +143,7 @@ function toTextSpans(spans: Span[], doc: PMNode): Span[] {
  * Move a change through a transaction. A replaced edge moves past the
  * replacement rather than taking it in — ProseMirror maps a position at
  * the start of a replaced range to its start whatever the bias, which would
- * hand the user's rewrite to the round. Fully replaced, the change is gone.
+ * hand the user's rewrite to the session. Fully replaced, the change is gone.
  */
 function mapChange(change: PromptChange, mapping: Mapping): PromptChange | null {
   let { from, to } = change;
@@ -157,20 +168,20 @@ function mapChange(change: PromptChange, mapping: Mapping): PromptChange | null 
   return { ...change, from, to };
 }
 
-function recordRound(
+function recordWrite(
   changes: readonly PromptChange[],
   tr: Transaction,
-  round: PromptChangeAttribution,
+  writer: PromptChangeAttribution,
 ): PromptChange[] {
-  const own = changes.filter((change) => change.blobId === round.blobId);
-  const others = changes.filter((change) => change.blobId !== round.blobId);
+  const own = changes.filter((change) => change.taskId === writer.taskId);
+  const others = changes.filter((change) => change.taskId !== writer.taskId);
   const spans = toTextSpans(
     withoutWidgets(mergeSpans([...own, ...touchedSpans(tr)]), tr.doc),
     tr.doc,
   );
   return [
     ...others,
-    ...spans.map((span) => ({ ...round, from: span.from, to: span.to })),
+    ...spans.map((span) => ({ taskId: writer.taskId, from: span.from, to: span.to })),
   ];
 }
 
@@ -253,10 +264,10 @@ export function applyPromptChanges(
       );
     if (moved) next = mapped;
   }
-  const round = tr.getMeta(PROMPT_CHANGE_META) as
+  const writer = tr.getMeta(PROMPT_CHANGE_META) as
     | PromptChangeAttribution
     | undefined;
-  return round && tr.docChanged ? recordRound(next, tr, round) : next;
+  return writer && tr.docChanged ? recordWrite(next, tr, writer) : next;
 }
 
 export function promptChangeTrackingPlugin(
@@ -269,8 +280,13 @@ export function promptChangeTrackingPlugin(
       init: (_config, state) =>
         fitToDoc(checked(documentPath, state.doc, review), state.doc),
       apply(tr, changes, _oldState, newState) {
-        if (tr.getMeta(promptChangesKey) === RELOAD_META) {
+        const meta = tr.getMeta(promptChangesKey) as typeof RELOAD_META | { clear: string } | undefined;
+        if (meta === RELOAD_META) {
           return fitToDoc(review.changes(documentPath), newState.doc);
+        }
+        if (meta) {
+          const kept = changes.filter((change) => change.taskId !== meta.clear);
+          return kept.length === changes.length ? changes : kept;
         }
         return applyPromptChanges(changes, tr);
       },
