@@ -22,6 +22,7 @@ import { isScratchpadPath } from "@/modules/scratchpads";
 import { type OpenWorkspaceRow } from "@/modules/workspaces";
 import { workspaceKey } from "@/utils/path";
 import { workspacesModule } from "@/modules/workspaces";
+import type { FileMove } from "@/modules/files";
 import { platformModule } from "@/core/services";
 
 export const RECENT_DOCUMENTS_COLLECTION_ID = "recent-documents";
@@ -64,6 +65,9 @@ export interface RecentDocumentsApi {
    * ignored. Resolves once the row is durable.
    */
   touch(path: string, now?: number): Promise<void>;
+  /** Documents moved: each keeps its place in the list, at its new path.
+   *  Resolves once the rows are durable. */
+  move(moves: readonly FileMove[]): Promise<void>;
 }
 
 export function createRecentDocuments({
@@ -107,6 +111,18 @@ export function createRecentDocuments({
       await tx.isPersisted.promise;
       await prune();
     },
+    async move(moves) {
+      await recent.preload();
+      const moved = moves.filter(({ from }) => recent.get(from));
+      if (moved.length === 0) return;
+      // A path already listed (moved over another listed file) keeps its row.
+      const rows = moved
+        .filter(({ to }) => !recent.get(to))
+        .map(({ from, to }) => ({ ...recent.get(from)!, path: to }));
+      const writes = [recent.delete(moved.map(({ from }) => from))];
+      if (rows.length > 0) writes.push(recent.insert(rows));
+      await Promise.all(writes.map((write) => write.isPersisted.promise));
+    },
   };
 }
 
@@ -126,6 +142,12 @@ export const recentDocumentsModule = defineModule({
       workspaceOf: (path) => registry.workspaceOf(path),
     });
   },
+  boot: (recent, ctx) =>
+    ctx.hooks.on("files:moved", ({ moves }) => {
+      void recent.move(moves).catch((error) => {
+        console.error("Failed to move a recent document with its file:", error);
+      });
+    }),
 });
 
 /**

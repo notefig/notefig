@@ -57,6 +57,9 @@ export interface AgentTaskHandle {
   promptFromWidget(
     text: string,
     widget: {
+      /** The widget sending: the context link finds its document through
+       *  it, wherever the file has moved by the time the agent reads. */
+      blobId?: string;
       /** The workspace the widget's document is in. */
       workspacePath: string;
       /** The document, absolute or relative to `workspacePath`. */
@@ -332,6 +335,7 @@ export function createAgents({
         });
       }
       const uri = encodeWidgetContextUri({
+        blobId: widget.blobId,
         path: widget.path,
         pos: widget.pos,
         ...(widget.reference

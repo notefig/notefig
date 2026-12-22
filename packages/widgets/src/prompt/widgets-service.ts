@@ -33,6 +33,7 @@ import {
 import {
   createPromptReview,
   NO_SAVED_REVIEW_RANGES,
+  type DocumentMove,
   type PromptReview,
   type ReviewRangeStore,
 } from "./change-store";
@@ -193,6 +194,13 @@ export interface PromptWidgetsApi {
 
   /** Record where a widget is mounted. Silent when unchanged. */
   setDocument(blobId: string, documentPath: string): void;
+  /**
+   * Documents moved (renamed, or moved by an agent's tools). A widget is
+   * its session's, not its path's: one in a moved document is in the new
+   * path now, mounted or not, its round untouched, and the review of what
+   * its rounds changed there moves with it.
+   */
+  moveDocuments(moves: readonly DocumentMove[]): void;
   /** Seed the session a widget carried in its file marker. Never clobbers a
    *  live binding: an agent rewriting the file mid-round re-parses the
    *  widget with the same ids it already holds. */
@@ -574,6 +582,14 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     setDocument(blobId, documentPath) {
       watchStored(blobId);
       write(blobId, { documentPath });
+    },
+    moveDocuments(moves) {
+      const moved = new Map(moves.map(({ from, to }) => [from, to]));
+      for (const [blobId, { documentPath }] of widgets) {
+        const to = documentPath === null ? undefined : moved.get(documentPath);
+        if (to !== undefined) write(blobId, { documentPath: to });
+      }
+      review.move(moves);
     },
     restore(blobId, taskId) {
       if (get(blobId).boundTaskId) return;

@@ -77,7 +77,10 @@ export interface TurnWritesApi {
    * it.
    */
   attribute(path: string, contentHash: string): PromptChangeAttribution | null;
-  /** Boot: the one listener pair. Returns the unsubscribe. */
+  /** Files moved: what was being written, or was written, at a path is
+   *  the new path's (a harness writes a scratchpad, then moves it). */
+  recordMoved(detail: Pick<CoreHookMap["files:moved"], "moves">): void;
+  /** Boot: the listeners. Returns the unsubscribe. */
   track(): () => void;
 }
 
@@ -175,6 +178,22 @@ export function createTurnWrites({
       }
       await Promise.all([...open.values()].map(settleCall));
     },
+    recordMoved({ moves }) {
+      for (const { from, to } of moves) {
+        const settled = written.get(from);
+        if (settled) {
+          written.delete(from);
+          written.set(to, settled);
+        }
+        const calls = inFlight.get(from);
+        if (!calls) continue;
+        inFlight.delete(from);
+        inFlight.set(to, calls);
+        for (const call of calls.values()) {
+          call.paths = call.paths.map((path) => (path === from ? to : path));
+        }
+      }
+    },
     attribute(path, contentHash) {
       const writer = writerOf(path, contentHash);
       if (!writer) return null;
@@ -191,6 +210,7 @@ export function createTurnWrites({
         hooks.on("agent:turn-settled", (detail) => {
           void api.recordTurnSettled(detail).catch(report);
         }),
+        hooks.on("files:moved", (detail) => api.recordMoved(detail)),
       ];
       return () => stops.forEach((stop) => stop());
     },

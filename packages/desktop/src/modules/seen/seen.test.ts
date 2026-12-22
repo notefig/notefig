@@ -34,6 +34,19 @@ describe("seen", () => {
     seen = createSeen({ persistence: db.get(), rounds: rounds.collection, hooks });
   });
 
+  it("what was seen of a document is the new path's once it moves", async () => {
+    await seen.markSeen({ kind: "document", id: "/ws/untitled.md" }, 50);
+    await seen.markSeen({ kind: "document", id: "/ws/plan.md" }, 20);
+    await seen.markSeen({ kind: "document", id: "/ws/kept.md" }, 30);
+    await seen.recordMoved({
+      workspacePath: "/ws",
+      moves: [{ from: "/ws/untitled.md", to: "/ws/plan.md" }],
+    });
+    expect(seen.collection.get("document:/ws/untitled.md")).toBeUndefined();
+    expect(seen.collection.get("document:/ws/plan.md")?.lastSeenAt).toBe(50);
+    expect(seen.collection.get("document:/ws/kept.md")?.lastSeenAt).toBe(30);
+  });
+
   it("maps tabs to targets: task for chat tabs, document for files, nothing else", () => {
     expect(targetOfTab(agentTabId("task_1"))).toEqual({ kind: "task", id: "task_1" });
     expect(targetOfTab("/ws/doc.md")).toEqual({ kind: "document", id: "/ws/doc.md" });

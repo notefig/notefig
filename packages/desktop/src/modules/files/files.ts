@@ -89,6 +89,17 @@ declare module "@notefig/core" {
      *  state derived from particular files (project settings). */
     "files:changed": { workspacePath: string; paths: string[] };
     /**
+     * Files or directories moved to a new path, whoever moved them: the app
+     * (`file(path).rename`) or something outside it that the watcher saw
+     * (an agent's `mv`, another app). A directory's move lists the
+     * directory and every entry under it. Announced once the move is on
+     * disk and just before the file rows are re-keyed, in the same tick:
+     * whatever else keys on a path (an open tab, a prompt widget's
+     * document, a stored round) follows it from here, and an open tab
+     * hears of it before anything can find its row gone.
+     */
+    "files:moved": { workspacePath: string; moves: FileMove[] };
+    /**
      * The app wrote, created, deleted or moved these files (absolute
      * paths) — once per save, never per keystroke, and with whose change
      * it was (`ChangeSource`). The watcher suppresses the app's own
@@ -110,6 +121,9 @@ declare module "@notefig/core" {
  * - `sync`: sync bringing in a remote's content.
  */
 export type ChangeSource = "user" | "agent" | "sync";
+
+/** One entry's move: absolute paths, before and after. */
+export type FileMove = { from: string; to: string };
 
 /** The query keys a workspace's collections live under — also what the
  *  fetching hooks watch. */
@@ -354,6 +368,9 @@ export interface WorkspaceFiles {
   /** The watcher reported these paths changed, and their rows are
    *  updated: announce `files:changed`, then the derived state goes stale. */
   changed(paths: string[]): void;
+  /** These entries moved on disk, and their rows are about to be
+   *  re-keyed: announce `files:moved`. */
+  moved(moves: FileMove[]): void;
   /** Watch content of these open files (replacing the previous set; an
    *  empty set stops the content watch). */
   watchContent(paths: string[]): void;
@@ -466,6 +483,10 @@ export function createWorkspaceFiles(deps: FilesDeps): WorkspaceFiles {
   const changed = (paths: string[]) => {
     hooks.emit("files:changed", { workspacePath, paths });
     invalidateDerived();
+  };
+
+  const moved = (moves: FileMove[]) => {
+    if (moves.length > 0) hooks.emit("files:moved", { workspacePath, moves });
   };
 
   const updateLoadedContent = (path: string, content: string) => {
@@ -635,6 +656,7 @@ export function createWorkspaceFiles(deps: FilesDeps): WorkspaceFiles {
         );
       }
 
+      moved([{ from: oldPath, to: newPath }]);
       collections.metadata.utils.writeDelete(oldPath);
       collections.metadata.utils.writeInsert({
         ...entry,
@@ -660,26 +682,31 @@ export function createWorkspaceFiles(deps: FilesDeps): WorkspaceFiles {
       );
     }
 
-    for (const child of collections.metadata.toArray) {
+    const children = collections.metadata.toArray.flatMap((child) => {
       const rel = relativeTreePath(oldPath, child.path);
-      if (rel !== undefined && rel !== "") {
-        const newChildPath = pathutil.join(newPath, pathutil.fromTreePath(rel));
+      return rel !== undefined && rel !== ""
+        ? [{ child, newChildPath: pathutil.join(newPath, pathutil.fromTreePath(rel)) }]
+        : [];
+    });
+    moved([
+      { from: oldPath, to: newPath },
+      ...children.map(({ child, newChildPath }) => ({ from: child.path, to: newChildPath })),
+    ]);
+    for (const { child, newChildPath } of children) {
+      collections.metadata.utils.writeDelete(child.path);
+      collections.metadata.utils.writeInsert({
+        ...child,
+        path: newChildPath,
+        relativePath: relativeOf(newChildPath),
+      });
 
-        collections.metadata.utils.writeDelete(child.path);
-        collections.metadata.utils.writeInsert({
-          ...child,
+      const childContent = collections.content.get(child.path);
+      if (childContent) {
+        collections.content.utils.writeDelete(child.path);
+        collections.content.utils.writeInsert({
+          ...childContent,
           path: newChildPath,
-          relativePath: relativeOf(newChildPath),
         });
-
-        const childContent = collections.content.get(child.path);
-        if (childContent) {
-          collections.content.utils.writeDelete(child.path);
-          collections.content.utils.writeInsert({
-            ...childContent,
-            path: newChildPath,
-          });
-        }
       }
     }
 
@@ -830,6 +857,7 @@ export function createWorkspaceFiles(deps: FilesDeps): WorkspaceFiles {
     updateLoadedContent,
     invalidateDerived,
     changed,
+    moved,
     watchContent: (paths) => {
       if (paths.length === 0) {
         contentWatcher?.stop();

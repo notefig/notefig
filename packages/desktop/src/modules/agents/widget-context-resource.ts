@@ -30,6 +30,7 @@ import type { LayoutApi } from "@/modules/layout";
 import type { DocumentsApi } from "@/modules/documents";
 import { resolveWorkspacePath } from "@/utils/fs";
 import type { WidgetContextRef } from "@notefig/agent";
+import type { PromptWidget } from "@notefig/widgets";
 
 // Same schema-construction pattern as markdown-codec.ts, for the fallback
 // path when the document isn't open in a live editor (the widget's host
@@ -91,15 +92,21 @@ export async function buildWidgetContextPayload(
     documents,
     editors,
     layout,
+    promptWidgets,
   }: {
     documents: Pick<DocumentsApi, "read">;
     editors: Pick<EditorsApi, "markdownEditor" | "selectedText" | "get">;
     layout: Pick<LayoutApi, "read">;
+    promptWidgets: { get(blobId: string): Pick<PromptWidget, "documentPath"> };
   },
   workspacePath: string,
   ref: WidgetContextRef,
 ): Promise<WidgetContextPayload> {
-  const resolved = resolveWorkspacePath(workspacePath, ref.path);
+  // Where the widget's document is now: the file may have been renamed or
+  // moved since the prompt was sent (or queued). The send-time path stands
+  // for a widget this run hasn't mounted, and for links without a widget.
+  const current = ref.blobId ? promptWidgets.get(ref.blobId).documentPath : null;
+  const resolved = resolveWorkspacePath(workspacePath, current ?? ref.path);
   if (!resolved.ok) throw new Error(resolved.error);
 
   const doc = await resolveDocument({ documents, editors }, resolved.absolute);
@@ -121,7 +128,7 @@ export async function buildWidgetContextPayload(
 
   return {
     documentTitle,
-    documentPath: ref.path,
+    documentPath: resolved.relative,
     outline: outline.map((h) => ({ level: h.level, text: h.text })),
     position: { headingText: heading?.text ?? null },
     surroundingText,

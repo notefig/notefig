@@ -137,7 +137,13 @@ beforeEach(() => {
   readFiles.mockClear();
   deleteFiles.mockClear();
   mcpEndpoints.length = 0;
-  const fs = { readFiles, writeFiles, deleteFiles };
+  const fs = {
+    readFiles,
+    writeFiles,
+    deleteFiles,
+    moveFile: async () => ({ ok: true as const, value: undefined }),
+    getMetadata: async () => ({ succeeded: [], failed: [] }),
+  };
   ({ deps, hooks, store, runtime, agents } = testAgents({
     fs,
     proc: {

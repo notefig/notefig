@@ -20,6 +20,8 @@ const files = {
 let cleanPromise: Promise<void> = Promise.resolve();
 vi.mock("@/utils/markdown-conversion", () => ({
   flushDocumentSync: () => calls.push("flush"),
+  retargetDocumentSync: (from: string, to: string) =>
+    calls.push(`retarget ${from} -> ${to}`),
   whenDocumentSyncClean: () => {
     calls.push("capture-clean");
     return cleanPromise;
@@ -215,6 +217,85 @@ describe("tabs.renameOpenFile", () => {
     // The swap is written; the layout holds the new id only.
     expect(layout.openTabIds()).toEqual([NEW]);
     expect(live.renaming().size).toBe(0);
+  });
+});
+
+describe("tabs.followMoves", () => {
+  /** Tabs over a real layout holding `OLD` and an unrelated tab. */
+  function withOpenTab() {
+    const layout = createLayout(memoryUrlState());
+    const live = createTabs({
+      layout,
+      focusedWindow: { get: () => null, set: () => {}, subscribe: () => () => {} },
+      canOpenFile: () => true,
+      editors: {
+        goTo: vi.fn(async () => true),
+        markdownEditor: () => liveEditor as never,
+      },
+      documents,
+    });
+    layout.update([
+      { type: "Window", id: "w1", children: [OLD, "/ws/other.md"], selected: OLD } as never,
+    ]);
+    return { layout, live };
+  }
+
+  it("moves an open tab with its file: saves land at the new path, then it remounts there", async () => {
+    const { layout, live } = withOpenTab();
+    let drained!: () => void;
+    cleanPromise = new Promise((resolve) => (drained = resolve));
+    const following = live.followMoves([
+      { from: OLD, to: NEW },
+      { from: "/ws/closed.md", to: "/ws/closed-moved.md" },
+    ]);
+    // Held against the stale-tab pruning while saves drain.
+    expect(live.renaming().get(OLD)).toBe(NEW);
+    drained();
+    await following;
+    expect(calls).toEqual([
+      `retarget ${OLD} -> ${NEW}`,
+      "readonly",
+      "flush",
+      "capture-clean",
+      "dispose",
+    ]);
+    expect(layout.openTabIds()).toEqual([NEW, "/ws/other.md"]);
+    expect(live.renaming().size).toBe(0);
+  });
+
+  it("a file moved again while its tab drains saves ends up at the newest path", async () => {
+    const { layout, live } = withOpenTab();
+    let drained!: () => void;
+    cleanPromise = new Promise((resolve) => (drained = resolve));
+    const first = live.followMoves([{ from: OLD, to: NEW }]);
+    await live.followMoves([{ from: NEW, to: "/ws/notes/final.md" }]);
+    expect(live.renaming().get(OLD)).toBe("/ws/notes/final.md");
+    drained();
+    await first;
+    expect(calls).toContain(`retarget ${OLD} -> /ws/notes/final.md`);
+    expect(layout.openTabIds()).toEqual(["/ws/notes/final.md", "/ws/other.md"]);
+  });
+
+  it("a move onto an open tab isn't followed, but its saves still land at the new path", async () => {
+    const { layout, live } = withOpenTab();
+    await live.followMoves([{ from: OLD, to: "/ws/other.md" }]);
+    expect(calls).toEqual([`retarget ${OLD} -> /ws/other.md`]);
+    expect(live.renaming().size).toBe(0);
+    expect(layout.openTabIds()).toEqual([OLD, "/ws/other.md"]);
+  });
+
+  it("leaves a move renameOpenFile is making to it", async () => {
+    const { layout, live } = withOpenTab();
+    let finish!: () => void;
+    renameFileOrDirectoryMock.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    const renaming = live.renameOpenFile({ files, oldPath: OLD, newPath: NEW });
+    await vi.waitFor(() => expect(calls).toContain("rename-fs"));
+    calls.length = 0;
+    await live.followMoves([{ from: OLD, to: NEW }]);
+    expect(calls).toEqual([]);
+    finish();
+    await renaming;
+    expect(layout.openTabIds()).toEqual([NEW, "/ws/other.md"]);
   });
 });
 

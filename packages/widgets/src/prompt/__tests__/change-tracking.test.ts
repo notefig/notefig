@@ -140,6 +140,55 @@ describe("prompt change tracking", () => {
     expect(promptChangeMarks(state)).toEqual([{ pos: 0, blobId: ROUND.blobId }]);
   });
 
+  it("moves a document's changes with it, an editor still open at the old path included", () => {
+    vi.useFakeTimers();
+    try {
+      const saved = testReviewRanges();
+      review = createPromptReview(saved);
+      const moved = "/ws/plan.md";
+      const view = openAt(DOC_PATH);
+      view.dispatch(asRound(view.state.tr.insertText("big ", 7)));
+      review.move([{ from: DOC_PATH, to: moved }]);
+      expect(review.changes(DOC_PATH)).toEqual(review.changes(moved));
+      expect(review.counts(ROUND.blobId)).toEqual(new Map([[moved, 1]]));
+
+      // The old editor keeps mapping and saving, as the new path's.
+      view.dispatch(view.state.tr.insertText(">> ", 1));
+      const doc = view.state.doc;
+      view.destroy();
+      expect(saved.saved.get(DOC_PATH)).toBeUndefined();
+      expect(saved.saved.get(moved)?.changes).toEqual([{ ...ROUND, from: 10, to: 14 }]);
+
+      // The editor opened at the new path takes them up; one opened at the
+      // old path again (a new file there) holds nothing of them.
+      const reopened = openAt(moved, doc);
+      expect(spans(reopened.state)).toEqual([[10, 14]]);
+      const other = openAt(DOC_PATH);
+      expect(promptChangesOf(other.state)).toEqual([]);
+      expect(review.changes(moved)).toHaveLength(1);
+      reopened.destroy();
+      other.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a document moved over one an editor holds leaves that editor's changes alone", () => {
+    const target = openAt("/ws/target.md", docOf("other text"));
+    target.dispatch(asRound(target.state.tr.insertText("x", 1)));
+    const moving = openAt(DOC_PATH);
+    moving.dispatch(asRound(moving.state.tr.insertText("big ", 7)));
+    const held = review.changes("/ws/target.md");
+    review.move([{ from: DOC_PATH, to: "/ws/target.md" }]);
+    expect(review.changes("/ws/target.md")).toBe(held);
+    // The editor left at the old path speaks only for itself.
+    moving.dispatch(moving.state.tr.insertText(">", 1));
+    moving.destroy();
+    expect(review.changes("/ws/target.md")).toBe(held);
+    expect(review.unchecked("/ws/target.md")).toBeNull();
+    target.destroy();
+  });
+
   it("takes a closed document's changes back only onto the document they were mapped on", () => {
     const view = openAt(DOC_PATH);
     view.dispatch(asRound(view.state.tr.insertText("big ", 7)));

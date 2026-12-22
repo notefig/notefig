@@ -199,6 +199,9 @@ export interface PromptRoundsApi {
   recordLeft(detail: CoreHookMap["widget:round-left"]): Promise<void>;
   /** Its widget came back to it (an undo of its delete). */
   recordReturned(detail: CoreHookMap["widget:round-returned"]): Promise<void>;
+  /** Documents moved: the rounds sent from them, and the changes they
+   *  made in them, are the new paths'. */
+  recordMoved(detail: CoreHookMap["files:moved"]): Promise<void>;
   /** A round still "live" from a previous run never finished: settle it. */
   settleOrphaned(): Promise<void>;
   /** Boot: the one global listener. Returns the unsubscribe. */
@@ -368,6 +371,33 @@ export function createPromptRounds({
         draft.left = undefined;
       }).isPersisted.promise;
     },
+    async recordMoved({ moves }) {
+      await rounds.preload();
+      const moved = new Map(moves.map(({ from, to }) => [from, to]));
+      const touched = [...rounds.values()]
+        .filter(
+          (row) =>
+            moved.has(row.documentPath) ||
+            row.changes?.some((change) => moved.has(change.documentPath)),
+        )
+        .map((row) => row.turnId);
+      if (touched.length === 0) return;
+      await rounds.update(touched, (drafts) => {
+        for (const draft of drafts) {
+          draft.documentPath = moved.get(draft.documentPath) ?? draft.documentPath;
+          if (!draft.changes) continue;
+          // Ranges already saved under the new path (an editor still open
+          // at the old one saves there) are newer than the moved ones.
+          const saved = new Set(draft.changes.map((change) => change.documentPath));
+          draft.changes = draft.changes
+            .filter((change) => !saved.has(moved.get(change.documentPath) ?? ""))
+            .map((change) => ({
+              ...change,
+              documentPath: moved.get(change.documentPath) ?? change.documentPath,
+            }));
+        }
+      }).isPersisted.promise;
+    },
     async recordSettled(detail) {
       await rounds.preload();
       const row = rounds.get(detail.turnId);
@@ -428,6 +458,11 @@ export function createPromptRounds({
         hooks.on("widget:round-returned", (detail) => {
           void api.recordReturned(detail).catch((error) => {
             console.error("Failed to record a widget coming back to its round:", error);
+          });
+        }),
+        hooks.on("files:moved", (detail) => {
+          void api.recordMoved(detail).catch((error) => {
+            console.error("Failed to move prompt rounds with their document:", error);
           });
         }),
         hooks.on("agent:turn-requeued", (detail) => {

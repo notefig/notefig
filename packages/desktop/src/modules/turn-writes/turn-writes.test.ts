@@ -73,6 +73,17 @@ describe("turn writes", () => {
     expect(writes.attribute(DOC, calculateContentHash("user edit"))).toBeNull();
   });
 
+  it("credits a settled write after the harness moved the file (a renamed scratchpad)", async () => {
+    disk.set(DOC, "agent bytes");
+    await call(edit("completed"));
+    writes.recordMoved({ moves: [{ from: DOC, to: "/ws/plan.md" }] });
+    expect(writes.attribute("/ws/plan.md", calculateContentHash("agent bytes"))).toEqual({
+      blobId: "blob_1",
+      turnId: "trn_1",
+    });
+    expect(writes.attribute(DOC, calculateContentHash("agent bytes"))).toBeNull();
+  });
+
   it("resolves a workspace-relative diff path", async () => {
     await call({
       toolCallId: "tc_rel",

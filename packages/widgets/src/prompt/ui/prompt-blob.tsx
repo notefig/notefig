@@ -1454,15 +1454,18 @@ function usePromptSendActions({
         taskId,
         text,
         workspacePath,
-        target: widgetPromptTarget({
-          documentPath,
-          workspacePath,
-          pos: getPos?.(),
-          docContentSize: doc.content.size,
-          isDocEmpty: !docHasRealContent(doc),
-          reference,
-          toRelativePath: host.toRelativePath,
-        }),
+        target: {
+          blobId,
+          ...widgetPromptTarget({
+            documentPath,
+            workspacePath,
+            pos: getPos?.(),
+            docContentSize: doc.content.size,
+            isDocEmpty: !docHasRealContent(doc),
+            reference,
+            toRelativePath: host.toRelativePath,
+          }),
+        },
       });
       return { taskId, turnId, workspacePath, documentPath, sentPrompt };
     },

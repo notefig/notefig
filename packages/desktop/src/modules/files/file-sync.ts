@@ -99,10 +99,25 @@ async function applyMetadataRenamed(
     return;
   }
 
+  // Landed on a file we hold: a temp file renamed over its target, or a
+  // pairing of two unrelated changes (the watcher pairs macOS's rename
+  // halves by order alone). The source is gone and the destination keeps
+  // its row; its content change brings the bytes. No move is announced:
+  // re-pointing the source's tab, widgets and rounds at a file that was
+  // already something else would be worse than leaving them.
+  if (collections.metadata.get(change.path)) {
+    applyMetadataDeleted(files, { ...change, path: change.oldPath });
+    return;
+  }
+
   const metadataResult = await fs.getMetadata([change.path]);
   const metadata = metadataResult.succeeded[0];
   if (!metadata) return;
 
+  // Announced before the rows are re-keyed, in the same tick: an open tab
+  // on the old path must hear of its move before a render can find its row
+  // gone and prune it.
+  files.moved([{ from: change.oldPath, to: change.path }]);
   collections.metadata.utils.writeDelete(change.oldPath);
   collections.metadata.utils.writeInsert({
     path: change.path,

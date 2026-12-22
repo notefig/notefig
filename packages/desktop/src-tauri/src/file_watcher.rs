@@ -317,6 +317,43 @@ async fn push_removed_or_modified(
 }
 
 /// Process file system events and emit to frontend
+/// macOS reports a rename (`mv a b`, an agent moving a file with its shell)
+/// as two `Name(Any)` events, one per path, which the debouncer leaves
+/// unpaired: the source, already gone, then the destination. Each such pair
+/// gets a `Name(Both)` event after it, so the rename arm reports the move as
+/// one (the frontend then moves an open tab and whatever keys on the path
+/// with it). The originals stay: the `Name(Any)` arm still carries the
+/// destination's content change, which an atomic save (a temp file renamed
+/// over its target) depends on. A temp file renamed over its target is no
+/// move: Chrome's `.crswap` is never paired, and the rename arm drops any
+/// other filtered source.
+fn pair_unpaired_renames(events: Vec<Event>) -> Vec<Event> {
+    let mut paired = Vec::with_capacity(events.len());
+    let mut gone_source: Option<PathBuf> = None;
+    for event in events {
+        if let (EventKind::Modify(ModifyKind::Name(RenameMode::Any)), [path]) =
+            (&event.kind, event.paths.as_slice())
+        {
+            if !path.exists() {
+                // Chrome's atomic-save temp file is never a move's source.
+                gone_source =
+                    (!path.to_string_lossy().ends_with(".crswap")).then(|| path.clone());
+            } else if let Some(source) = gone_source.take() {
+                let destination = path.clone();
+                paired.push(event);
+                let mut both = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)));
+                both.paths = vec![source, destination];
+                paired.push(both);
+                continue;
+            }
+        } else {
+            gone_source = None;
+        }
+        paired.push(event);
+    }
+    paired
+}
+
 async fn process_events<R: tauri::Runtime>(
     events: Vec<Event>,
     app_handle: &AppHandle<R>,
@@ -335,7 +372,7 @@ async fn process_events<R: tauri::Runtime>(
     let mut metadata_changes = Vec::new();
     let mut content_changes = Vec::new();
 
-    for event in events {
+    for event in pair_unpaired_renames(events) {
         match event.kind {
             EventKind::Create(CreateKind::File) => {
                 for path in event.paths {
@@ -888,6 +925,64 @@ mod event_kind_tests {
             changes,
             vec![("deleted".into(), gone.to_string_lossy().to_string(), false)]
         );
+    }
+
+    #[test]
+    fn macos_rename_halves_become_one_rename() {
+        let dir = tempfile::Builder::new()
+            .prefix("notefig-mv")
+            .tempdir()
+            .unwrap();
+        let target = dir.path().join("meeting-notes.md");
+        std::fs::write(&target, "x").unwrap();
+        let source = dir.path().join("untitled.md"); // already gone
+
+        let changes = metadata_changes_for(vec![
+            event(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                vec![source.clone()],
+            ),
+            event(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                vec![target.clone()],
+            ),
+        ]);
+
+        assert_eq!(
+            changes,
+            vec![(
+                "renamed".into(),
+                target.to_string_lossy().to_string(),
+                false
+            )]
+        );
+    }
+
+    #[test]
+    fn an_atomic_save_over_its_target_is_no_rename() {
+        let dir = tempfile::Builder::new()
+            .prefix("notefig-mv")
+            .tempdir()
+            .unwrap();
+        let target = dir.path().join("doc.md");
+        std::fs::write(&target, "x").unwrap();
+        let temp = dir.path().join("doc.md.crswap"); // renamed over the target
+
+        let events = vec![
+            event(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                vec![temp.clone()],
+            ),
+            event(
+                EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+                vec![target.clone()],
+            ),
+        ];
+        let paired = pair_unpaired_renames(events.clone());
+        // The originals stay (the target's content change rides them).
+        assert_eq!(paired[0], events[0]);
+        assert_eq!(paired[1], events[1]);
+        assert!(metadata_changes_for(events).is_empty());
     }
 
     #[test]

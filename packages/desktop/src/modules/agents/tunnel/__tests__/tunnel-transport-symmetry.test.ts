@@ -45,6 +45,8 @@ const fs: AgentRuntimeDeps["fs"] = {
     succeeded: paths.map((p) => ({ path: p, content: fsFiles.get(p) ?? "" })),
     failed: [],
   }),
+  moveFile: async () => ({ ok: true, value: undefined }),
+  getMetadata: async () => ({ succeeded: [], failed: [] }),
 };
 
 const claudeHarness = BUILT_IN_HARNESSES.find((h) => h.id === "claude-code")!;
