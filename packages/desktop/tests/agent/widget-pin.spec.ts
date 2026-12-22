@@ -67,15 +67,23 @@ test.describe("pinned session", () => {
     await expect(pinned(page)).toHaveCount(1);
     await expect(pinned(page)).not.toHaveAttribute("data-stuck", /.*/);
     await expect(pinned(page).getByRole("button", { name: "Back to where it lives" })).toBeHidden();
-    const [card, outline] = await pinned(page).evaluate((el) => {
+    // The outline keeps the same gap from the card on every side.
+    const gaps = await pinned(page).evaluate((el) => {
+      const box = el.querySelector("[data-seat-card]")!.getBoundingClientRect();
       const seat = el.previousElementSibling!;
-      const box = (r: DOMRect) => ({ top: r.top, bottom: r.bottom });
+      const at = seat.getBoundingClientRect();
       const before = getComputedStyle(seat, "::before");
-      const top = seat.getBoundingClientRect().top + parseFloat(before.top);
-      return [box(el.getBoundingClientRect()), { top, bottom: top + parseFloat(before.height) }];
+      const top = at.top + parseFloat(before.top);
+      const left = at.left + parseFloat(before.left);
+      const right = at.right - parseFloat(before.right);
+      return [
+        box.top - top,
+        top + parseFloat(before.height) - box.bottom,
+        box.left - left,
+        right - box.right,
+      ];
     });
-    expect(Math.abs(card.top - outline.top - 5)).toBeLessThan(1.5);
-    expect(Math.abs(outline.bottom - card.bottom - 5)).toBeLessThan(1.5);
+    for (const gap of gaps) expect(Math.abs(gap - 5)).toBeLessThan(1);
     if (process.env.PIN_SHOTS) await page.screenshot({ path: `${process.env.PIN_SHOTS}/rest.png` });
 
     // Scrolled away, it sticks to the top, folded to its heading row, and
@@ -119,7 +127,7 @@ test.describe("pinned session", () => {
     await expect(widget).toBeInViewport();
   });
 
-  test("a / sent while a session is pinned goes to it; the earlier card stays until dismissed", async ({
+  test("a / sent while a session is pinned goes to it; the earlier card stays, and a reply there makes it the active one", async ({
     page,
   }) => {
     const workspacePath = "/workspace/widget-pin-slash";
@@ -155,8 +163,19 @@ test.describe("pinned session", () => {
     await expect(widgets(page).first()).toContainText("Noted.");
     await expect(draft(second)).toHaveCount(1);
 
+    // Replying to the earlier card: "Reply" opens its draft there, and the
+    // send makes it the session's active, pinned card; the newer one goes
+    // quiet.
+    await widgets(page).first().getByRole("button", { name: "Reply", exact: true }).click();
+    await expect(draft(widgets(page).first())).toHaveCount(1);
+    await page.keyboard.type("about the first answer");
+    await page.keyboard.press("Enter");
+    await expect(pinned(page).locator("[data-blob-id]")).toHaveAttribute("data-blob-id", firstId!);
+    await expect(widgets(page).first()).toContainText("Noted.", { timeout: 30_000 });
+    await expect(draft(second)).toHaveCount(0);
+
     // The earlier card goes only when the user dismisses it.
-    await widgets(page).first().getByRole("button", { name: "Dismiss" }).click();
+    await second.getByRole("button", { name: "Dismiss" }).click();
     await expect(widgets(page)).toHaveCount(1);
     await expect(pinned(page)).toHaveCount(1);
   });

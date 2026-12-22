@@ -506,6 +506,17 @@ describe("the pinned session (MET-327)", () => {
     t.prompts.returned("blob_b");
     expect(t.prompts.get("blob_a").superseded).toBe(true);
 
+    // Replying from the earlier card: its draft opens, and its send makes
+    // it the session's latest card again.
+    t.setTurn("trn_1", "task_1", "completed");
+    t.prompts.reopen("blob_a");
+    expect(draftClosed(t.prompts.get("blob_a"))).toBe(false);
+    await sendIn(t, "blob_a", { taskId: "task_1", turnId: "trn_4" });
+    expect(t.prompts.get("blob_a").superseded).toBe(false);
+    expect(t.prompts.get("blob_b").superseded).toBe(true);
+    t.prompts.reopen("blob_b");
+    t.prompts.unbind("blob_a");
+
     // Moved to another session, it no longer holds this one.
     t.prompts.unbind("blob_b");
     expect(t.prompts.get("blob_a").superseded).toBe(false);

@@ -142,8 +142,7 @@ class SeatView {
     const offset = seatOffset(seat, card);
     card.style.setProperty("--seat-height", `${height}px`);
     card.style.setProperty("--seat-head", `${head}px`);
-    seat.style.setProperty("--seat-height", `${height}px`);
-    seat.style.setProperty("--seat-offset", `${offset}px`);
+    outline(seat, card, offset);
     const away = card.getBoundingClientRect().top - (seat.getBoundingClientRect().top + offset);
     const stuck = Math.abs(away) < 1 ? null : away > 0 ? "top" : "bottom";
     // Stuck to the top, the card folds as far as its seat has gone past the
@@ -169,6 +168,19 @@ class SeatView {
     this.watched = card;
     return card;
   }
+}
+
+/** Draw the seat's outline around the card box as it sits at rest — the
+ *  box, not the node, which can be wider or taller than what shows — so
+ *  the gap is the same on every side. */
+function outline(seat: HTMLElement, card: HTMLElement, offset: number): void {
+  const node = card.getBoundingClientRect();
+  const box = (card.querySelector<HTMLElement>("[data-seat-card]") ?? card).getBoundingClientRect();
+  const at = seat.getBoundingClientRect();
+  seat.style.setProperty("--seat-top", `${offset + box.top - node.top}px`);
+  seat.style.setProperty("--seat-height", `${box.height}px`);
+  seat.style.setProperty("--seat-left", `${box.left - at.left}px`);
+  seat.style.setProperty("--seat-right", `${at.right - box.right}px`);
 }
 
 /** How much of the card shows folded: its heading row, with as much room

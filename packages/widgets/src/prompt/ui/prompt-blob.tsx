@@ -1233,8 +1233,28 @@ function answerPermissionAction(
   };
 }
 
-/** A card a newer one superseded keeps its answer, not its voice: only the
- *  session's latest card asks again. */
+/** A superseded card whose round has ended can be replied to here: its
+ *  draft opens, and the caret goes in once it does. */
+function replyHere(
+  prompts: PromptWidgetsApi,
+  editor: Editor,
+  blobId: string,
+  widget: PromptWidget,
+): (() => void) | null {
+  if (!widget.superseded) return null;
+  if (!capabilitiesOf(widget.state, { summoned: false }).fieldEditable) return null;
+  return () => {
+    prompts.reopen(blobId);
+    requestAnimationFrame(() => {
+      const found = promptDraftRange(editor.state.doc, blobId);
+      if (!found || editor.isDestroyed) return;
+      editor.chain().focus(undefined, { scrollIntoView: false }).setTextSelection(found.to).run();
+    });
+  };
+}
+
+/** A card a newer one superseded keeps its answer and stays quiet until
+ *  the user replies there: no edit, no retry. */
 function voiced<T extends { editPrompt?: () => void; retry?: () => void }>(
   actions: T,
   superseded: boolean,
@@ -1457,10 +1477,11 @@ function useSeat({
   editor,
   getPos,
 }: PromptBlobPlacement): { seat: Seat; aim: Aim } {
-  const boundTaskId = useSyncExternalStore(
+  const widget = useSyncExternalStore(
     useCallback((cb) => prompts.subscribe(blobId, cb), [prompts, blobId]),
-    () => prompts.get(blobId).boundTaskId,
+    () => prompts.get(blobId),
   );
+  const { boundTaskId } = widget;
   const aim = useAim(prompts, workspacePath, documentPath, boundTaskId);
   const engage = useCallback(() => prompts.engage(blobId), [prompts, blobId]);
   const changes = usePromptChangeNavigation({
@@ -1477,6 +1498,7 @@ function useSeat({
     changes,
     pinned,
     aimed: aim.target,
+    reply: replyHere(prompts, editor, blobId, widget),
     togglePin: () => prompts.pin(documentPath, pinned ? null : boundTaskId),
     backToSeat() {
       const pos = getPos?.();

@@ -181,9 +181,10 @@ export type PromptWidget = {
    *  read. Never the prompt widget's. */
   closed: boolean;
   /** A newer card has talked to its session since (MET-327): this one keeps
-   *  what it showed, but only the session's latest card takes a reply, an
-   *  edit or a retry. Kept by the service off every card's session and
-   *  turn; a card the user removes hands it back to the one before. */
+   *  what it showed, and its draft stays closed until the user asks to
+   *  reply here (`reopen`); sending from it makes it the session's latest.
+   *  Kept by the service off every card's session and turn; a card the user
+   *  removes hands it back to the one before. */
   superseded: boolean;
   /** How an interaction kind's last send is taken back if a Stop withdraws
    *  it before it ran (`InteractionSend`): what was typed for it, and what
@@ -259,6 +260,9 @@ export interface PromptWidgetsApi {
   refuseRemoval(blobId: string): void;
   /** Close its draft, or open it again (`PromptWidget.closed`). */
   setClosed(blobId: string, closed: boolean): void;
+  /** Open a superseded card's draft: the user replies here. Its send makes
+   *  it the session's latest card; the others close again. */
+  reopen(blobId: string): void;
   /** Keep how a kind's send is taken back, or forget it (`takeBack`). */
   holdTakeBack(blobId: string, takeBack: PromptWidget["takeBack"]): void;
   /** The user has seen how the bound round ended. */
@@ -713,6 +717,7 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     },
 
     refuseRemoval: (blobId) => write(blobId, { removalRefusedAt: Date.now() }),
+    reopen: (blobId) => write(blobId, { superseded: false }),
     setClosed: (blobId, closed) => {
       if (get(blobId).closed !== closed) write(blobId, { closed });
     },

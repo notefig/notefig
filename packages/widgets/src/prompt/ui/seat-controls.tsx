@@ -13,7 +13,7 @@
  */
 import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, CornerLeftUp, Pin, PinOff } from "lucide-react";
+import { Check, CornerLeftUp, Pin, PinOff, Reply } from "lucide-react";
 import { ControlButton } from "../../block-controls/control-button";
 import type { PromptChangeNavigation } from "../change-navigator";
 
@@ -24,6 +24,8 @@ export type Seat = {
    *  unless Tab aimed it elsewhere. The draft row's picker shows it. */
   aimed: string | null;
   togglePin(): void;
+  /** On a card a newer one superseded: open its reply here. */
+  reply: (() => void) | null;
   /** Glide back to where the widget lives in the document. */
   backToSeat(): void;
 };
@@ -71,6 +73,12 @@ export function SeatControls() {
             <Check />
           </ControlButton>
         </span>
+      )}
+      {seat.reply && (
+        <ControlButton shape="label" title={t("promptReplyHere")} onClick={seat.reply}>
+          <Reply />
+          {t("promptReplyHere")}
+        </ControlButton>
       )}
       {/* Shown by CSS only while the widget follows the reader. */}
       <ControlButton

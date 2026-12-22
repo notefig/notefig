@@ -662,6 +662,7 @@ i18n
           promptBlobRetry: "Retry",
           promptChangesNext: "Next change",
           promptChangesDone: "Done reviewing",
+          promptReplyHere: "Reply",
           promptChangesPosition: "{{index}}/{{count}}",
           promptPin: "Pin this session",
           promptUnpin: "Unpin",

@@ -83,8 +83,9 @@
 [data-prompt-seat]::before {
   content: "";
   position: absolute;
-  inset-inline: -5px;
-  top: calc(var(--seat-offset, 0px) - 5px);
+  left: calc(var(--seat-left, 0px) - 5px);
+  right: calc(var(--seat-right, 0px) - 5px);
+  top: calc(var(--seat-top, 0px) - 5px);
   height: calc(var(--seat-height, 40px) + 10px);
   border: 1.5px dashed var(--seat-color);
   border-radius: calc(0.5rem + 5px);
