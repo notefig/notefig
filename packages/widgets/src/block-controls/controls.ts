@@ -81,10 +81,14 @@ export const CONTROL_CHORDS = {
 };
 
 /** A scope's controls of one family, in the order the page shows them; not
- *  its inner scopes'. */
+ *  its inner scopes', nor those not drawn (a style can hide one: the way
+ *  back to a pinned card's seat, shown only while the card is away), which
+ *  take no digit. */
 export function blockControls(scope: Element, family: ControlFamily = ""): HTMLElement[] {
   return [...scope.querySelectorAll<HTMLElement>(`[${CONTROL_ATTRIBUTE}="${family}"]`)].filter(
-    (element) => element.parentElement?.closest(`[${CONTROL_SCOPE}]`) === scope,
+    (element) =>
+      element.parentElement?.closest(`[${CONTROL_SCOPE}]`) === scope &&
+      element.checkVisibility?.() !== false,
   );
 }
 

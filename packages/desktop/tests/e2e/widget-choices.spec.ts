@@ -318,7 +318,9 @@ test.describe("prompt widget choices", () => {
 
   test("with the caret in its field, a chord runs the widget's controls", async ({ page }) => {
     const { editor, widget } = await asked(page, "chords", "widget-single-choice.json");
-    const controls = widget.locator("[data-block-control]");
+    // The controls drawn: one shown only on a pinned card away from its
+    // seat takes no digit while hidden.
+    const controls = widget.locator("[data-block-control]").locator("visible=true");
     const hints = () =>
       controls.evaluateAll((all) =>
         all.map((control) => (control.querySelector("[data-control-key]")!.getBoundingClientRect().width > 0 ? "shown" : "none")),

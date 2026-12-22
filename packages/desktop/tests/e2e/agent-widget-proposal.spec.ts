@@ -19,6 +19,10 @@ import {
   summonWidget,
 } from "../agent/agent-helpers";
 
+/** The document's blocks, in order — without the pinned session's seat,
+ *  a marker the editor draws before its card (MET-327). */
+const blocks = (editor: Locator) => editor.locator("> :not([data-prompt-seat])");
+
 const DOC = "# Plans\n\npara one\n\npara two\n";
 
 /** A document the recording's agent placed its proposal in. */
@@ -100,8 +104,8 @@ test.describe("agent widgets: proposal", () => {
     const { editor, proposal, file } = await placed(page, "accept");
     // Placed after the paragraph the agent named, and saved in the file.
     // (The heading, the prompt widget the turn came from, then the paragraph.)
-    await expect(editor.locator("> *").nth(2)).toHaveText("para one");
-    await expect(editor.locator("> *").nth(3).locator("[data-agent-widget-kind]")).toHaveAttribute(
+    await expect(blocks(editor).nth(2)).toHaveText("para one");
+    await expect(blocks(editor).nth(3).locator("[data-agent-widget-kind]")).toHaveAttribute(
       "data-agent-widget-kind",
       "proposal",
     );
@@ -262,7 +266,7 @@ test.describe("agent widgets: proposal", () => {
     await page.keyboard.press("ArrowUp");
     await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
     await page.keyboard.type("!");
-    await expect(editor.locator("> *").nth(2)).toHaveText("para one!");
+    await expect(blocks(editor).nth(2)).toHaveText("para one!");
     // From the line below, ArrowUp goes in just as ArrowDown did from above:
     // into its last stop, the reply draft.
     await editor.getByText("para two").click();
@@ -320,8 +324,8 @@ test.describe("agent widgets: proposal", () => {
       });
       el.editor.commands.deleteRange({ from: range![0], to: range![1] });
     });
-    await expect(editor.locator("> *").nth(1)).toHaveClass(/node-aiPrompt/);
-    await expect(editor.locator("> *").nth(2)).toHaveClass(/node-agentWidgetProposal/);
+    await expect(blocks(editor).nth(1)).toHaveClass(/node-aiPrompt/);
+    await expect(blocks(editor).nth(2)).toHaveClass(/node-agentWidgetProposal/);
 
     // Up out of the first field: into the prompt widget's draft; down
     // again: back into the first field, with no gap either way.

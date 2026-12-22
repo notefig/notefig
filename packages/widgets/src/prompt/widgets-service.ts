@@ -431,7 +431,9 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
 
   /** Which of a session's cards is its latest — the one on its newest turn
    *  (turn ids ascend) among the cards still in a document — and mark the
-   *  rest superseded. */
+   *  rest that have talked to it superseded. A card that never has (an
+   *  agent's proposal still waiting on its answer) is no one's earlier
+   *  card. */
   const resettle = (taskId: string | null) => {
     if (!taskId) return;
     let latest: string | null = null;
@@ -445,7 +447,7 @@ export function createPromptWidgets(deps: PromptWidgetsDeps): PromptWidgetsApi {
     }
     for (const [id, widget] of widgets) {
       if (widget.boundTaskId !== taskId) continue;
-      write(id, { superseded: latest !== null && id !== latest });
+      write(id, { superseded: latest !== null && id !== latest && widget.boundTurnId !== null });
     }
   };
 

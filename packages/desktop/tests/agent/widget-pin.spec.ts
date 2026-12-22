@@ -170,7 +170,10 @@ test.describe("pinned session", () => {
     await expect(draft(widgets(page).first())).toHaveCount(1);
     await page.keyboard.type("about the first answer");
     await page.keyboard.press("Enter");
-    await expect(pinned(page).locator("[data-blob-id]")).toHaveAttribute("data-blob-id", firstId!);
+    // Once the send has gone through the agent.
+    await expect(pinned(page).locator("[data-blob-id]")).toHaveAttribute("data-blob-id", firstId!, {
+      timeout: 30_000,
+    });
     await expect(widgets(page).first()).toContainText("Noted.", { timeout: 30_000 });
     await expect(draft(second)).toHaveCount(0);
 
